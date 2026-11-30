@@ -9,6 +9,7 @@ import Foundation
 // hooks — that is meaningless once the process it referred to has exited.
 // Persisting only the descriptive fields means a replayed record cannot
 // masquerade as actionable: it has no FIFO to answer and no PID to focus.
+// Focus goes through `liveSession`, which finds the session still running.
 struct EventRecord: Codable, Equatable, Identifiable {
     let at: Date
     let agent: String
@@ -71,6 +72,15 @@ struct EventRecord: Codable, Equatable, Identifiable {
                              locale: nil).contains(q) { return true }
         }
         return false
+    }
+
+    // The running session this record came from, found by its Claude session id
+    // rather than anything stored about the pane: a pid or a tab id outlives
+    // its process and can be reused, but a session id belongs to one session.
+    // nil once that session has ended, and for agents whose hook sends no id.
+    func liveSession(in sessions: [Session]) -> Session? {
+        guard let session, !session.isEmpty else { return nil }
+        return sessions.first { $0.status == .active && $0.claudeSessionID == session }
     }
 }
 

@@ -205,6 +205,17 @@ final class EventsFooterHintsTests: XCTestCase {
         XCTAssertEqual(actual[2].keys, ["←"])
     }
 
+    // ⏎ is offered only while the selected row's session is still running.
+    func test_historyRowWithALiveSession_leadsWithFocus() {
+        let actual = PanelContentView.eventsFooterHints(
+            pane: .history, filterFocused: false, liveQueueEmpty: false,
+            primaryAction: nil, dismissLabel: "Dismiss", snoozeEnabled: false, muted: false,
+            historyCanFocus: true)
+        XCTAssertEqual(actual.map(\.label), ["Focus", "Select", "Filter", "Back"])
+        XCTAssertEqual(actual[0].keys, ["⏎"])
+        XCTAssertTrue(actual[0].primary)
+    }
+
     func test_historyFocused_offersReturnToTheRows() {
         // The field editor consumes ← and ↑↓ as caret moves once it has focus,
         // so advertising them there would be a lie. ⏎ hands the keyboard back to
@@ -241,6 +252,12 @@ final class HistoryKeyActionTests: XCTestCase {
     func test_verticalArrowsMoveTheRowSelection() {
         XCTAssertEqual(action(126, "\u{F700}"), .moveSelection(-1))
         XCTAssertEqual(action(125, "\u{F701}"), .moveSelection(1))
+    }
+
+    // 36 ⏎, 76 keypad enter.
+    func test_returnFocusesTheRowsSession() {
+        XCTAssertEqual(action(36, "\r"), .focusSession)
+        XCTAssertEqual(action(76, "\u{3}"), .focusSession)
     }
 
     func test_slashFocusesTheFilterWithoutTypingIntoIt() {

@@ -1217,16 +1217,20 @@ final class PanelNav: ObservableObject {
     // Loaded once at launch and appended to in memory as events arrive, so the
     // pane never re-reads the file while the panel is open.
     @Published var historyRecords: [EventRecord] = []
-    // Selected row in the history pane. The records carry no FIFO and no PID so
-    // there is nothing to act on, but ↑↓ / ⌘↑↓ moving a selection is how every
-    // other list in the panel reads, and it's the only way to walk a 30-day log
-    // from the keyboard.
+    // Selected row in the history pane. ↑↓ / ⌘↑↓ moving a selection is how
+    // every other list in the panel reads, and it's the only way to walk a
+    // 30-day log from the keyboard. ⏎ brings the row's session forward while it
+    // is still running; the record itself carries no FIFO and no PID.
     @Published var historySelectedID: EventRecord.ID?
     // Settings → Event history. Off stops recording; what's already on disk
     // stays readable until the user clears it.
     @Published var eventHistoryEnabled: Bool = true
 
     func focusHistoryFilter() { historyFilterFocusRequests += 1 }
+
+    var selectedHistoryRecord: EventRecord? {
+        historySelectedID.flatMap { id in historyRecords.first { $0.id == id } }
+    }
 
     // The rows the history pane is showing. Lives here rather than in the view
     // so the key handler moves the selection over exactly what's on screen.
