@@ -4,6 +4,13 @@ All notable changes to stack-nudge are documented in this file.
 
 The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html). Pre-1.0, breaking changes bump the **minor** version.
 
+## [2.12.0](https://github.com/StackOneHQ/stack-nudge/compare/v2.11.0...v2.12.0) (2026-11-30)
+
+
+### Features
+
+* **events:** spot a turn that ends on a question, and filter on it ([#293](https://github.com/StackOneHQ/stack-nudge/issues/293)) ([4062e68](https://github.com/StackOneHQ/stack-nudge/commit/4062e68954197c0a015d07272746960e35463b59))
+
 ## [2.11.0](https://github.com/StackOneHQ/stack-nudge/compare/v2.10.0...v2.11.0) (2026-11-25)
 
 
