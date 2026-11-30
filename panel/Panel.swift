@@ -546,9 +546,10 @@ struct PanelContentView: View {
         }
     }
 
-    // Durable log, newest first. Read-only by design: these records have no
-    // FIFO and no PID, so there is nothing here to approve or focus — which is
-    // exactly why they live behind the live queue rather than inside it.
+    // Durable log, newest first. These records have no FIFO and no PID, so
+    // there is nothing here to approve — which is exactly why they live behind
+    // the live queue rather than inside it. ⏎ can still bring a row's session
+    // forward, found among the running sessions by its id (EventRecord.liveSession).
     private var historyPane: some View {
         VStack(alignment: .leading, spacing: 0) {
             HStack(spacing: 6) {
@@ -739,6 +740,7 @@ struct PanelContentView: View {
             dismissLabel: dismissLabel,
             snoozeEnabled: snoozeEnabled,
             muted: nav.isMuted,
+            historyCanFocus: nav.selectedHistoryRecord?.liveSession(in: sessions.sessions) != nil,
             feed: FeedFooterState(unread: store.unreadCount,
                                   feedCount: store.events.filter(\.isFeed).count,
                                   selectedIsFeed: store.selectedEvent?.isFeed == true,
@@ -746,7 +748,8 @@ struct PanelContentView: View {
                                   selectedExpandable: store.selectedEvent?.members.isEmpty == false,
                                   selectedExpanded: store.selectedID.map(store.expandedIDs.contains) == true,
                                   confirmingClear: nav.confirmingClear,
-                                  chipsFocused: chipFocus != nil)
+                                  chipsFocused: chipFocus != nil,
+                                  hasChips: !store.presentTags.isEmpty)
         )
         return PageFooter {
             ForEach(hints.indices, id: \.self) { FooterHintRow(spec: hints[$0]) }
@@ -767,6 +770,7 @@ struct PanelContentView: View {
                                   dismissLabel: String,
                                   snoozeEnabled: Bool,
                                   muted: Bool,
+                                  historyCanFocus: Bool = false,
                                   feed: FeedFooterState = FeedFooterState()) -> [FooterHintSpec] {
         // "Mute" toggles to "Resume" while a timed mute is active — mirrors the
         // header bell and the menu-bar "Resume notifications" item.
@@ -780,15 +784,18 @@ struct PanelContentView: View {
             // Focused, the field editor owns the keyboard and ↑↓ are caret
             // moves, so ⏎ hands it back to the rows without clearing what's been
             // typed. Unfocused, which is how the pane opens, the rows have the
-            // keyboard and / claims the field.
+            // keyboard and / claims the field. ⏎ on a row is offered only while
+            // that row's session is still running, since that is all it can reach.
             guard !filterFocused else {
                 return [FooterHintSpec(label: "Rows", keys: ["⏎"])]
             }
-            return [
+            let rowHints = [
                 FooterHintSpec(label: "Select", keys: ["↑↓", "⌘↑↓"]),
                 FooterHintSpec(label: "Filter", keys: ["/"]),
                 FooterHintSpec(label: "Back",   keys: ["←"]),
             ]
+            guard historyCanFocus else { return rowHints }
+            return [FooterHintSpec(label: "Focus", keys: ["⏎"], primary: true)] + rowHints
 
         case .live where feed.confirmingClear:
             return [
@@ -834,9 +841,12 @@ struct PanelContentView: View {
             hints.append(FooterHintSpec(label: muteLabel, keys: ["M"]))
             hints.append(FooterHintSpec(label: "History", keys: ["H"]))
             // Feed shortcuts only exist while there is a feed to act on, and
-            // they shed before anything the bar already advertised.
-            if feed.feedCount > 0 {
+            // they shed before anything the bar already advertised. Filters
+            // also covers agent turns, so it needs only a chip to focus.
+            if feed.hasChips {
                 hints.append(FooterHintSpec(label: "Filters", keys: ["F"], shedOrder: -4))
+            }
+            if feed.feedCount > 0 {
                 if feed.selectedExpandable {
                     hints.append(FooterHintSpec(label: feed.selectedExpanded ? "Collapse" : "Expand",
                                                 keys: ["Space"], shedOrder: -5))
@@ -890,7 +900,8 @@ private struct HistoryRow: View {
     var body: some View {
         HStack(alignment: .firstTextBaseline, spacing: 8) {
             Image(systemName: record.source.flatMap(EventSource.init(rawValue:)).map(FeedStyle.sourceSymbol)
-                  ?? (record.kind == "permission" ? "hand.raised.fill" : "checkmark.circle"))
+                  ?? (record.kind == "permission" ? "hand.raised.fill"
+                      : record.question == true ? "questionmark.bubble" : "checkmark.circle"))
                 .font(.caption2)
                 .foregroundStyle(.tertiary)
                 .frame(width: 14)
@@ -936,6 +947,7 @@ struct FeedFooterState: Equatable {
     var selectedExpanded = false
     var confirmingClear = false
     var chipsFocused = false
+    var hasChips = false
 }
 
 struct EventRow: View {
@@ -1151,13 +1163,16 @@ struct EventRow: View {
     private var glyph: String {
         if isSnoozed { return "moon.zzz.fill" }
         if event.isFeed { return FeedStyle.symbol(for: event) }
-        return event.kind == .permission ? "questionmark.circle.fill" : "checkmark.circle.fill"
+        if event.kind == .permission { return "questionmark.circle.fill" }
+        // A finished turn shares its icon and colour with its filter chip.
+        return FeedStyle.symbol(tag: EventTagFilter.key(for: event), source: .agent)
     }
 
     private var glyphColor: Color {
         if isSnoozed { return .gray }
         if event.isFeed { return FeedStyle.color(tag: event.tag, source: event.source) }
-        return event.kind == .permission ? .orange : .green
+        if event.kind == .permission { return .orange }
+        return FeedStyle.color(tag: EventTagFilter.key(for: event) ?? EventTagFilter.doneKey, source: .agent)
     }
 }
 
@@ -4070,7 +4085,8 @@ final class PanelController: NSObject, NSApplicationDelegate, PanelKeyDelegate,
                                               title: event.title,
                                               message: event.message,
                                               project: event.projectPath,
-                                              session: event.claudeSessionID),
+                                              session: event.claudeSessionID,
+                                              question: event.asksQuestion ? true : nil),
                                   at: 0)
         // Same ceiling the file gets, applied live. Without it a long-uptime
         // machine grows past the on-disk cap until relaunch, and the History
@@ -5428,6 +5444,10 @@ final class PanelController: NSObject, NSApplicationDelegate, PanelKeyDelegate,
                 nav.focusHistoryFilter()
             case .moveSelection(let delta):
                 nav.moveHistorySelection(delta)
+            case .focusSession:
+                if let session = nav.selectedHistoryRecord?.liveSession(in: sessions.sessions) {
+                    focusSession(session)
+                }
             case .swallow:
                 break
             }
@@ -5541,8 +5561,10 @@ final class PanelController: NSObject, NSApplicationDelegate, PanelKeyDelegate,
         // ↑↓ by one row. ⌘↑↓ never reaches here — it's dispatched earlier via
         // jumpToEdge, which every page shares.
         case moveSelection(Int)
+        // ⏎ brings the selected row's session forward, while it is still running.
+        case focusSession
         // Never falls through to the live queue's shortcuts — they don't apply
-        // to a read-only log, and a → key repeat landing in the filter is
+        // to a log, and a → key repeat landing in the filter is
         // exactly what this stops.
         case swallow
     }
@@ -5827,6 +5849,8 @@ final class PanelController: NSObject, NSApplicationDelegate, PanelKeyDelegate,
             return .moveSelection(-1)
         case KeyCode.downArrow:
             return .moveSelection(1)
+        case KeyCode.returnKey, KeyCode.numpadEnter:
+            return .focusSession
         default:
             guard let characters, isFilterInput(characters) else { return .swallow }
             return .appendToFilter(characters)

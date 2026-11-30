@@ -9,6 +9,7 @@ import Foundation
 // hooks — that is meaningless once the process it referred to has exited.
 // Persisting only the descriptive fields means a replayed record cannot
 // masquerade as actionable: it has no FIFO to answer and no PID to focus.
+// Focus goes through `liveSession`, which finds the session still running.
 struct EventRecord: Codable, Equatable, Identifiable {
     let at: Date
     let agent: String
@@ -34,6 +35,9 @@ struct EventRecord: Codable, Equatable, Identifiable {
     var removed: Bool? = nil
     // The service extension a feed event came from, for source "extension".
     var extensionID: String? = nil
+    // A Stop that ended on a question (NudgeEvent.asksQuestion). Absent rather
+    // than false otherwise, so a done turn's line is unchanged.
+    var question: Bool? = nil
 
     static let markerKind = "state"
 
@@ -61,11 +65,22 @@ struct EventRecord: Codable, Equatable, Identifiable {
         let q = needle.folding(options: [.caseInsensitive, .diacriticInsensitive],
                                locale: nil)
         guard !q.isEmpty else { return true }
-        for field in [message, title, agent, projectName ?? "", source ?? "", tag ?? ""] {
+        // "question" finds the turns that asked you something, whatever they asked.
+        let kindWord = question == true ? "question" : ""
+        for field in [message, title, agent, projectName ?? "", source ?? "", tag ?? "", kindWord] {
             if field.folding(options: [.caseInsensitive, .diacriticInsensitive],
                              locale: nil).contains(q) { return true }
         }
         return false
+    }
+
+    // The running session this record came from, found by its Claude session id
+    // rather than anything stored about the pane: a pid or a tab id outlives
+    // its process and can be reused, but a session id belongs to one session.
+    // nil once that session has ended, and for agents whose hook sends no id.
+    func liveSession(in sessions: [Session]) -> Session? {
+        guard let session, !session.isEmpty else { return nil }
+        return sessions.first { $0.status == .active && $0.claudeSessionID == session }
     }
 }
 

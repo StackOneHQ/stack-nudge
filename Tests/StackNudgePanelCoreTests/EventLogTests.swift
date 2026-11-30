@@ -25,6 +25,16 @@ final class EventLogTests: XCTestCase {
         XCTAssertEqual(EventLog.parse(line), [original])
     }
 
+    func test_aQuestionRoundTripsAndIsFoundByTheWordQuestion() {
+        var asked = record("Want me to raise the PR?")
+        asked.question = true
+        guard let line = EventLog.encode(asked) else { return XCTFail("encode failed") }
+        XCTAssertEqual(EventLog.parse(line), [asked])
+        XCTAssertTrue(asked.matches("question"))
+        XCTAssertFalse(record("Done").matches("question"))
+        XCTAssertFalse(EventLog.encode(record("Done"))?.contains("question") ?? true)
+    }
+
     // One record per line is the format's only invariant — a pretty-printed
     // encoder would silently corrupt every subsequent read.
     func test_encodeProducesASingleLine() {
@@ -176,6 +186,39 @@ final class EventLogTests: XCTestCase {
 
     func test_emptyQueryMatchesEverything() {
         XCTAssertTrue(record("anything").matches(""))
+    }
+
+    // MARK: - Live session
+
+    private func session(pid: Int, claudeSessionID: String?,
+                         status: SessionStatus = .active) -> Session {
+        var session = Session(id: pid, pid: pid, agent: "claude",
+                              projectPath: "/Users/x/Workspace/attack-lib", projectName: "attack-lib",
+                              terminalPID: 2, terminalApp: "tmux", elapsed: nil,
+                              customName: nil, status: status,
+                              tabId: nil, tabName: nil, liveTitle: nil, liveTitleSource: nil)
+        session.claudeSessionID = claudeSessionID
+        return session
+    }
+
+    func test_liveSessionIsTheRunningSessionWithTheRecordsId() {
+        let sessions = [session(pid: 10, claudeSessionID: "sess-2"),
+                        session(pid: 11, claudeSessionID: "sess-1")]
+        XCTAssertEqual(record("x").liveSession(in: sessions)?.pid, 11)
+    }
+
+    // A finished session's pane may be gone or hold something else by now.
+    func test_noLiveSessionOnceItHasFinished() {
+        let sessions = [session(pid: 11, claudeSessionID: "sess-1", status: .finished(at: now))]
+        XCTAssertNil(record("x").liveSession(in: sessions))
+    }
+
+    // Codex and older hooks send no session id; matching on nil would hand the
+    // row any session that has none either.
+    func test_aRecordWithoutASessionIdHasNoLiveSession() {
+        let unnamed = EventRecord(at: now, agent: "codex", kind: "stop", title: "Codex",
+                                  message: "x", project: nil, session: nil)
+        XCTAssertNil(unnamed.liveSession(in: [session(pid: 12, claudeSessionID: nil)]))
     }
 
     // The project field holds a full path; users search by the repo name.
