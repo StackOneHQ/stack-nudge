@@ -637,6 +637,7 @@ final class ExtensionSettingsPageTests: XCTestCase {
 
     func testCapabilitiesReadInPlainWords() {
         XCTAssertEqual(ExtensionCapability.bluetooth.plainWords, "Bluetooth")
+        XCTAssertEqual(ExtensionCapability.calendar.plainWords, "Read your calendar")
         XCTAssertEqual(ExtensionCapability.signalPresence.plainWords, "Lock the Mac when you're away")
         for capability in ExtensionCapability.allCases {
             XCTAssertFalse(capability.plainWords.contains(":"), "\(capability) reads as a key")

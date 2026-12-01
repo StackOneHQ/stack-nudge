@@ -660,11 +660,12 @@ enum ConfigKind: Equatable {
 
 // What an extension may ask the app for. The app can only enforce what passes
 // through it (signals, events and feed events) and refuses those unless they
-// were granted. `bluetooth` is a declaration for review and the install prompt,
-// not a gate: a child process inherits the app's TCC access whether it declared
-// it or not.
+// were granted. `bluetooth` and `calendar` are declarations for review and the
+// install prompt, not a gate: a child process inherits the app's TCC access
+// whether it declared it or not.
 enum ExtensionCapability: String, CaseIterable, Equatable {
     case bluetooth
+    case calendar
     case signalPresence = "signal:presence"
     case eventIdle = "event:idle"
     case eventPanel = "event:panel"

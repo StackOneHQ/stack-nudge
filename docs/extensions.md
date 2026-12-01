@@ -485,7 +485,7 @@ adding a catalogue to that list is a change to the app.
 A tier is how far the app trusts an extension: `view`, `service` or `trusted`.
 The manifest says what an extension asks for; the tier says what it can have.
 A service extension needs at least `service`, and `trusted` adds signals and
-hardware capabilities such as `bluetooth`. The full table is in the design
+hardware capabilities such as `bluetooth` and `calendar`. The full table is in the design
 note, under "Privilege tiers".
 
 The tier is the reviewers' call, not the extension's, so it lives outside the
@@ -498,7 +498,7 @@ package, in the catalogue's `extensions/tiers.json`:
 Anything not listed is `view`. Validation refuses a `tiers.json` naming an
 extension that doesn't exist or a tier that isn't one of the three, and an
 extension asking for something its tier can't grant: a service at `view`, or
-`bluetooth` at `service`.
+`bluetooth` or `calendar` at `service`.
 
 The packager folds it into each index entry as `"tier"`. Hosts that predate
 tiers ignore the field. A newer host records it in
@@ -588,7 +588,7 @@ list. Top to bottom it shows:
   load, say), the row sits on the Extensions list instead, so the toggle
   exists whenever something can lock the screen;
 - read-only lines saying what it was **allowed** (its granted capabilities, in
-  plain words: "Bluetooth", "Lock the Mac when you're away") and, when it also
+  plain words: "Bluetooth", "Read your calendar", "Lock the Mac when you're away") and, when it also
   has a tab, "Also a tab · ⌘3";
 - **Update to x.y**, only when there is one, and **Remove**. Remove takes `⌘⌫`
   (not `⏎`, since it has no confirmation), which also removes from the

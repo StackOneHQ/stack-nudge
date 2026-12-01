@@ -3085,6 +3085,7 @@ extension ExtensionCapability {
     var plainWords: String {
         switch self {
         case .bluetooth:      return "Bluetooth"
+        case .calendar:       return "Read your calendar"
         case .signalPresence: return "Lock the Mac when you're away"
         case .eventIdle:      return "Know how long the Mac has been idle"
         case .eventPanel:     return "Know when the panel opens"
@@ -3100,6 +3101,7 @@ extension ExtensionCapability {
     var askingWords: String {
         switch self {
         case .bluetooth:      return "Bluetooth"
+        case .calendar:       return "reading your calendar"
         case .signalPresence: return "locking the Mac when you're away"
         case .eventIdle:      return "knowing how long the Mac has been idle"
         case .eventPanel:     return "knowing when the panel opens"

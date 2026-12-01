@@ -82,7 +82,7 @@ What the bump touches:
 - `mode`: `"view"` (the default, today's behaviour) or `"service"`.
 - `capabilities`: what the extension asks the app for. The app can only
   *enforce* what passes through it (signals, events, feed events), and it refuses
-  those unless declared and granted. Hardware capabilities such as `bluetooth` are
+  those unless declared and granted. Hardware capabilities such as `bluetooth` and `calendar` are
   declarations for review and for the install prompt, not a gate: a child process
   inherits the app's TCC access whether it declared it or not (docs/extensions.md,
   Trust). See [Privilege tiers](#privilege-tiers).
@@ -250,7 +250,7 @@ decides which it **asks for**.
 |---|---|---|
 | **view** | any curated extension | today's view mode only |
 | **service** | curated extensions flagged `service` in the index | service mode, `event:idle`, `event:panel`, `feed` |
-| **trusted** | first-party extensions flagged `trusted` in the index | also `signal:*`, `event:session`, `event:nudge`, and hardware capabilities (`bluetooth`) |
+| **trusted** | first-party extensions flagged `trusted` in the index | also `signal:*`, `event:session`, `event:nudge`, and hardware capabilities (`bluetooth`, `calendar`) |
 
 The tier comes from the **index**, not the manifest, so an extension can't
 promote itself. The host records the tier at install, in a host-owned file under
@@ -264,7 +264,7 @@ capabilities (the tier itself isn't shown). Installing one that asks for more th
 for and needs confirming.
 
 Hardware capabilities need the app's Info.plist to carry the usage string, as
-`NSBluetoothAlwaysUsageDescription` does on the prototype branch. We add those
+`NSBluetoothAlwaysUsageDescription` and `NSCalendarsFullAccessUsageDescription` do. We add those
 one at a time, deliberately, and the app asks for the permission only when the
 first extension holding that capability starts.
 
