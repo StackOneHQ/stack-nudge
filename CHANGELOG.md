@@ -4,6 +4,18 @@ All notable changes to stack-nudge are documented in this file.
 
 The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html). Pre-1.0, breaking changes bump the **minor** version.
 
+## [2.12.1](https://github.com/StackOneHQ/stack-nudge/compare/v2.12.0...v2.12.1) (2026-12-01)
+
+
+### Bug Fixes
+
+* **speech:** queue lines in the app instead of cancelling on a full daemon ([#296](https://github.com/StackOneHQ/stack-nudge/issues/296)) ([0845b84](https://github.com/StackOneHQ/stack-nudge/commit/0845b848e69a7b88cbc249fd3593db6b8a3deb29))
+
+
+### Performance Improvements
+
+* **outcomes:** read refs once per repository, scope the per-Stop refresh ([#295](https://github.com/StackOneHQ/stack-nudge/issues/295)) ([ccfea01](https://github.com/StackOneHQ/stack-nudge/commit/ccfea017dd6a116e33c0dc3d1f5b8e23eadb0233))
+
 ## [2.12.0](https://github.com/StackOneHQ/stack-nudge/compare/v2.11.0...v2.12.0) (2026-11-30)
 
 
