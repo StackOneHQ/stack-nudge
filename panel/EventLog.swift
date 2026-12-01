@@ -84,6 +84,14 @@ struct EventRecord: Codable, Equatable, Identifiable {
     }
 }
 
+// A history row with its id worked out once. `EventRecord.id` builds a string
+// and hashes the whole message every time it's read, and a ForEach reads every
+// row's id on every redraw, which over a full log is 10,000 of each per pass.
+struct HistoryEntry: Identifiable, Equatable {
+    let id: EventRecord.ID
+    let record: EventRecord
+}
+
 // Reads and writes the JSONL log. File I/O is confined to `append` and `load`;
 // the parsing and retention rules are static so they can be tested without
 // touching disk.
