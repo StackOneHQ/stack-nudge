@@ -178,7 +178,8 @@ no capability. Additive: an extension that predates it skips the type.
 - `choices` offers the values a `dynamic` config key may take right now, for its
   Settings picker (see [Where an extension appears](#where-an-extension-appears)).
   Kept only for a key the manifest declared as `dynamic`; at most 64 options,
-  each storable in the config file. Additive: no protocol bump, since unknown
+  each storable in the config file, and none containing a comma when the key is
+  `"multiple": true` (the whole message is refused otherwise). Additive: no protocol bump, since unknown
   types are already ignored.
 
 Limits: a `document` line up to 8 MB, any other line up to 64 KB, and at most 20
@@ -410,8 +411,9 @@ manifest field:
   asks for, from the index entry's `mode` and `capabilities`; installing
   refuses a package whose manifest differs from that entry. Config keys gain an
   optional `type` (`text`, `toggle`,
-  `choice`, `number` with an optional `unit: "seconds"`, `dynamic`), checked at
-  parse time and again on save. The status is a readout above the rows rather
+  `choice`, `number` with an optional `unit: "seconds"`, `dynamic`, and
+  `"multiple": true` on `choice` and `dynamic`, which stores the selection
+  joined with `,`), checked at parse time and again on save. The status is a readout above the rows rather
   than a selectable row, like About's version. A picker writes only when it
   settles, so a service hears one `config` per change. The page of whichever
   extension holds `presence` also carries the app's own "Lock screen when away"

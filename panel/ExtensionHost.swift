@@ -718,6 +718,11 @@ final class ExtensionHost: ObservableObject {
                   declared.kind == .dynamic else {
                 return log(id, "sent choices for \(key), which it didn't declare as dynamic")
             }
+            // Values are joined with a comma when stored, so one holding a
+            // comma would read back as two.
+            if declared.multiple, options.contains(where: { $0.value.contains(ExtensionConfigValue.separator) }) {
+                return log(id, "sent choices for \(key), which is multiple, with a value containing \"\(ExtensionConfigValue.separator)\"")
+            }
             choices[id, default: [:]][key] = options
         case .feed(let post):
             guard let manifest = running[id]?.manifest else { return }

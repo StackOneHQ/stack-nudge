@@ -117,9 +117,9 @@ and each type is drawn there as the matching control.
 |---|---|---|
 | `text` (default) | anything the config file can hold, as today | a row whose `⏎` turns it into a field: `⏎` saves, `Esc` (or `⌫` when empty) puts it back |
 | `toggle` | `"true"` or `"false"` | an on/off row: `Space` or `⏎` flips it |
-| `choice` | one of `options: [{"value": "…", "label": "…"}]` | a picker |
+| `choice` | one of `options: [{"value": "…", "label": "…"}]`, or several with `"multiple": true` | a picker, or a checklist |
 | `number` | one of `options: [15, 30, 60]`, with an optional `"unit": "seconds"` | a picker, labelled "15 s", "2 min" with the unit |
-| `dynamic` | one of the values your running service offers (a `choices` message, below) | a picker over what you last offered, plus the saved value |
+| `dynamic` | one of the values your running service offers (a `choices` message, below), or several with `"multiple": true` | a picker over what you last offered, plus the saved value, or a checklist |
 
 An optional `default` (`30`, `true`, or a string) is what the row shows while
 the key is unset; your extension still decides what an unset key means.
@@ -133,6 +133,20 @@ other control character, no surrounding spaces, and at most 256 characters,
 with at most 64 options. The same rule is applied to a manifest's options, to a
 `choices` message, when a value is saved, and by the config writer itself. An unknown `type` or `unit`, missing or repeated options, or a
 `default` that isn't one of the options is refused with the key named.
+
+`"multiple": true` is allowed on `choice` and `dynamic` only; on any other type the
+manifest is refused with the key named. The saved value is the selected option
+values joined with `,` in option order (for `dynamic`, the order of your last
+list; saved values you no longer offer follow the offered ones), and it reaches
+your extension as that string, both as the environment variable and as a
+`settings` event value. Nothing selected removes the key. So an option value of a
+multiple key can't contain a comma: the manifest is refused, and a `choices`
+message with one is refused whole. A `default` is a comma-joined subset of the
+options. The row shows the selected labels (`Work, Team +2` past two) or, when
+nothing is selected, the key's `placeholder` if it has one and "Not set" if not.
+`⏎` or `Space` opens a checklist under the row: `↑` / `↓` move, `Space` ticks the
+highlighted option, `⏎` or `←` close it. It writes once, when it closes. Values
+saved but not on offer stay in the list, ticked, so they can be unticked.
 
 `dynamic` is for a service extension: it sends what may be picked as
 

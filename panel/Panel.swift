@@ -5314,7 +5314,8 @@ final class PanelController: NSObject, NSApplicationDelegate, PanelKeyDelegate,
             }
 
             switch Self.settingsDetailKeyAction(for: event, picking: nav.pickingValue,
-                                                rightOpens: nav.selectedRowOpensOnRight) {
+                                                rightOpens: nav.selectedRowOpensOnRight,
+                                                checklist: nav.extensionChecklist != nil) {
             case .ignoreRepeat:
                 break
             case .back:
@@ -5329,6 +5330,12 @@ final class PanelController: NSObject, NSApplicationDelegate, PanelKeyDelegate,
                 delta < 0 ? nav.selectPrevRow() : nav.selectNextRow()
             case .activate:
                 nav.activate()
+            case .moveHighlight(let delta):
+                nav.moveChecklistHighlight(delta)
+            case .toggleOption:
+                nav.toggleChecklistOption()
+            case .settle:
+                nav.pickingValue = false
             case nil:
                 return false
             }
@@ -5726,6 +5733,11 @@ final class PanelController: NSObject, NSApplicationDelegate, PanelKeyDelegate,
         case step(Int)
         case moveRow(Int)
         case activate
+        // An open checklist: ↑/↓ move its highlight, Space ticks the
+        // highlighted option, ⏎ or ← close it (writing once).
+        case moveHighlight(Int)
+        case toggleOption
+        case settle
     }
 
     // Settings' rows, once a category is open. While a value row is being
@@ -5737,28 +5749,45 @@ final class PanelController: NSObject, NSApplicationDelegate, PanelKeyDelegate,
     // On the Extensions list, → opens the selected row's page as ⏎ does, since
     // every row there is a door (`rightOpens`); it is never a value change.
     static func settingsDetailKeyAction(for event: NSEvent, picking: Bool,
-                                        rightOpens: Bool) -> SettingsDetailKeyAction? {
+                                        rightOpens: Bool, checklist: Bool = false) -> SettingsDetailKeyAction? {
         settingsDetailKeyAction(keyCode: event.keyCode,
                                 modifiers: event.modifierFlags.intersection([.command, .control, .option, .shift]),
-                                picking: picking, rightOpens: rightOpens, isRepeat: event.isARepeat)
+                                picking: picking, rightOpens: rightOpens, checklist: checklist,
+                                isRepeat: event.isARepeat)
     }
 
     static func settingsDetailKeyAction(keyCode: UInt16,
                                         modifiers: NSEvent.ModifierFlags,
                                         picking: Bool,
                                         rightOpens: Bool = false,
+                                        checklist: Bool = false,
                                         isRepeat: Bool = false) -> SettingsDetailKeyAction? {
         let action = settingsDetailKeyActionIgnoringRepeat(keyCode: keyCode, modifiers: modifiers,
-                                                           picking: picking, rightOpens: rightOpens)
+                                                           picking: picking, rightOpens: rightOpens,
+                                                           checklist: checklist)
         // Moving and stepping repeat as they always have; acting doesn't.
-        if isRepeat, action == .activate { return .ignoreRepeat }
-        return action
+        switch action {
+        case .activate, .toggleOption, .settle: return isRepeat ? .ignoreRepeat : action
+        default:                                return action
+        }
     }
 
     private static func settingsDetailKeyActionIgnoringRepeat(keyCode: UInt16,
                                                                modifiers: NSEvent.ModifierFlags,
                                                                picking: Bool,
-                                                               rightOpens: Bool) -> SettingsDetailKeyAction? {
+                                                               rightOpens: Bool,
+                                                               checklist: Bool) -> SettingsDetailKeyAction? {
+        // Tab still moves to the next row (settling), and → steps nothing.
+        if checklist {
+            switch (keyCode, modifiers) {
+            case (KeyCode.upArrow, []):                          return .moveHighlight(-1)
+            case (KeyCode.downArrow, []):                        return .moveHighlight(1)
+            case (KeyCode.space, []):                            return .toggleOption
+            case (KeyCode.returnKey, []), (KeyCode.numpadEnter, []), (KeyCode.leftArrow, []):
+                return .settle
+            default:                                             break
+            }
+        }
         switch (keyCode, modifiers) {
         case (KeyCode.leftArrow, []):                return picking ? .step(-1) : .back
         case (KeyCode.rightArrow, []):               return !picking && rightOpens ? .activate : .step(1)
