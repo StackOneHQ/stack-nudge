@@ -39,109 +39,158 @@ enum Speaker {
         let config = ConfigFile.read()
         let resolvedVoice = voice ?? config["STACKNUDGE_VOICE_NAME"]  ?? "af_aoede"
         let resolvedSpeed = speed ?? config["STACKNUDGE_VOICE_SPEED"] ?? "1.1"
-        runSay(python: python, stackvox: stackvox, env: env,
-               text: text, voice: resolvedVoice, speed: resolvedSpeed,
-               normalize: normalize, attempt: 1)
+        let line = SpeechBacklog.Line(text: text, voice: resolvedVoice, speed: resolvedSpeed,
+                                      normalize: normalize, queuedAt: Date())
+        let launch = SayLaunch(python: python, stackvox: stackvox, env: env)
+        speechQueue.async {
+            backlog.add(line)
+            pump(launch)
+        }
     }
 
-    // How many times a single utterance is handed to `stackvox say`. The daemon
-    // replies "busy" (CLI exit 2) when its playback queue is full, and the queue
-    // stays full forever if the worker thread is wedged inside a hung
-    // `tts.speak()` — a stale CoreAudio device (headphones yanked mid-utterance,
-    // output device swapped) is the usual cause. Left alone the app then sends
-    // every subsequent nudge into a dead daemon and the user hears nothing, with
-    // no error, until the daemon is manually cancelled or restarted. One retry —
-    // preceded by a `cancel` that aborts the stuck utterance and drains the
-    // queue — recovers that in-app without restarting the daemon.
-    static let maxSayAttempts = 2
-
-    // Beat between the recovery `cancel` and the retry `say`, so the daemon's
-    // cancel handler has unblocked its worker before the new utterance arrives.
-    private static let recoveryDelaySeconds = 0.2
+    // Lines go to the daemon one at a time, from a backlog kept here. The
+    // daemon queues only two lines behind the one playing and answers "busy" to
+    // the rest, so a burst of nudges (several sessions stopping together) used
+    // to see refusals as a matter of course. Each refusal was read as a wedged
+    // daemon and answered with a `cancel`, which cut off the line playing and
+    // emptied the daemon's queue, and every attempt started its own Python
+    // client: one machine logged over 300 refusals a day and had nine clients
+    // running at once. Now a refusal means "wait": the line stays at the head
+    // of the backlog and is offered again shortly.
+    //
+    // A wedged daemon (its worker hung inside a stale CoreAudio device) still
+    // answers "busy", but forever. Only a refusal that has lasted
+    // `wedgedAfter` with nothing accepted is treated as one, and gets the
+    // `cancel` that frees it.
+    static let busyRetryDelay: TimeInterval = 1.5
+    static let wedgedAfter: TimeInterval = 30
 
     enum SayOutcome: Equatable {
-        case accepted   // played (or handed off cleanly) — nothing more to do
-        case retry      // daemon refused (busy/wedged) — cancel and try once more
-        case giveUp     // killed by us, or already retried — stop
+        case accepted   // the daemon took the line
+        case busy       // the daemon refused it for now (queue full, or wedged)
+        case failed     // won't work on a retry either, or we killed the client
     }
 
-    // Pure decision so the recovery policy is unit-testable without spawning a
-    // process. Only the daemon-refused code recovers: `stackvox say` exits 2
-    // when the daemon replies "busy" (queue full / worker wedged), which a
-    // cancel+retry clears. Exit 1 is a deterministic client-side failure (empty
-    // text, a failed `--normalize`) — it would fail identically on retry while
-    // needlessly cancelling whatever utterance is currently playing, so it gives
-    // up. `terminatedBySignal` is true when we (Quit / Mute via stopAllAudio) or
-    // the user killed the `say` client — we must not resurrect audio the user is
-    // actively silencing, so that path always gives up regardless of exit code.
-    static func sayRecovery(exitCode: Int32, terminatedBySignal: Bool, attempt: Int) -> SayOutcome {
-        if terminatedBySignal { return .giveUp }
-        if exitCode == 0 { return .accepted }
-        if attempt >= maxSayAttempts { return .giveUp }
-        return exitCode == 2 ? .retry : .giveUp
+    // `stackvox say` exits 2 for any reply but "ok", which in practice is
+    // "busy" or a daemon not up yet; both are worth another try. Exit 1 is a
+    // client-side failure (empty text, a failed `--normalize`) that would fail
+    // the same way again. A client killed by a signal was silenced by us (Quit,
+    // Mute) or by the user, so its line is not offered again.
+    static func sayOutcome(exitCode: Int32, terminatedBySignal: Bool) -> SayOutcome {
+        if terminatedBySignal { return .failed }
+        switch exitCode {
+        case 0: return .accepted
+        case 2: return .busy
+        default: return .failed
+        }
     }
 
-    // A wedge-recovery retry is scheduled via `asyncAfter`, so it isn't in the
-    // `activeAudio` snapshot that `stopAllAudio()` terminates. It captures the
-    // audio generation when scheduled and calls this at fire time; a bumped
-    // generation means the user muted or quit in the gap, so the retry must not
-    // spawn a fresh utterance into a silence they just asked for.
-    static func retryStillValid(scheduled: Int, current: Int) -> Bool {
-        scheduled == current
+    // Whether refusals since `busySince` have gone on long enough to mean a
+    // wedged daemon rather than a full one.
+    static func looksWedged(busySince: Date, now: Date) -> Bool {
+        now.timeIntervalSince(busySince) >= wedgedAfter
     }
 
-    private static func runSay(
-        python: String, stackvox: String, env: [String: String],
-        text: String, voice: String, speed: String, normalize: Bool, attempt: Int
-    ) {
+    private struct SayLaunch {
+        let python: String
+        let stackvox: String
+        let env: [String: String]
+    }
+
+    // Backlog state. Touched only on speechQueue.
+    private static let speechQueue = DispatchQueue(label: "stack-nudge.speech")
+    private static var backlog = SpeechBacklog()
+    private static var sayInFlight = false
+    private static var busySince: Date?
+
+    // Offers the head of the backlog to the daemon, unless a line is already
+    // on its way. On speechQueue.
+    private static func pump(_ launch: SayLaunch) {
+        guard !sayInFlight, let line = backlog.next(now: Date()) else { return }
+        audioLock.lock()
+        let generation = audioGeneration
+        audioLock.unlock()
+
         let say = Process()
-        say.executableURL = URL(fileURLWithPath: python)
-        var sayArgs = [stackvox, "say", "--voice", voice, "--speed", speed]
-        if normalize { sayArgs += ["--normalize", "--no-markdown"] }
-        sayArgs.append(text)
+        say.executableURL = URL(fileURLWithPath: launch.python)
+        var sayArgs = [launch.stackvox, "say", "--voice", line.voice, "--speed", line.speed]
+        if line.normalize { sayArgs += ["--normalize", "--no-markdown"] }
+        sayArgs.append(line.text)
         say.arguments = sayArgs
-        say.environment = env
+        say.environment = launch.env
         say.standardOutput = FileHandle.nullDevice
         say.standardError = FileHandle.nullDevice
         say.terminationHandler = { ended in
             audioLock.lock()
             activeAudio.removeAll { $0 === ended }
-            let generation = audioGeneration
+            let current = audioGeneration
             audioLock.unlock()
-
-            let bySignal = ended.terminationReason == .uncaughtSignal
-            switch sayRecovery(exitCode: ended.terminationStatus,
-                               terminatedBySignal: bySignal, attempt: attempt) {
-            case .accepted, .giveUp:
-                return
-            case .retry:
-                NSLog("%@", "[stack-nudge] stackvox say refused (exit \(ended.terminationStatus)); cancelling wedged daemon and retrying")
-                cancel()
-                DispatchQueue.global().asyncAfter(deadline: .now() + recoveryDelaySeconds) {
-                    audioLock.lock()
-                    let current = audioGeneration
-                    audioLock.unlock()
-                    guard retryStillValid(scheduled: generation, current: current) else { return }
-                    runSay(python: python, stackvox: stackvox, env: env,
-                           text: text, voice: voice, speed: speed,
-                           normalize: normalize, attempt: attempt + 1)
-                }
+            let outcome = sayOutcome(exitCode: ended.terminationStatus,
+                                     terminatedBySignal: ended.terminationReason == .uncaughtSignal)
+            speechQueue.async {
+                sayInFlight = false
+                // Quit or Mute in the meantime: stopAllAudio emptied the
+                // backlog, so this line is not offered again. Anything waiting
+                // now was asked for after the silence, and goes ahead.
+                guard current == generation else { return pump(launch) }
+                settle(outcome, launch: launch)
             }
         }
         do {
             try say.run()
+            sayInFlight = true
             audioLock.lock()
             activeAudio.append(say)
             audioLock.unlock()
         } catch {
-            // best-effort; stackvox missing → silent fallback
+            // Couldn't start the client: drop the line rather than offering it
+            // forever, and move on to the next.
+            backlog.removeHead()
+            pump(launch)
         }
+    }
+
+    // On speechQueue.
+    private static func settle(_ outcome: SayOutcome, launch: SayLaunch) {
+        switch outcome {
+        case .accepted, .failed:
+            backlog.removeHead()
+            busySince = nil
+            pump(launch)
+        case .busy:
+            let now = Date()
+            let since = busySince ?? now
+            if looksWedged(busySince: since, now: now) {
+                NSLog("%@", "[stack-nudge] stackvox refused speech for \(Int(wedgedAfter))s; cancelling the wedged daemon")
+                sendCancel()
+                busySince = nil
+            } else {
+                busySince = since
+            }
+            audioLock.lock()
+            let generation = audioGeneration
+            audioLock.unlock()
+            speechQueue.asyncAfter(deadline: .now() + busyRetryDelay) {
+                audioLock.lock()
+                let current = audioGeneration
+                audioLock.unlock()
+                guard current == generation else { return }
+                pump(launch)
+            }
+        }
+    }
+
+    // Stop what's playing and drop everything waiting, here and in the daemon,
+    // so what's said next is heard next (speak-selection's interrupt).
+    static func cancel() {
+        speechQueue.async { backlog.clear() }
+        sendCancel()
     }
 
     // Tell the daemon to stop the current utterance (and drop its queue) without
     // shutting it down. Talks to the socket directly so it works regardless of
     // the installed CLI version; a no-op if the daemon predates `cancel`.
-    static func cancel() {
+    private static func sendCancel() {
         let socketPath = "\(NSHomeDirectory())/.cache/stackvox/daemon.sock"
         guard FileManager.default.fileExists(atPath: socketPath) else { return }
         let nc = Process()
@@ -354,13 +403,15 @@ enum Speaker {
     // also silences the audio that this event chain spawned.
     static func stopAllAudio() {
         audioLock.lock()
-        // Advance the generation so any wedge-recovery retry scheduled off in a
-        // pending asyncAfter — which isn't in the snapshot below — sees it moved
-        // and bails instead of speaking after the user silenced audio.
+        // Advance the generation so a busy retry scheduled off in a pending
+        // asyncAfter, which isn't in the snapshot below, sees it moved and bails
+        // instead of speaking after the user silenced audio. The backlog goes
+        // too, for the same reason.
         audioGeneration &+= 1
         let snapshot = activeAudio
         activeAudio.removeAll()
         audioLock.unlock()
+        speechQueue.async { backlog.clear() }
         for p in snapshot where p.isRunning {
             p.terminate()
         }
