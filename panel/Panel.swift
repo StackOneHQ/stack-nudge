@@ -3416,9 +3416,10 @@ final class PanelController: NSObject, NSApplicationDelegate, PanelKeyDelegate,
             for group in groups {
                 // Any worktree answers for the repository: merge-base compares
                 // shas, which every worktree of it resolves the same way.
-                let runIn = group.roots[0]
+                let loaded = OutcomeWatcher.loadGroupRefs(roots: group.roots) { Self.gitValue($0, $1) }
+                let runIn = loaded?.root ?? group.roots[0]
                 let git: ([String]) -> String? = { Self.gitValue(runIn, $0) }
-                let shared = OutcomeWatcher.loadRefs(git: git)
+                let shared = loaded?.refs ?? OutcomeWatcher.RepoRefs(shaByRef: [:])
                 for repoRoot in group.roots {
                     // HEAD is the one ref a worktree doesn't share, and only a
                     // session run detached (recorded as branch "HEAD") reads it.

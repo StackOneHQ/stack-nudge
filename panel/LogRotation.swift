@@ -21,19 +21,20 @@ enum LogRotation {
     // process keeps writing through that descriptor, so a moved log would go on
     // growing under its new name. The descriptor is opened O_APPEND, so the
     // next write after the truncate lands at the new end instead of leaving a
-    // hole the size of the old file.
+    // hole the size of the old file. A line written between the copy and the
+    // truncate is in neither file; the handle is opened first to keep that
+    // window to the copy itself, a clone on APFS.
     @discardableResult
     static func rotateIfLarge(_ path: String, limit: Int = limitBytes) -> Bool {
         let fm = FileManager.default
         guard let size = (try? fm.attributesOfItem(atPath: path))?[.size] as? Int,
               size > limit
         else { return false }
+        guard let handle = FileHandle(forWritingAtPath: path) else { return false }
+        defer { try? handle.close() }
         let old = path + ".old"
         try? fm.removeItem(atPath: old)
-        guard (try? fm.copyItem(atPath: path, toPath: old)) != nil,
-              let handle = FileHandle(forWritingAtPath: path)
-        else { return false }
-        defer { try? handle.close() }
+        guard (try? fm.copyItem(atPath: path, toPath: old)) != nil else { return false }
         return (try? handle.truncate(atOffset: 0)) != nil
     }
 }
