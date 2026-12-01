@@ -705,7 +705,7 @@ final class ExtensionSettingsPageTests: XCTestCase {
         nav.toggleChecklistOption()
         nav.moveChecklistHighlight(-2)
         nav.toggleChecklistOption()
-        XCTAssertEqual(nav.extensionValueLabel("away", cal), "w, p")
+        XCTAssertEqual(nav.extensionValueLabel("away", cal), "W, P")
         nav.cycleForward()
         XCTAssertTrue(written.isEmpty, "nothing is written while it is open, and arrows do nothing")
         nav.activate()
@@ -714,6 +714,24 @@ final class ExtensionSettingsPageTests: XCTestCase {
         XCTAssertEqual(written.map(\.1), ["w,p"])
         XCTAssertEqual(changed, ["away"])
         XCTAssertEqual(nav.extensionConfigValues[cal], "w,p")
+    }
+
+    // The row names picks by the last offered labels (a calendar's name, not
+    // its UUID); a saved value that isn't on offer stays raw.
+    func testAMultipleDynamicRowUsesOfferedLabelsAndRawValuesForTheRest() {
+        let nav = nav(saved: [cal: "u1,u2,gone,u3"], config: multiple)
+        nav.extensionChoices = ["away": [cal: [
+            ConfigOption(value: "u1", label: "Work · Google"),
+            ConfigOption(value: "u2", label: "Team · iCloud"),
+            ConfigOption(value: "u3", label: "Home"),
+        ]]]
+        XCTAssertEqual(nav.extensionValueLabel("away", cal), "Work · Google, Team · iCloud +2")
+        nav.extensionConfigValues[cal] = "gone,u2"
+        XCTAssertEqual(nav.extensionValueLabel("away", cal), "gone, Team · iCloud")
+        select(nav, cal)
+        nav.activate()
+        XCTAssertEqual(nav.extensionChecklist?.options.map(\.label), ["Work · Google", "Team · iCloud", "Home", "gone"])
+        XCTAssertEqual(nav.extensionValueLabel("away", cal), "Team · iCloud, gone")
     }
 
     func testClosingAChecklistUnchangedWritesNothing() {

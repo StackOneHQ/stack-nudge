@@ -2843,8 +2843,8 @@ final class PanelNav: ObservableObject {
     }
 
     // The selected labels of a multiple key, live while its checklist is open.
-    // A dynamic key's saved values are shown as they are: its labels carry
-    // live detail that is for choosing.
+    // Each value is named by its label in the declared or last offered list,
+    // and shown raw only when it isn't in it (a saved value not on offer).
     private func multipleValueLabel(_ id: String, _ declared: ExtensionManifest.ConfigKey) -> String {
         let values: [String]
         if let list = extensionChecklist, list.id == id, list.key == declared.key {
@@ -2852,7 +2852,7 @@ final class PanelNav: ObservableObject {
         } else {
             values = ExtensionConfigValue.split(currentExtensionValue(declared))
         }
-        let options = declared.kind.options(offered: [], saved: nil)
+        let options = declared.kind.options(offered: extensionChoices[id]?[declared.key] ?? [], saved: nil)
         let labels = values.map { value in options.first { $0.value == value }?.label ?? value }
         let unset = declared.placeholder.flatMap { $0.isEmpty ? nil : $0 } ?? "Not set"
         return ExtensionConfigValue.summary(of: labels, unset: unset)
