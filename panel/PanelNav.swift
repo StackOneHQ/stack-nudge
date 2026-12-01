@@ -1190,7 +1190,9 @@ final class PanelNav: ObservableObject {
     // live list is an action list, and salting it with dead records would make
     // ⏎ and ⌫ mean different things depending on the row.
     @Published var eventsPane: EventsPane = .live
-    @Published var historyQuery: String = ""
+    @Published var historyQuery: String = "" {
+        didSet { if historyQuery != oldValue { historyMemo = nil } }
+    }
     // True while any text field in the panel has focus, when Esc cancels the
     // field rather than hiding the panel. Kept by PanelController from the
     // panel's first responder.
@@ -1216,7 +1218,9 @@ final class PanelNav: ObservableObject {
     @Published var historyFilterFocusRequests: Int = 0
     // Loaded once at launch and appended to in memory as events arrive, so the
     // pane never re-reads the file while the panel is open.
-    @Published var historyRecords: [EventRecord] = []
+    @Published var historyRecords: [EventRecord] = [] {
+        didSet { historyMemo = nil }
+    }
     // Selected row in the history pane. ↑↓ / ⌘↑↓ moving a selection is how
     // every other list in the panel reads, and it's the only way to walk a
     // 30-day log from the keyboard. ⏎ brings the row's session forward while it
@@ -1228,15 +1232,28 @@ final class PanelNav: ObservableObject {
 
     func focusHistoryFilter() { historyFilterFocusRequests += 1 }
 
+    // Only a row the pane is showing: ⏎ and the footer's Focus hint act on
+    // what's on screen, not on a row the filter has hidden.
     var selectedHistoryRecord: EventRecord? {
-        historySelectedID.flatMap { id in historyRecords.first { $0.id == id } }
+        guard let historySelectedID else { return nil }
+        return filteredHistory.first { $0.id == historySelectedID }?.record
     }
 
     // The rows the history pane is showing. Lives here rather than in the view
     // so the key handler moves the selection over exactly what's on screen.
-    var filteredHistory: [EventRecord] {
-        Self.filterHistory(historyRecords, query: historyQuery)
+    //
+    // Kept until the records or the query change. The pane, its footer and the
+    // key handler all read it on every redraw, and a fresh one meant filtering
+    // up to 10,000 records and working out every row's id each time.
+    var filteredHistory: [HistoryEntry] {
+        if let historyMemo { return historyMemo }
+        let rows = Self.filterHistory(historyRecords, query: historyQuery)
+            .map { HistoryEntry(id: $0.id, record: $0) }
+        historyMemo = rows
+        return rows
     }
+
+    private var historyMemo: [HistoryEntry]?
 
     static func filterHistory(_ records: [EventRecord], query: String) -> [EventRecord] {
         let needle = query.trimmingCharacters(in: .whitespaces)

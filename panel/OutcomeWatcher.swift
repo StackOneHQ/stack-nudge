@@ -59,7 +59,9 @@ enum OutcomeWatcher {
     // resolve these itself: two `rev-parse`s per branch (the branch and its
     // origin counterpart) plus a walk of baseCandidates per branch, which on a
     // 90-day ledger meant ~6 subprocesses per branch and over 1,500 per refresh.
-    // Resolving the whole repo once turns all of that into one `show-ref`.
+    // Resolving the whole repo once turns all of that into one `show-ref`, and
+    // `groupByRepository` makes that one per repository rather than one per
+    // worktree.
     struct RepoRefs: Equatable {
         // Short ref name to sha, across heads and the origin / upstream remotes.
         // Keyed exactly as the old `rev-parse --verify <ref>` was called, so a
@@ -74,6 +76,84 @@ enum OutcomeWatcher {
             self.shaByRef = shaByRef
             self.baseSha = OutcomeWatcher.baseSha { shaByRef[$0] }
         }
+
+        // The same refs seen from another worktree of the repository. Branches
+        // and remotes are shared between worktrees, HEAD is not, so this is
+        // all that changes.
+        func withHead(_ sha: String?) -> RepoRefs {
+            var map = shaByRef
+            map["HEAD"] = sha
+            return RepoRefs(shaByRef: map)
+        }
+    }
+
+    // Ledger roots that share one repository. Every worktree of a repository
+    // sees the same branches and remotes, so one `show-ref` serves them all.
+    // `roots` keeps ledger order, and the first one is where the group's git
+    // commands run.
+    struct RepoGroup: Equatable {
+        let key: String
+        var roots: [String]
+    }
+
+    // Groups ledger roots by `key` (see `repositoryKey`). A root whose key is
+    // nil no longer exists, so it lands in `unreachable` and nothing is spawned
+    // for it: git can only fail there.
+    static func groupByRepository(_ roots: [String],
+                                  key: (String) -> String?) -> (groups: [RepoGroup], unreachable: [String]) {
+        var groups: [RepoGroup] = []
+        var indexByKey: [String: Int] = [:]
+        var unreachable: [String] = []
+        for root in roots {
+            guard let repo = key(root) else {
+                unreachable.append(root)
+                continue
+            }
+            if let index = indexByKey[repo] {
+                groups[index].roots.append(root)
+            } else {
+                indexByKey[repo] = groups.count
+                groups.append(RepoGroup(key: repo, roots: [root]))
+            }
+        }
+        return (groups, unreachable)
+    }
+
+    // Which repository a working copy belongs to, read from its `.git` rather
+    // than by spawning git: the shared git dir of a linked worktree, or the
+    // `.git` directory of a main checkout. nil when the directory is gone. A
+    // working copy laid out some other way keys as itself, so it gets its own
+    // group, as every root did before grouping.
+    static func repositoryKey(forWorkingCopy root: String) -> String? {
+        let fm = FileManager.default
+        guard fm.fileExists(atPath: root) else { return nil }
+        let dotGit = (root as NSString).appendingPathComponent(".git")
+        var isDirectory: ObjCBool = false
+        guard fm.fileExists(atPath: dotGit, isDirectory: &isDirectory) else { return root }
+        if isDirectory.boolValue { return canonicalPath(dotGit) }
+        // A linked worktree's `.git` is a file pointing at its own git dir,
+        // whose `commondir` names the repository's. A submodule's git dir has
+        // no `commondir` and is its own repository.
+        guard let pointer = try? String(contentsOfFile: dotGit, encoding: .utf8),
+              let line = pointer.split(whereSeparator: \.isNewline).first,
+              line.hasPrefix("gitdir:")
+        else { return root }
+        let gitDir = resolvePath(line.dropFirst("gitdir:".count)
+            .trimmingCharacters(in: .whitespaces), against: root)
+        let commonDirFile = (gitDir as NSString).appendingPathComponent("commondir")
+        guard let common = try? String(contentsOfFile: commonDirFile, encoding: .utf8) else {
+            return canonicalPath(gitDir)
+        }
+        return canonicalPath(resolvePath(common.trimmingCharacters(in: .whitespacesAndNewlines),
+                                         against: gitDir))
+    }
+
+    private static func resolvePath(_ path: String, against base: String) -> String {
+        path.hasPrefix("/") ? path : (base as NSString).appendingPathComponent(path)
+    }
+
+    private static func canonicalPath(_ path: String) -> String {
+        URL(fileURLWithPath: path).standardizedFileURL.resolvingSymlinksInPath().path
     }
 
     // `show-ref --head` rather than `for-each-ref`, because it is the one that

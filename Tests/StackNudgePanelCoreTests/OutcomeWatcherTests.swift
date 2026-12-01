@@ -233,4 +233,109 @@ final class OutcomeWatcherTests: XCTestCase {
                                                 headCommit: "head", filesChangedAtStop: 3),
                           reference)
     }
+
+    // MARK: - Grouping ledger roots by repository
+
+    func test_groupByRepository_sharesOneGroupPerRepoInLedgerOrder() {
+        let keys = ["/a": "repoA", "/a-wt": "repoA", "/b": "repoB", "/a-wt2": "repoA"]
+        let actual = OutcomeWatcher.groupByRepository(["/a-wt", "/b", "/a", "/a-wt2"]) { keys[$0] }
+        XCTAssertEqual(actual.groups, [
+            OutcomeWatcher.RepoGroup(key: "repoA", roots: ["/a-wt", "/a", "/a-wt2"]),
+            OutcomeWatcher.RepoGroup(key: "repoB", roots: ["/b"]),
+        ])
+        XCTAssertEqual(actual.unreachable, [])
+    }
+
+    func test_groupByRepository_setsAsideRootsWithNoKey() {
+        let actual = OutcomeWatcher.groupByRepository(["/gone", "/here"]) { $0 == "/here" ? "repo" : nil }
+        XCTAssertEqual(actual.groups, [OutcomeWatcher.RepoGroup(key: "repo", roots: ["/here"])])
+        XCTAssertEqual(actual.unreachable, ["/gone"])
+    }
+
+    func test_withHead_replacesOnlyHead() {
+        let shared = refs(["HEAD": "h1", "main": "m", "ENG-1/x": "b1"])
+        let actual = shared.withHead("h2")
+        XCTAssertEqual(actual.shaByRef, ["HEAD": "h2", "main": "m", "ENG-1/x": "b1"])
+        XCTAssertEqual(actual.baseSha, "m")
+        XCTAssertNil(shared.withHead(nil).tip("HEAD"))
+    }
+
+    // MARK: - Which repository a working copy belongs to
+
+    private func scratchDir() throws -> URL {
+        let dir = FileManager.default.temporaryDirectory
+            .appendingPathComponent("outcome-repo-\(UUID().uuidString)")
+        try FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
+        addTeardownBlock { try? FileManager.default.removeItem(at: dir) }
+        return dir.resolvingSymlinksInPath()
+    }
+
+    private func write(_ text: String, to url: URL) throws {
+        try FileManager.default.createDirectory(at: url.deletingLastPathComponent(),
+                                                withIntermediateDirectories: true)
+        try text.write(to: url, atomically: true, encoding: .utf8)
+    }
+
+    func test_repositoryKey_mainCheckoutIsItsGitDir() throws {
+        let main = try scratchDir().appendingPathComponent("main")
+        try FileManager.default.createDirectory(at: main.appendingPathComponent(".git"),
+                                                withIntermediateDirectories: true)
+        XCTAssertEqual(OutcomeWatcher.repositoryKey(forWorkingCopy: main.path),
+                       main.appendingPathComponent(".git").path)
+    }
+
+    func test_repositoryKey_linkedWorktreeIsItsRepositorysGitDir() throws {
+        let root = try scratchDir()
+        let gitDir = root.appendingPathComponent("main/.git")
+        try FileManager.default.createDirectory(at: gitDir, withIntermediateDirectories: true)
+        try write("../..\n", to: gitDir.appendingPathComponent("worktrees/wt/commondir"))
+        // One absolute pointer, as git writes, and one relative, as
+        // `worktree.useRelativePaths` writes.
+        try write("gitdir: \(gitDir.path)/worktrees/wt\n", to: root.appendingPathComponent("wt/.git"))
+        try write("gitdir: ../main/.git/worktrees/wt\n", to: root.appendingPathComponent("rel/.git"))
+        XCTAssertEqual(OutcomeWatcher.repositoryKey(forWorkingCopy: root.appendingPathComponent("wt").path),
+                       gitDir.path)
+        XCTAssertEqual(OutcomeWatcher.repositoryKey(forWorkingCopy: root.appendingPathComponent("rel").path),
+                       gitDir.path)
+    }
+
+    func test_repositoryKey_submoduleIsItsOwnGitDir() throws {
+        let root = try scratchDir()
+        let moduleDir = root.appendingPathComponent("super/.git/modules/lib")
+        try FileManager.default.createDirectory(at: moduleDir, withIntermediateDirectories: true)
+        try write("gitdir: ../.git/modules/lib\n", to: root.appendingPathComponent("super/lib/.git"))
+        XCTAssertEqual(OutcomeWatcher.repositoryKey(forWorkingCopy: root.appendingPathComponent("super/lib").path),
+                       moduleDir.path)
+    }
+
+    func test_repositoryKey_goneDirectoryIsNil() throws {
+        let gone = try scratchDir().appendingPathComponent("deleted-worktree")
+        XCTAssertNil(OutcomeWatcher.repositoryKey(forWorkingCopy: gone.path))
+    }
+
+    func test_repositoryKey_unreadableLayoutKeysAsItself() throws {
+        let plain = try scratchDir().appendingPathComponent("plain")
+        try FileManager.default.createDirectory(at: plain, withIntermediateDirectories: true)
+        XCTAssertEqual(OutcomeWatcher.repositoryKey(forWorkingCopy: plain.path), plain.path)
+        let odd = try scratchDir().appendingPathComponent("odd")
+        try write("not a pointer\n", to: odd.appendingPathComponent(".git"))
+        XCTAssertEqual(OutcomeWatcher.repositoryKey(forWorkingCopy: odd.path), odd.path)
+    }
+
+    // The faked layouts above, checked against what git itself writes.
+    func test_repositoryKey_realWorktreeMatchesItsMainCheckout() throws {
+        let root = try scratchDir()
+        let main = root.appendingPathComponent("main").path
+        let worktree = root.appendingPathComponent("wt").path
+        func git(_ args: [String]) {
+            _ = ProcessOutput.read("/usr/bin/git", ["-C", main, "-c", "user.name=t", "-c", "user.email=t@t"] + args)
+        }
+        try FileManager.default.createDirectory(atPath: main, withIntermediateDirectories: true)
+        git(["init", "-q"])
+        git(["commit", "-q", "--allow-empty", "-m", "init"])
+        git(["worktree", "add", "-q", worktree])
+        let mainKey = OutcomeWatcher.repositoryKey(forWorkingCopy: main)
+        XCTAssertNotNil(mainKey)
+        XCTAssertEqual(OutcomeWatcher.repositoryKey(forWorkingCopy: worktree), mainKey)
+    }
 }

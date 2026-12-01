@@ -342,12 +342,12 @@ final class HistorySelectionTests: XCTestCase {
         XCTAssertEqual(subject.filteredHistory.count, 2)
         subject.jumpHistorySelection(toLast: true)
         XCTAssertEqual(subject.historySelectedID, subject.filteredHistory[1].id)
-        XCTAssertFalse(subject.filteredHistory.contains { $0.message == "beta" })
+        XCTAssertFalse(subject.filteredHistory.contains { $0.record.message == "beta" })
     }
 
     func test_aSelectionTheFilterDroppedRestartsFromTheTop() {
         let subject = nav(["alpha", "beta"])
-        subject.historySelectedID = subject.filteredHistory.first { $0.message == "beta" }?.id
+        subject.historySelectedID = subject.filteredHistory.first { $0.record.message == "beta" }?.id
         subject.historyQuery = "alpha"
         subject.moveHistorySelection(1)
         XCTAssertEqual(subject.historySelectedID, subject.filteredHistory.first?.id)
@@ -358,6 +358,38 @@ final class HistorySelectionTests: XCTestCase {
         subject.moveHistorySelection(1)
         subject.jumpHistorySelection(toLast: true)
         XCTAssertNil(subject.historySelectedID)
+    }
+
+    // The rows are kept between redraws, so each change that can alter them
+    // has to drop them.
+    func test_aNewRecordShowsUpInTheKeptRows() {
+        let subject = nav(["one"])
+        XCTAssertEqual(subject.filteredHistory.map(\.record.message), ["one"])
+        subject.historyRecords.insert(record("two", at: 10), at: 0)
+        XCTAssertEqual(subject.filteredHistory.map(\.record.message), ["two", "one"])
+    }
+
+    func test_changingTheQueryRefiltersTheKeptRows() {
+        let subject = nav(["alpha", "beta"])
+        XCTAssertEqual(subject.filteredHistory.count, 2)
+        subject.historyQuery = "beta"
+        XCTAssertEqual(subject.filteredHistory.map(\.record.message), ["beta"])
+        subject.historyQuery = ""
+        XCTAssertEqual(subject.filteredHistory.count, 2)
+    }
+
+    func test_eachRowCarriesItsRecordsID() {
+        let subject = nav(["one", "two"])
+        XCTAssertEqual(subject.filteredHistory.map(\.id), subject.historyRecords.map(\.id))
+    }
+
+    func test_theSelectedRecordIsOnlyARowThePaneShows() {
+        // ⏎ and the Focus hint act on what's on screen.
+        let subject = nav(["alpha", "beta"])
+        subject.historySelectedID = subject.filteredHistory.first { $0.record.message == "beta" }?.id
+        XCTAssertEqual(subject.selectedHistoryRecord?.message, "beta")
+        subject.historyQuery = "alpha"
+        XCTAssertNil(subject.selectedHistoryRecord)
     }
 }
 

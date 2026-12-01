@@ -584,12 +584,12 @@ struct PanelContentView: View {
                 ScrollViewReader { proxy in
                     ScrollView {
                         LazyVStack(spacing: 2) {
-                            ForEach(filteredHistory) { record in
-                                HistoryRow(record: record,
-                                           selected: nav.historySelectedID == record.id)
-                                    .id(record.id)
+                            ForEach(filteredHistory) { entry in
+                                HistoryRow(record: entry.record,
+                                           selected: nav.historySelectedID == entry.id)
+                                    .id(entry.id)
                                     .contentShape(Rectangle())
-                                    .onTapGesture { nav.historySelectedID = record.id }
+                                    .onTapGesture { nav.historySelectedID = entry.id }
                             }
                         }
                         .padding(.top, 4)
@@ -610,7 +610,7 @@ struct PanelContentView: View {
         }
     }
 
-    private var filteredHistory: [EventRecord] { nav.filteredHistory }
+    private var filteredHistory: [HistoryEntry] { nav.filteredHistory }
 
     private var historyEmptyState: some View {
         VStack(spacing: 10) {
@@ -1402,6 +1402,7 @@ final class PanelController: NSObject, NSApplicationDelegate, PanelKeyDelegate,
     // own, so pi's transcripts are parsed once for the graph and the budget.
     private lazy var piUsageProbe = PiUsageProbe(store: nav.usageStore)
     private var quotaTimer: Timer?
+    private var logRotationTimer: Timer?
     // Last outcome derived per repo+branch, alongside the git values it was
     // derived from, so refreshOutcomes can skip re-deriving what hasn't moved.
     // Main-thread only (see refreshOutcomes for the snapshot/write-back).
@@ -1606,6 +1607,12 @@ final class PanelController: NSObject, NSApplicationDelegate, PanelKeyDelegate,
         // the marker so notify.sh will relaunch us on the next event after
         // the *next* Quit.
         Bootstrap.clearUserQuitMarker()
+        // Off main: rotating copies up to the size limit to disk.
+        DispatchQueue.global(qos: .utility).async { LogRotation.rotateInstalledLogs() }
+        logRotationTimer = Timer.scheduledTimer(withTimeInterval: LogRotation.checkInterval,
+                                                repeats: true) { _ in
+            DispatchQueue.global(qos: .utility).async { LogRotation.rotateInstalledLogs() }
+        }
         // Updates swap the .app but never the installed hook script, so a
         // self-updating machine can run a current panel against a notify.sh from
         // any earlier release, one that omits payload fields we now depend on.
@@ -3300,7 +3307,7 @@ final class PanelController: NSObject, NSApplicationDelegate, PanelKeyDelegate,
                 // Nudge the Tickets tab + its tab-strip count to re-read the
                 // ledger so a session shows up live while the panel is open.
                 self?.nav.handoffsRevision += 1
-                self?.refreshOutcomes()
+                self?.refreshOutcomes(inRepoOf: repoRoot)
             }
         }
     }
@@ -3323,13 +3330,32 @@ final class PanelController: NSObject, NSApplicationDelegate, PanelKeyDelegate,
     // newest record per branch (ledger is newest-first) for the headCommit /
     // uncommitted-at-Stop inputs to the derivation.
     //
-    // Grouped by repo so each repo loads its refs once (one `for-each-ref`)
-    // instead of every branch resolving its own tips and re-walking the base
-    // candidates. What remains per branch is at most a `merge-base`, and the
-    // cache below skips even that when nothing the derivation reads has moved.
+    // Grouped by repository, so all the worktrees of one repo load their refs
+    // once (one `show-ref`) instead of every branch resolving its own tips and
+    // re-walking the base candidates. A ledger collects one root per worktree,
+    // and most of them are worktrees of a handful of repos: 453 roots over 24
+    // repositories on one machine, 195 of them since deleted. What remains per
+    // branch is at most a `merge-base`, and the cache below skips even that
+    // when nothing the derivation reads has moved.
+    //
+    // This full sweep runs when the Tickets or Overview pane appears. A Stop
+    // runs `refreshOutcomes(inRepoOf:)` instead: it used to run the sweep, and
+    // with a busy machine stopping every half minute that kept git running
+    // nearly all the time for repos nobody had touched.
     func refreshOutcomes() { outcomeGate.request() }
 
-    private func performRefreshOutcomes() {
+    // The one repository a Stop just changed, all its worktrees included,
+    // since a commit or a pull in one moves refs every worktree of it reads.
+    // Ungated: it's one `show-ref` plus a `merge-base` for whatever moved.
+    func refreshOutcomes(inRepoOf repoRoot: String) { sweepOutcomes(onlyRepoOf: repoRoot) }
+
+    private func performRefreshOutcomes() { sweepOutcomes(onlyRepoOf: nil) }
+
+    // Both sweeps run on one serial queue, so a scoped sweep can't overlap a
+    // full one and their write-backs reach main in the order they ran.
+    private static let outcomeQueue = DispatchQueue(label: "stack-nudge.outcomes", qos: .utility)
+
+    private func sweepOutcomes(onlyRepoOf scopeRoot: String?) {
         var repoOrder: [String] = []
         var branchesByRepo: [String: [(branch: String, head: String?, files: Int)]] = [:]
         var seen = Set<String>()
@@ -3342,14 +3368,20 @@ final class PanelController: NSObject, NSApplicationDelegate, PanelKeyDelegate,
         }
         guard !repoOrder.isEmpty else { return }
         // Snapshot on main, use off-main, write back on main: keeps the cache
-        // single-writer without a lock. Rebuilt rather than mutated, so branches
-        // that leave the ledger don't accumulate.
+        // single-writer without a lock. A full sweep rebuilds it rather than
+        // mutating it, so branches that leave the ledger don't accumulate.
         let cache = outcomeCache
-        DispatchQueue.global(qos: .utility).async { [weak self] in
+        Self.outcomeQueue.async { [weak self] in
+            var (groups, unreachable) = OutcomeWatcher.groupByRepository(
+                repoOrder, key: OutcomeWatcher.repositoryKey(forWorkingCopy:))
+            if let scopeRoot {
+                guard let scope = OutcomeWatcher.repositoryKey(forWorkingCopy: scopeRoot) else { return }
+                groups = groups.filter { $0.key == scope }
+                unreachable = []
+            }
             var result: [String: OutcomeStatus] = [:]
             var nextCache: [String: (inputs: OutcomeInputs, status: OutcomeStatus)] = [:]
-            for repoRoot in repoOrder {
-                let refs = OutcomeWatcher.loadRefs { Self.gitValue(repoRoot, $0) }
+            func derive(_ repoRoot: String, refs: OutcomeWatcher.RepoRefs, git: ([String]) -> String?) {
                 for entry in branchesByRepo[repoRoot] ?? [] {
                     let key = PanelNav.outcomeKey(repoRoot, entry.branch)
                     let inputs = OutcomeWatcher.inputs(
@@ -3365,14 +3397,42 @@ final class PanelController: NSObject, NSApplicationDelegate, PanelKeyDelegate,
                     }
                     let status = OutcomeWatcher.derive(
                         branch: entry.branch, refs: refs, headCommit: entry.head,
-                        filesChangedAtStop: entry.files) { Self.gitValue(repoRoot, $0) }
+                        filesChangedAtStop: entry.files, git: git)
                     result[key] = status
                     nextCache[key] = (inputs, status)
                 }
             }
+            for group in groups {
+                // Any worktree answers for the repository: merge-base compares
+                // shas, which every worktree of it resolves the same way.
+                let runIn = group.roots[0]
+                let git: ([String]) -> String? = { Self.gitValue(runIn, $0) }
+                let shared = OutcomeWatcher.loadRefs(git: git)
+                for repoRoot in group.roots {
+                    // HEAD is the one ref a worktree doesn't share, and only a
+                    // session run detached (recorded as branch "HEAD") reads it.
+                    let readsHead = repoRoot != runIn
+                        && (branchesByRepo[repoRoot] ?? []).contains { $0.branch == "HEAD" }
+                    let refs = readsHead
+                        ? shared.withHead(Self.gitValue(repoRoot, ["rev-parse", "--verify", "HEAD"]))
+                        : shared
+                    derive(repoRoot, refs: refs, git: git)
+                }
+            }
+            // A deleted worktree has no refs to read. This is what its failed
+            // `show-ref` used to produce, without the spawn.
+            for repoRoot in unreachable {
+                derive(repoRoot, refs: OutcomeWatcher.RepoRefs(shaByRef: [:]), git: { _ in nil })
+            }
             DispatchQueue.main.async {
-                self?.outcomeCache = nextCache
-                self?.nav.outcomeByBranch = result
+                guard let self else { return }
+                if scopeRoot == nil {
+                    self.outcomeCache = nextCache
+                    self.nav.outcomeByBranch = result
+                } else {
+                    self.outcomeCache.merge(nextCache) { _, new in new }
+                    self.nav.outcomeByBranch.merge(result) { _, new in new }
+                }
             }
         }
     }
@@ -4089,8 +4149,8 @@ final class PanelController: NSObject, NSApplicationDelegate, PanelKeyDelegate,
                                               question: event.asksQuestion ? true : nil),
                                   at: 0)
         // Same ceiling the file gets, applied live. Without it a long-uptime
-        // machine grows past the on-disk cap until relaunch, and the History
-        // pane's filter is a computed property re-run on every body pass.
+        // machine grows past the on-disk cap until relaunch, and every new
+        // record refilters the whole list for the History pane.
         if nav.historyRecords.count > EventLog.maxRecords {
             nav.historyRecords.removeLast(nav.historyRecords.count - EventLog.maxRecords)
         }
