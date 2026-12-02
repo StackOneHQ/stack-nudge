@@ -793,6 +793,29 @@ final class ExtensionHost: ObservableObject {
         running[id] != nil && services[id] == .running
     }
 
+    // The Debug menu's entries, from each manifest's `debug`: the extensions
+    // that can take one now (a service while it runs, a view any time), in id order.
+    var debugMenus: [(id: String, name: String, entries: [ExtensionManifest.DebugEntry])] {
+        manifests
+            .filter { !$0.debug.isEmpty && ($0.mode == .view || canPerformFeedAction(for: $0.id)) }
+            .sorted { $0.id < $1.id }
+            .map { ($0.id, $0.name, $0.debug) }
+    }
+
+    // A Debug menu entry chosen: a service is sent its id as an `action` line,
+    // a view is run with `--action <id>`. Only ids its manifest declares.
+    @discardableResult
+    func performDebug(_ entry: String, on id: String) -> Bool {
+        guard let manifest = manifest(id), manifest.debug.contains(where: { $0.id == entry }) else { return false }
+        if manifest.mode == .view {
+            perform(action: entry, row: nil, on: id)
+            return true
+        }
+        guard canPerformFeedAction(for: id), let service = running[id] else { return false }
+        service.supervisor.perform(action: entry, row: nil)
+        return true
+    }
+
     // Sends the action on one of its feed events. False when it isn't running.
     @discardableResult
     func performFeedAction(_ action: FeedAction, key: String, on id: String) -> Bool {

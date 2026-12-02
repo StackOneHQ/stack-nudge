@@ -271,13 +271,13 @@ final class MenuBarController: NSObject, NSMenuDelegate {
     // shows or hides the Debug item. It exists only while the menu is open.
     private func watchOption(in menu: NSMenu) {
         optionWatch?.invalidate()
-        guard let entries = companionMenu else { return }
+        guard menu.items.contains(where: { $0.tag == CompanionMenu.optionOnlyTag }) else { return }
         var held = NSEvent.modifierFlags.contains(.option)
-        let timer = Timer(timeInterval: 0.05, repeats: true) { [weak entries, weak menu] _ in
+        let timer = Timer(timeInterval: 0.05, repeats: true) { [weak menu] _ in
             let now = NSEvent.modifierFlags.contains(.option)
-            guard now != held, let entries, let menu else { return }
+            guard now != held, let menu else { return }
             held = now
-            entries.applyOption(now, to: menu)
+            CompanionMenu.applyOption(now, to: menu)
         }
         RunLoop.main.add(timer, forMode: .eventTracking)
         optionWatch = timer
@@ -311,14 +311,30 @@ final class MenuBarController: NSObject, NSMenuDelegate {
         addMuteSection(to: menu)
         menu.addItem(.separator())
 
+        // A development aid: built always, shown only while Option is held.
+        let debug = NSMenu()
         if let nav = panelController?.nav, nav.companionEnabled {
             let entries = companionMenu ?? CompanionMenu(nav: nav)
             companionMenu = entries
             entries.addItems(to: menu)
-            // A development aid: built always, shown only while Option is held.
-            entries.addDebugItems(to: menu, optionHeld: NSEvent.modifierFlags.contains(.option))
-            menu.addItem(.separator())
+            entries.addDebugItems(to: debug)
         }
+        for menu in panelController?.extensionDebugMenus ?? [] {
+            if !debug.items.isEmpty { debug.addItem(.separator()) }
+            let heading = NSMenuItem(title: menu.name, action: nil, keyEquivalent: "")
+            heading.isEnabled = false
+            debug.addItem(heading)
+            for entry in menu.entries {
+                let item = NSMenuItem(title: "    " + entry.label, action: #selector(extensionDebugAction(_:)), keyEquivalent: "")
+                item.target = self
+                item.representedObject = [menu.id, entry.id]
+                debug.addItem(item)
+            }
+        }
+        if !debug.items.isEmpty {
+            menu.addItem(CompanionMenu.debugItem(debug, optionHeld: NSEvent.modifierFlags.contains(.option)))
+        }
+        if panelController?.nav.companionEnabled == true || !debug.items.isEmpty { menu.addItem(.separator()) }
 
         menu.addItem(action("Show panel",         #selector(showPanelAction)))
         menu.addItem(action("Settings…",          #selector(showSettingsAction), keyEquivalent: ","))
@@ -457,6 +473,11 @@ final class MenuBarController: NSObject, NSMenuDelegate {
 
     @objc private func stopPreviewsAction() {
         panelController?.nav.companionPreviewPose = nil
+    }
+
+    @objc private func extensionDebugAction(_ sender: NSMenuItem) {
+        guard let pair = sender.representedObject as? [String], pair.count == 2 else { return }
+        panelController?.performExtensionDebug(pair[1], on: pair[0])
     }
 
     @objc private func showPanelAction() {

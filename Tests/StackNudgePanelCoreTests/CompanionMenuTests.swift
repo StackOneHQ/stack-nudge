@@ -17,11 +17,11 @@ final class CompanionMenuOptionTests: XCTestCase {
         debug.tag = CompanionMenu.optionOnlyTag
         menu.addItem(other)
         menu.addItem(debug)
-        let entries = CompanionMenu(nav: PanelNav())
-        entries.applyOption(true, to: menu)
+        CompanionMenu.applyOption(true, to: menu)
         XCTAssertFalse(debug.isHidden)
-        entries.applyOption(false, to: menu)
+        CompanionMenu.applyOption(false, to: menu)
         XCTAssertTrue(debug.isHidden)
         XCTAssertFalse(other.isHidden)
     }
 }
+

@@ -23,6 +23,27 @@ final class ExtensionManifestTests: XCTestCase {
         {"id":"derby","name":"Token Derby","version":"1.2.0","schema":1}
         """
 
+    // MARK: - Debug entries
+
+    func testDebugEntriesAreReadAndDefaultToNone() {
+        XCTAssertEqual(manifest(minimal)?.debug, [])
+        let m = manifest(#"{"id":"derby","name":"D","version":"1","schema":1,"debug":[{"id":"preview:start","label":" Starting now "}]}"#)
+        XCTAssertEqual(m?.debug, [ExtensionManifest.DebugEntry(id: "preview:start", label: "Starting now")])
+    }
+
+    func testABadDebugEntryRefusesTheManifest() {
+        func refused(_ debug: String) -> Bool {
+            if case .failure(.invalidDebug) = parse(#"{"id":"derby","name":"D","version":"1","schema":1,"debug":"# + debug + "}") { return true }
+            return false
+        }
+        XCTAssertTrue(refused(#"[{"id":"has space","label":"L"}]"#), "the id follows the protocol's name rule")
+        XCTAssertTrue(refused(#"[{"id":"a","label":"  "}]"#), "a label is needed")
+        XCTAssertTrue(refused(#"[{"id":"a","label":"\#(String(repeating: "x", count: 41))"}]"#), "labels are short")
+        XCTAssertTrue(refused(#"[{"id":"a","label":"A"},{"id":"a","label":"B"}]"#), "ids are unique")
+        let nine = (1...9).map { #"{"id":"e\#($0)","label":"L"}"# }.joined(separator: ",")
+        XCTAssertTrue(refused("[\(nine)]"), "at most 8")
+    }
+
     // MARK: - Defaults
 
     func testOmittedFieldsTakeTheirDefaults() {

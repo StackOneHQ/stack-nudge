@@ -52,6 +52,7 @@ does not buy.
 | `refresh.whileFocusedOnly` | no | Default `true`. Only poll while your tab is the one on screen. Set `false` to keep polling while the tab is hidden; such an extension is also first run on the first tick after launch, without waiting for its tab to be opened. |
 | `glance` | no | Default `false`. Let the widget show your header badge while it is urgent. See [The widget](#the-widget). |
 | `handshakeSeconds` | no | Service mode only. How long the host waits for `ready` after `hello`. Default 10, raised to at least 10 and capped at 120. Ask for more only if `run` does slow work first, such as compiling. |
+| `debug` | no | Entries for the app's Debug menu, a list of `{"id", "label"}`. See [Debug menu entries](#debug-menu-entries). |
 | `surfaces` | no | Default `["tab"]`. `["settings"]` means no tab, only its page under Settings → Extensions. See [Where it appears](#where-it-appears). |
 
 A manifest that fails any of these is **refused**, and the reason is reported —
@@ -655,6 +656,28 @@ link.
 `event:settings` (also `service` tier) delivers
 `{"type": "event", "name": "settings", "key": "...", "value": "...", "by": "..."}`
 whenever a setting changes, from Settings or an MCP client.
+
+## Debug menu entries
+
+Holding `⌥` while the menu bar icon's menu is open shows a **Debug** submenu.
+An extension can add entries to it, under its name, to make something happen
+on demand that would otherwise take waiting: Meetings posts a meeting reminder.
+
+```json
+"debug": [
+  { "id": "preview:soon:10", "label": "Starts in 10 min" },
+  { "id": "preview:start", "label": "Starting now" }
+]
+```
+
+Choosing an entry sends its `id` the way a key press sends an action: a
+service gets `{"type": "action", "id": "preview:start"}` on stdin, with no
+`row`, and a view is run with `run --action preview:start`. A service's entries
+show only while it is running.
+
+At most 8 entries. An `id` is 1 to 64 of `A-Z a-z 0-9 - _ . :` and appears
+once; a `label` is 1 to 40 characters. A manifest that breaks these is refused,
+like any other field. Hosts that predate the field ignore it.
 
 ## Away, the reference service extension
 

@@ -104,6 +104,17 @@ struct ExtensionManifest: Equatable {
     // Tools and event types offered to MCP clients; empty without an `mcp`
     // block. Last and defaulted, like the rest.
     var mcp = ExtensionMCP()
+    // Entries for the app's Debug menu (⌥ on the menu bar icon). Choosing one
+    // sends the extension its id as an action. Last and defaulted, like the rest.
+    var debug: [DebugEntry] = []
+
+    struct DebugEntry: Equatable {
+        let id: String
+        let label: String
+    }
+
+    static let maxDebugEntries = 8
+    static let maxDebugLabel = 40
 
     var tabEntry: ExtensionTab { ExtensionTab(id: id, label: tab.label) }
     var hasTab: Bool { surfaces.contains(.tab) }
@@ -226,6 +237,7 @@ struct ExtensionManifest: Equatable {
         case unknownSurface(String)
         case noSurfaces
         case invalidMCP(String)
+        case invalidDebug(String)
 
         var message: String {
             switch self {
@@ -247,6 +259,8 @@ struct ExtensionManifest: Equatable {
                 return "unknown surface \"\(name)\""
             case .invalidMCP(let why):
                 return "mcp: \(why)"
+            case .invalidDebug(let why):
+                return "debug: \(why)"
             case .noSurfaces:
                 return "surfaces is empty; it needs \"tab\", \"settings\" or both"
             }
@@ -316,6 +330,12 @@ struct ExtensionManifest: Equatable {
             }
             if !capabilities.contains(capability) { capabilities.append(capability) }
         }
+        let debug: [DebugEntry]
+        switch Self.debugEntries(decoded.debug ?? []) {
+        case .success(let entries): debug = entries
+        case .failure(let failure): return .failure(failure)
+        }
+
         // The `mcp` block holds JSON Schemas, which Codable can't carry, so it
         // is read from the same bytes as plain JSON.
         let rawMCP = (try? JSONSerialization.jsonObject(with: data) as? [String: Any])?["mcp"]
@@ -349,7 +369,30 @@ struct ExtensionManifest: Equatable {
             // shorter than the default, never long enough to hide a hang.
             handshakeSeconds: min(max(decoded.handshakeSeconds ?? defaultHandshakeSeconds,
                                       defaultHandshakeSeconds), maximumHandshakeSeconds),
-            mcp: mcp))
+            mcp: mcp,
+            debug: debug))
+    }
+
+    // Refused when wrong, like every other field: the id goes to the
+    // extension as an action, so it follows the protocol's name rule.
+    static func debugEntries(_ raw: [Decoded.Debug]) -> Result<[DebugEntry], ParseFailure> {
+        guard raw.count <= maxDebugEntries else {
+            return .failure(.invalidDebug("more than \(maxDebugEntries) entries"))
+        }
+        var seen = Set<String>()
+        var entries: [DebugEntry] = []
+        for item in raw {
+            guard let id = item.id, ServiceProtocol.FeedPost.isName(id) else {
+                return .failure(.invalidDebug("an entry's id must be 1 to 64 of A-Z a-z 0-9 - _ . :"))
+            }
+            let label = (item.label ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
+            guard !label.isEmpty, label.count <= maxDebugLabel else {
+                return .failure(.invalidDebug("\"\(id)\" needs a label of 1 to \(maxDebugLabel) characters"))
+            }
+            guard seen.insert(id).inserted else { return .failure(.invalidDebug("\"\(id)\" appears twice")) }
+            entries.append(DebugEntry(id: id, label: label))
+        }
+        return .success(entries)
     }
 
     // The decoder's own description names the field, which is the one thing a
@@ -367,8 +410,9 @@ struct ExtensionManifest: Equatable {
 
     // Optionality lives here rather than on the model, so every caller of
     // ExtensionManifest gets settled values and the defaults are stated once.
-    private struct Decoded: Decodable {
+    struct Decoded: Decodable {
         struct Tab: Decodable { let label: String? }
+        struct Debug: Decodable { let id: String?; let label: String? }
         struct Refresh: Decodable {
             let onOpen: Bool?
             let intervalSeconds: Int?
@@ -389,6 +433,7 @@ struct ExtensionManifest: Equatable {
         let surfaces: [String]?
         let description: String?
         let handshakeSeconds: Double?
+        let debug: [Debug]?
     }
 }
 
