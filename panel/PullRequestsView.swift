@@ -25,7 +25,9 @@ enum PRRows {
 
     // Mine first, then To review, each in GitHub's search order (most
     // recently updated first).
-    static func rows(_ snapshot: GitHubFeed.Snapshot, login: String?, now: Date = Date()) -> [PRRow] {
+    // `teamReviews` false leaves out reviews asked only of your teams.
+    static func rows(_ snapshot: GitHubFeed.Snapshot, login: String?, teamReviews: Bool = true,
+                     now: Date = Date()) -> [PRRow] {
         let mine = snapshot.mine.map { pr -> PRRow in
             // One review-state label, as in Hounder: a decision outranks draft.
             var chips: [PRRow.Chip] = []
@@ -47,7 +49,7 @@ enum PRRows {
         }
         // Asked of you by name first, then through a team.
         let direct = snapshot.requested.filter { pr in login.map { pr.isDirect(login: $0) } ?? false }
-        let viaTeam = snapshot.requested.filter { pr in !(login.map { pr.isDirect(login: $0) } ?? false) }
+        let viaTeam = teamReviews ? snapshot.requested.filter { pr in !(login.map { pr.isDirect(login: $0) } ?? false) } : []
         let review = (direct + viaTeam).map { pr -> PRRow in
             var chips: [PRRow.Chip] = [.init(text: "Requested", tone: .requested)]
             if let login, pr.isDirect(login: login) {

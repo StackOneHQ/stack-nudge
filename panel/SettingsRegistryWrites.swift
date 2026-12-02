@@ -230,6 +230,11 @@ extension SettingsRegistry {
             nav.refreshGitHubCLILogin()
             return nil
         },
+        "STACKNUDGE_GITHUB_TEAM_REVIEWS": { nav, value in
+            guard case .bool(let on) = value else { return "STACKNUDGE_GITHUB_TEAM_REVIEWS takes true or false." }
+            nav.setGithubTeamReviews(on)
+            return nil
+        },
         "STACKNUDGE_HIDE_SHIPPED": { nav, value in
             guard case .bool(let on) = value else { return "STACKNUDGE_HIDE_SHIPPED takes true or false." }
             if nav.hideShippedTickets != on { nav.toggleHideShipped() }

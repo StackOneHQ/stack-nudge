@@ -251,6 +251,13 @@ final class GitHubFeedTests: XCTestCase {
         XCTAssertEqual(rows[1].chips.map(\.text), ["Requested", "from bob"])
     }
 
+    // Team review requests off: only reviews asked of you by name are listed.
+    func testTeamRequestsCanBeLeftOut() {
+        let snap = snapshot(requested: [requested(number: 8, team: "Platform"), requested(number: 7)])
+        XCTAssertEqual(PRRows.rows(snap, login: login).map(\.label), ["api#7", "api#8"])
+        XCTAssertEqual(PRRows.rows(snap, login: login, teamReviews: false).map(\.label), ["api#7"])
+    }
+
     func testAReRequestSaysSo() {
         let now = GitHubFeed.isoDate("2027-01-15T09:00:00Z")!
         let snap = snapshot(requested: [requested(requestedAt: "2027-01-15T08:00:00Z", reviewedAt: "2027-01-14T12:00:00Z")])
