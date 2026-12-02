@@ -76,6 +76,19 @@ final class GitHubFeedTests: XCTestCase {
         XCTAssertFalse(body.contains("org:"))
     }
 
+    func testTheQueryDropsTeamRequestsWhenTeamReviewsAreOff() {
+        let off = GitHubFeed.query(login: "octocat", teamReviews: false)
+        XCTAssertTrue(off.contains("user-review-requested:octocat"))
+        XCTAssertFalse(off.contains(" review-requested:octocat"))
+        XCTAssertTrue(off.contains("author:octocat"))
+        XCTAssertFalse(GitHubFeed.query(login: "octocat").contains("user-review-requested"))
+    }
+
+    func testTheEmptyStateNamesTheSettingWhenTeamReviewsAreOff() {
+        XCTAssertFalse(PullRequestsView.emptyDetail(teamReviews: true).contains("Team review requests"))
+        XCTAssertTrue(PullRequestsView.emptyDetail(teamReviews: false).contains("Team review requests are hidden"))
+    }
+
     // Search can return an issue, which comes back as {} in a PR fragment.
     func testNonPRResultsAreSkipped() {
         let parsed = snapshot(mine: [[:], pr()])

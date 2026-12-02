@@ -213,7 +213,7 @@ Opt-in GitHub linking adds real **PR + CI status** (so even squash-merged work r
 |-----|--------------|
 | `STACKNUDGE_GITHUB` | `true` to enable GitHub PR/CI linking (off by default) |
 | `STACKNUDGE_GITHUB_ACTIVITY` | `true` for GitHub activity events and the PRs tab (off by default; needs the sign-in above) |
-| `STACKNUDGE_GITHUB_TEAM_REVIEWS` | `false` to leave reviews asked only of your teams out of the PRs tab (on by default) |
+| `STACKNUDGE_GITHUB_TEAM_REVIEWS` | `false` to leave reviews asked only of your teams out of the PRs tab, and out of the search so they can't crowd direct ones out (on by default) |
 | `STACKNUDGE_GITHUB_CLIENT_ID` | Override the embedded OAuth app Client ID (rarely needed) |
 | `STACKNUDGE_TICKET_URL` | Deep-link template for ticket rows, e.g. `https://linear.app/acme/issue/{key}`; `{key}` is replaced with the ticket |
 | `STACKNUDGE_HIDE_SHIPPED` | `true` to drop groups once their PR reads merged, keeping the list on in-flight work |

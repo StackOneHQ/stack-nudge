@@ -100,6 +100,13 @@ struct PullRequestsView: View {
         ]
     }
 
+    // With team reviews off they aren't fetched, so there is no count to give.
+    static func emptyDetail(teamReviews: Bool) -> String {
+        teamReviews
+            ? "No open pull requests of yours, and no reviews waiting on you."
+            : "No open pull requests of yours, and no reviews asked of you by name. Team review requests are hidden: Settings → Integrations → GitHub."
+    }
+
     @ViewBuilder
     private var content: some View {
         let rows = nav.pullRequestRows
@@ -108,7 +115,7 @@ struct PullRequestsView: View {
         } else if nav.pullRequestSnapshot == nil {
             message("Loading your pull requests…", "The first check runs a few seconds after GitHub activity is turned on.")
         } else if rows.isEmpty {
-            message("Nothing open", "No open pull requests of yours, and no reviews waiting on you.")
+            message("Nothing open", Self.emptyDetail(teamReviews: nav.githubTeamReviews))
         } else {
             ScrollViewReader { proxy in
                 ScrollView {

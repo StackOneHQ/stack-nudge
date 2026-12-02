@@ -15,8 +15,10 @@ enum GitHubFeed {
     // reviews asked of you are yours wherever they live.
     // `review-requested` covers requests to you and to your teams. Only direct
     // ones become events (team requests land on nearly every PR and would
-    // drown the rest); the PRs tab lists both, each marked.
-    static func query(login: String) -> String {
+    // drown the rest); the PRs tab lists both, each marked. With team reviews
+    // off the search is `user-review-requested`, so team requests can't fill
+    // the 50 results and push direct ones out.
+    static func query(login: String, teamReviews: Bool = true) -> String {
         let pr = """
         number title url isDraft reviewDecision mergeable \
         repository{nameWithOwner} \
@@ -38,7 +40,7 @@ enum GitHubFeed {
             "query": graphql,
             "variables": [
                 "mine": "is:pr is:open author:\(login) archived:false",
-                "requested": "is:pr is:open review-requested:\(login) archived:false",
+                "requested": "is:pr is:open \(teamReviews ? "review-requested" : "user-review-requested"):\(login) archived:false",
             ],
         ]
         let data = (try? JSONSerialization.data(withJSONObject: body)) ?? Data()
