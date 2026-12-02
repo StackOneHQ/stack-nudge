@@ -548,7 +548,7 @@ final class EventStore: ObservableObject {
     static func isPending(_ event: NudgeEvent) -> Bool { !event.isFeed || !event.isRead }
 
     // What the companion waits on and its badge counts: the pending events,
-    // less any snoozed, so it agrees with the Events tab.
+    // less any snoozed: the Events tab count minus snoozed events.
     static func waiting(_ events: [NudgeEvent], now: Date) -> [NudgeEvent] {
         events.filter { isPending($0) && ($0.snoozedUntil ?? .distantPast) <= now }
     }
