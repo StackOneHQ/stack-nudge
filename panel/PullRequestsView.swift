@@ -82,8 +82,6 @@ struct PullRequestsView: View {
                 FooterHint(label: "Select", keys: ["↑↓"])
                 FooterDivider()
                 FooterHint(label: "Open", keys: ["⏎"], primary: true)
-                FooterDivider()
-                FooterHint(label: "Hide", keys: ["Esc"])
             }
         }
     }
