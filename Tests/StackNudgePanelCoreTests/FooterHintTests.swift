@@ -620,3 +620,23 @@ final class ExtensionsBrowserFooterTests: XCTestCase {
             .first { $0.label == "Select" }?.dimmed, false)
     }
 }
+
+final class PullRequestsFooterTests: XCTestCase {
+    private func dimmed(signedIn: Bool, loaded: Bool, hasRows: Bool) -> [Bool] {
+        PullRequestsView.footerHints(signedIn: signedIn, loaded: loaded, hasRows: hasRows).map(\.dimmed)
+    }
+
+    func testHintsAreLiveOnlyWithRows() {
+        XCTAssertEqual(dimmed(signedIn: true, loaded: true, hasRows: true), [false, false])
+    }
+
+    func testHintsDimWhenSignedOutLoadingOrEmpty() {
+        XCTAssertEqual(dimmed(signedIn: false, loaded: true, hasRows: true), [true, true], "signed out")
+        XCTAssertEqual(dimmed(signedIn: true, loaded: false, hasRows: false), [true, true], "loading")
+        XCTAssertEqual(dimmed(signedIn: true, loaded: true, hasRows: false), [true, true], "empty")
+    }
+
+    func testHintsKeepTheirPlace() {
+        XCTAssertEqual(PullRequestsView.footerHints(signedIn: false, loaded: false, hasRows: false).map(\.label), ["Select", "Open"])
+    }
+}

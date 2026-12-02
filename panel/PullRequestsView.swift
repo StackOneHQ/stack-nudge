@@ -79,11 +79,23 @@ struct PullRequestsView: View {
         VStack(spacing: 0) {
             content
             PageFooter {
-                FooterHint(label: "Select", keys: ["↑↓"])
+                let hints = Self.footerHints(signedIn: nav.githubSignedIn, loaded: nav.pullRequestSnapshot != nil,
+                                          hasRows: !nav.pullRequestRows.isEmpty)
+                FooterHintRow(spec: hints[0])
                 FooterDivider()
-                FooterHint(label: "Open", keys: ["⏎"], primary: true)
+                FooterHintRow(spec: hints[1])
             }
         }
+    }
+
+    // ↑↓ and ⏎ only act on a row; with none (signed out, loading, empty) they
+    // stay in place, dimmed.
+    static func footerHints(signedIn: Bool, loaded: Bool, hasRows: Bool) -> [FooterHintSpec] {
+        let live = signedIn && loaded && hasRows
+        return [
+            FooterHintSpec(label: "Select", keys: ["↑↓"], dimmed: !live),
+            FooterHintSpec(label: "Open", keys: ["⏎"], primary: true, dimmed: !live),
+        ]
     }
 
     @ViewBuilder
