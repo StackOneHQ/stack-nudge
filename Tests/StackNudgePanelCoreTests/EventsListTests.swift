@@ -259,6 +259,20 @@ final class EventsListTests: XCTestCase {
         XCTAssertEqual(store.events[0].members.count, 3)
     }
 
+    // A comment links to its thread, which GitHub opens in the diff. The row
+    // they fold into stands for the PR, so ⏎ on it opens the PR.
+    func testAFoldedCommentRowOpensThePR() {
+        let store = EventStore()
+        func comment(_ id: String) -> NudgeEvent {
+            .feed(source: .github, tag: "review", title: "t", message: id,
+                  url: URL(string: "https://github.com/o/r/pull/7#discussion_\(id)"), repo: "o/r", pr: 7)
+        }
+        store.append(comment("r1"))
+        store.append(comment("r2"))
+        XCTAssertEqual(store.events.first?.url?.absoluteString, "https://github.com/o/r/pull/7")
+        XCTAssertEqual(store.events.first?.members.compactMap(\.url?.fragment), ["discussion_r2", "discussion_r1"])
+    }
+
     func testGroupingIgnoresOtherPRsAndTags() {
         let store = EventStore()
         store.append(feed("a", tag: "review", repo: "o/r", pr: 7))

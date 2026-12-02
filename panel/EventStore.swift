@@ -519,6 +519,14 @@ final class EventStore: ObservableObject {
         return true
     }
 
+    // The folded row stands for the PR, so it opens the PR: a comment's
+    // `#discussion_r…` link would open the diff. Each member keeps its own.
+    static func prLink(_ url: URL?) -> URL? {
+        guard let url, var parts = URLComponents(url: url, resolvingAgainstBaseURL: false) else { return url }
+        parts.fragment = nil
+        return parts.url ?? url
+    }
+
     private static func members(of event: NudgeEvent) -> [FeedMember] {
         guard event.members.isEmpty else { return event.members }
         return [FeedMember(title: event.title, message: event.message,
@@ -532,7 +540,7 @@ final class EventStore: ObservableObject {
                      severity: incoming.severity.rank >= previous.severity.rank
                          ? incoming.severity : previous.severity,
                      title: "\(all.count) new comments on \(name)#\(incoming.pr ?? 0)",
-                     message: incoming.message, url: incoming.url ?? previous.url,
+                     message: incoming.message, url: prLink(incoming.url ?? previous.url),
                      repo: incoming.repo, pr: incoming.pr, key: nil,
                      timestamp: incoming.timestamp, members: all, id: incoming.id)
     }

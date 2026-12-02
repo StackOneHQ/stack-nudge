@@ -218,9 +218,10 @@ enum GitHubFeed {
             let prev = state.prs[key]
             let isMine = { (a: Author?) in a?.login == login }
             func feed(_ tag: String, _ severity: EventSeverity, _ title: String, _ message: String,
-                      url: String, key eventKey: String?) -> NudgeEvent {
+                      url: String, key eventKey: String?, members: [FeedMember] = []) -> NudgeEvent {
                 .feed(source: .github, tag: tag, severity: severity, title: title, message: message,
-                      url: URL(string: url), repo: repo, pr: pr.number, key: eventKey, timestamp: now)
+                      url: URL(string: url), repo: repo, pr: pr.number, key: eventKey, timestamp: now,
+                      members: members)
             }
 
             // Feedback: every new thread, comment and review on the PR this poll.
@@ -243,16 +244,23 @@ enum GitHubFeed {
                       fresh("review:\(review.id)") else { continue }
                 feedback.append((review.author, review.body, review.state == "CHANGES_REQUESTED" ? .action : .info, review.url))
             }
+            // The row opens the PR, as every other PR row does. A comment's own
+            // link opens its thread in the diff, so it stays on the comment
+            // rows that Space shows.
             if let first = feedback.first {
                 let severity: EventSeverity = feedback.contains { $0.severity == .action } ? .action : .info
                 if feedback.count == 1 {
                     events.append(feed("review", severity, "\(first.author?.display ?? "Someone") commented on \(label)",
-                                       snippet(first.body), url: first.url, key: nil))
+                                       snippet(first.body), url: pr.url, key: nil))
                 } else {
                     let names = orderedUnique(feedback.map { $0.author?.display ?? "someone" })
                     let latest = feedback.last { !($0.author?.isBot ?? false) && !$0.body.isEmpty } ?? feedback[feedback.count - 1]
+                    let members = feedback.reversed().map {
+                        FeedMember(title: "\($0.author?.display ?? "Someone") commented", message: snippet($0.body),
+                                   url: URL(string: $0.url), at: now)
+                    }
                     events.append(feed("review", severity, "\(feedback.count) new comments on \(label) from \(names.joined(separator: ", "))",
-                                       snippet(latest.body), url: pr.url, key: nil))
+                                       snippet(latest.body), url: pr.url, key: nil, members: members))
                 }
             }
 

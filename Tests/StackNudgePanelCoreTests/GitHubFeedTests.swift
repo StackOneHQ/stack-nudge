@@ -103,7 +103,8 @@ final class GitHubFeedTests: XCTestCase {
         XCTAssertEqual(got.map(\.title), ["alice commented on app#1"])
         XCTAssertEqual(got.first?.severity, .action)
         XCTAssertEqual(got.first?.tag, "review")
-        XCTAssertEqual(got.first?.url?.fragment, "t1")
+        XCTAssertEqual(got.first?.url?.absoluteString, "https://github.com/acme/app/pull/1",
+                       "the row opens the PR, not the thread in the diff")
     }
 
     func testYourOwnCommentsAndNoisyBotsAreIgnored() {
@@ -122,6 +123,9 @@ final class GitHubFeedTests: XCTestCase {
         XCTAssertEqual(got.first?.title, "2 new comments on app#1 from alice, bob")
         XCTAssertEqual(got.first?.message, "One more thing")
         XCTAssertEqual(got.first?.severity, .action, "a thread makes the group need action")
+        XCTAssertEqual(got.first?.url?.absoluteString, "https://github.com/acme/app/pull/1")
+        XCTAssertEqual(got.first?.members.compactMap(\.url?.fragment), ["c1", "t1"],
+                       "each comment keeps its own link, newest first")
     }
 
     func testAnEmptyCommentedReviewIsNotNews() {
