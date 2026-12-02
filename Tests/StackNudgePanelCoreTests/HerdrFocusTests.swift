@@ -94,10 +94,10 @@ final class HerdrFocusTests: XCTestCase {
             }
             _ = withUnsafePointer(to: &addr) {
                 $0.withMemoryRebound(to: sockaddr.self, capacity: 1) {
-                    bind(listener, $0, socklen_t(MemoryLayout<sockaddr_un>.size))
+                    Darwin.bind(listener, $0, socklen_t(MemoryLayout<sockaddr_un>.size))
                 }
             }
-            listen(listener, 8)
+            Darwin.listen(listener, 8)
         }
 
         // closeAtOnce: accept and hang up without reading, as a Herdr that is going away would.
@@ -105,7 +105,7 @@ final class HerdrFocusTests: XCTestCase {
             let listener = self.listener
             Thread.detachNewThread { [self] in
                 for _ in 0..<count {
-                    let fd = accept(listener, nil, nil)
+                    let fd = Darwin.accept(listener, nil, nil)
                     guard fd >= 0 else { break }
                     if !closeAtOnce { serve(fd) }
                     close(fd)
