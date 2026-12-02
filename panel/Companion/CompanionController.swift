@@ -100,6 +100,7 @@ final class CompanionController {
             muted: nav.isMuted,
             permissionWaiting: waiting.contains { $0.kind == .permission },
             quotaStressed: nav.stressPeakUtilization >= Double(nav.quotaAlertThreshold),
+            eventAlerting: waiting.contains { $0.isUnread && $0.severity == .alert },
             eventWaiting: !waiting.isEmpty,
             sessionBusy: live.contains { $0.liveStatus == "busy" },
             quietFor: now.timeIntervalSince(quietSince))

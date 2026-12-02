@@ -9,6 +9,8 @@ struct CompanionSignals: Equatable {
     var muted = false
     var permissionWaiting = false
     var quotaStressed = false
+    // An unread alert: CI failing, a merge conflict, a meeting about to start.
+    var eventAlerting = false
     var eventWaiting = false
     var sessionBusy = false
     // Seconds since there was last anything to show; drives the nap.
@@ -21,12 +23,13 @@ enum CompanionMode {
 
     // Highest priority first: a preview, then mute, which outranks the
     // activity it is hiding.
-    // Alert is for trouble (quota past the threshold); a permission prompt is
-    // routine, so it waits like any other event instead of alarming.
+    // Alert is for trouble (quota past the threshold, an unread alert event);
+    // a permission prompt is routine, so it waits like any other event
+    // instead of alarming.
     static func mode(for s: CompanionSignals) -> SkinMode {
         if let preview = s.preview { return preview }
         if s.muted { return .muted }
-        if s.quotaStressed { return .alert }
+        if s.quotaStressed || s.eventAlerting { return .alert }
         if s.permissionWaiting || s.eventWaiting { return .pending }
         if s.sessionBusy { return .thinking }
         // Live but idle sessions leave the character idle; they only keep it
