@@ -3729,6 +3729,7 @@ final class PanelController: NSObject, NSApplicationDelegate, PanelKeyDelegate,
         }
         if config.activateImmediately, let bundleID = event.bundleID {
             DispatchQueue.global(qos: .userInitiated).async {
+                Self.focusHerdrPane(pids: [event.agentPID, event.shellPID])
                 AppActivator.activate(bundleID: bundleID,
                                       windowTitle: event.windowTitle,
                                       ipcHook: event.ipcHook,
@@ -4468,6 +4469,7 @@ final class PanelController: NSObject, NSApplicationDelegate, PanelKeyDelegate,
 
         DispatchQueue.global(qos: .userInitiated).async {
             Thread.sleep(forTimeInterval: 0.15)
+            Self.focusHerdrPane(pids: [event.agentPID, event.shellPID])
             AppActivator.activate(bundleID: bundleID,
                                   windowTitle: event.windowTitle,
                                   ipcHook: event.ipcHook,
@@ -6025,6 +6027,7 @@ final class PanelController: NSObject, NSApplicationDelegate, PanelKeyDelegate,
         hidePanel()
         DispatchQueue.global(qos: .userInitiated).async {
             Thread.sleep(forTimeInterval: 0.15)
+            Self.focusHerdrPane(pids: [event.agentPID, event.shellPID])
             AppActivator.activate(
                 bundleID: bundleID,
                 windowTitle: event.windowTitle,
@@ -6305,6 +6308,15 @@ final class PanelController: NSObject, NSApplicationDelegate, PanelKeyDelegate,
         }
     }
 
+    // Inside Herdr the raised terminal shows whichever pane Herdr last had up,
+    // so ask Herdr for the agent's own pane, before any approval keystroke is
+    // sent. The shell outlives a finished agent. Background queue only.
+    static func focusHerdrPane(pids: [Int?]) {
+        guard let target = pids.lazy.compactMap({ $0 }).compactMap(HerdrFocus.target(pid:)).first
+        else { return }
+        HerdrFocus.focus(target)
+    }
+
     private func focusSelectedSession() {
         guard let pid = sessions.selectedPID,
               let session = sessions.sessions.first(where: { $0.pid == pid })
@@ -6343,6 +6355,7 @@ final class PanelController: NSObject, NSApplicationDelegate, PanelKeyDelegate,
             // frontmost before we raise the target — mirrors actOnSelected
             // and the banner-click path.
             Thread.sleep(forTimeInterval: 0.15)
+            Self.focusHerdrPane(pids: [session.pid])
             AppActivator.activate(
                 bundleID: bundleID,
                 windowTitle: session.projectName,
