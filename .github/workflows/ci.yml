@@ -89,6 +89,8 @@ jobs:
 
       - name: swift test
         run: swift test
+        env:
+          STACKNUDGE_TESTS_NO_KEYCHAIN: "1"
 
       # notify.sh is the hook side, which swift test can't reach. Runs here
       # rather than in the shell job because the panel post it asserts on is

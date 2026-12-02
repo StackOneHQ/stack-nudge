@@ -28,6 +28,9 @@ enum SlackCredentials {
     // MARK: - Keychain
 
     static func botToken() -> String? {
+        // A test binary reading the real item makes macOS ask for the user's password; tests stub it.
+        precondition(ProcessInfo.processInfo.environment["STACKNUDGE_TESTS_NO_KEYCHAIN"] == nil,
+                     "SlackCredentials.botToken reached the Keychain from a test")
         var item: CFTypeRef?
         let status = SecItemCopyMatching(baseQuery(returningData: true) as CFDictionary, &item)
         guard status == errSecSuccess, let data = item as? Data,

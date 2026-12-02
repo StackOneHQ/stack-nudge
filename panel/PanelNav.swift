@@ -1979,6 +1979,11 @@ final class PanelNav: ObservableObject {
         }
     }
 
+    // The Keychain readers, swapped out by tests: a fresh test binary reading
+    // the real items makes macOS ask the user for their password.
+    var githubToken: () -> String? = GitHubAuth.token
+    var slackBotToken: () -> String? = SlackCredentials.botToken
+
     func loadFromConfig() {
         let config = ConfigFile.read()
         hotkeyDisplay   = config["STACKNUDGE_PANEL_HOTKEY"]    ?? "cmd+opt+n"
@@ -2008,7 +2013,7 @@ final class PanelNav: ObservableObject {
         githubActivityEnabled = ConfigFile.bool(config, "STACKNUDGE_GITHUB_ACTIVITY", default: false)
         hideShippedTickets = ConfigFile.bool(config, "STACKNUDGE_HIDE_SHIPPED", default: false)
         githubUseGH = ConfigFile.bool(config, "STACKNUDGE_GITHUB_USE_GH", default: true)
-        githubSignedIn = githubUsesCLILogin || GitHubAuth.token() != nil
+        githubSignedIn = githubUsesCLILogin || githubToken() != nil
         refreshGitHubCLILogin()
         quotaTrackingEnabled = ConfigFile.bool(config, "STACKNUDGE_QUOTA_TRACKING", default: true)
         quotaAlertsEnabled   = ConfigFile.bool(config, "STACKNUDGE_QUOTA_ALERTS",   default: true)
@@ -2036,7 +2041,7 @@ final class PanelNav: ObservableObject {
         let rawSlackIdle = Int(config["STACKNUDGE_SLACK_IDLE_MIN"] ?? "") ?? 5
         slackIdleMinutes = SlackDelivery.idleMinuteOptions
             .min(by: { abs($0 - rawSlackIdle) < abs($1 - rawSlackIdle) }) ?? 5
-        slackTokenPresent = SlackCredentials.botToken() != nil
+        slackTokenPresent = slackBotToken() != nil
         let memberID = config["STACKNUDGE_SLACK_MEMBER_ID"]?
             .trimmingCharacters(in: .whitespaces) ?? ""
         slackMemberID = memberID.isEmpty ? nil : memberID
@@ -2497,7 +2502,7 @@ final class PanelNav: ObservableObject {
 
     private func applyGitHubCLILogin(_ loggedIn: Bool) {
         if githubUsesCLILogin != loggedIn { githubUsesCLILogin = loggedIn }
-        let signedIn = loggedIn || GitHubAuth.token() != nil
+        let signedIn = loggedIn || githubToken() != nil
         if githubSignedIn != signedIn { githubSignedIn = signedIn }
     }
 

@@ -142,6 +142,7 @@ final class IntegrationPageTests: XCTestCase {
     private func navCheckingGh(_ answer: Bool, asked: @escaping () -> Void) -> PanelNav {
         let nav = PanelNav()
         nav.checkGitHubCLILogin = { asked(); return answer }
+        nav.githubToken = { nil }
         nav.runOffMain = { $0() }
         nav.runOnMain = { $0() }
         return nav
