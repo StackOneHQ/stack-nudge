@@ -321,7 +321,7 @@ final class MenuBarController: NSObject, NSMenuDelegate {
         }
         for menu in panelController?.extensionDebugMenus ?? [] {
             if !debug.items.isEmpty { debug.addItem(.separator()) }
-            let heading = NSMenuItem(title: menu.name, action: nil, keyEquivalent: "")
+            let heading = NSMenuItem(title: ExtensionManifest.clippedDebugHeading(menu.name), action: nil, keyEquivalent: "")
             heading.isEnabled = false
             debug.addItem(heading)
             for entry in menu.entries {
@@ -334,7 +334,17 @@ final class MenuBarController: NSObject, NSMenuDelegate {
         if !debug.items.isEmpty {
             menu.addItem(CompanionMenu.debugItem(debug, optionHeld: NSEvent.modifierFlags.contains(.option)))
         }
-        if panelController?.nav.companionEnabled == true || !debug.items.isEmpty { menu.addItem(.separator()) }
+        let optionHeld = NSEvent.modifierFlags.contains(.option)
+        switch CompanionMenu.debugSeparator(companionEnabled: panelController?.nav.companionEnabled == true,
+                                            hasDebugEntries: !debug.items.isEmpty) {
+        case .none: break
+        case .always: menu.addItem(.separator())
+        case .optionOnly:
+            let separator = NSMenuItem.separator()
+            separator.tag = CompanionMenu.optionOnlyTag
+            separator.isHidden = CompanionMenu.isDebugHidden(optionHeld: optionHeld)
+            menu.addItem(separator)
+        }
 
         menu.addItem(action("Show panel",         #selector(showPanelAction)))
         menu.addItem(action("Settings…",          #selector(showSettingsAction), keyEquivalent: ","))

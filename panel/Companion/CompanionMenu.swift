@@ -56,6 +56,16 @@ final class CompanionMenu: NSObject {
 
     static func isDebugHidden(optionHeld: Bool) -> Bool { !optionHeld }
 
+    // The separator under the Debug item. With the companion on it follows the
+    // companion's own items and always shows; with it off the Debug item is all
+    // that sits above it, so it is ⌥-only too or it doubles the gap.
+    enum DebugSeparator: Equatable { case none, always, optionOnly }
+
+    static func debugSeparator(companionEnabled: Bool, hasDebugEntries: Bool) -> DebugSeparator {
+        if companionEnabled { return .always }
+        return hasDebugEntries ? .optionOnly : .none
+    }
+
     static func applyOption(_ held: Bool, to menu: NSMenu) {
         for item in menu.items where item.tag == Self.optionOnlyTag { item.isHidden = Self.isDebugHidden(optionHeld: held) }
     }

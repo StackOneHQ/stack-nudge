@@ -625,6 +625,26 @@ final class ExtensionHostServiceTests: XCTestCase {
         XCTAssertNil(sent.first?["row"] as? String)
     }
 
+    // The entries follow the process: once it crashes, or the extension is
+    // removed, nothing is offered and nothing is sent.
+    func testDebugEntriesLeaveWithTheServiceThatOfferedThem() {
+        tiers = ["meetings": .service, "radar": .service]
+        let host = host()
+        let entries = #"[{"id":"preview:start","label":"Starting now"}]"#
+        host.load(.init(installed: [manifest("meetings", debug: entries), manifest("radar", debug: entries)]))
+        spawner.spawned("meetings").last?.ready()
+        spawner.spawned("radar").last?.ready()
+        XCTAssertEqual(host.debugMenus.map(\.id), ["meetings", "radar"])
+
+        spawner.spawned("meetings").last?.exit(.exited(1))
+        XCTAssertEqual(host.debugMenus.map(\.id), ["radar"])
+        XCTAssertFalse(host.performDebug("preview:start", on: "meetings"))
+
+        host.load(.init(installed: [manifest("meetings", debug: entries)]))
+        XCTAssertFalse(host.debugMenus.map(\.id).contains("radar"))
+        XCTAssertFalse(host.performDebug("preview:start", on: "radar"))
+    }
+
     // Restarting, breaking or stopping takes the actions off its events, so
     // ⏎ never shows a label nothing will answer.
     func testAServiceThatGoesAwayLapsesItsFeedActions() {

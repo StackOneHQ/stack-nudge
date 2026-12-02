@@ -23,5 +23,11 @@ final class CompanionMenuOptionTests: XCTestCase {
         XCTAssertTrue(debug.isHidden)
         XCTAssertFalse(other.isHidden)
     }
-}
 
+    func testTheSeparatorUnderDebugHidesWithItWhenNothingElseSitsAbove() {
+        XCTAssertEqual(CompanionMenu.debugSeparator(companionEnabled: true, hasDebugEntries: true), .always)
+        XCTAssertEqual(CompanionMenu.debugSeparator(companionEnabled: true, hasDebugEntries: false), .always)
+        XCTAssertEqual(CompanionMenu.debugSeparator(companionEnabled: false, hasDebugEntries: true), .optionOnly)
+        XCTAssertEqual(CompanionMenu.debugSeparator(companionEnabled: false, hasDebugEntries: false), .none)
+    }
+}

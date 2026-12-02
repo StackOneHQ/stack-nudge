@@ -389,10 +389,32 @@ struct ExtensionManifest: Equatable {
             guard !label.isEmpty, label.count <= maxDebugLabel else {
                 return .failure(.invalidDebug("\"\(id)\" needs a label of 1 to \(maxDebugLabel) characters"))
             }
+            guard isPlainLabel(label) else {
+                return .failure(.invalidDebug("\"\(id)\" has a label with control, direction or stacked mark characters"))
+            }
             guard seen.insert(id).inserted else { return .failure(.invalidDebug("\"\(id)\" appears twice")) }
             entries.append(DebugEntry(id: id, label: label))
         }
         return .success(entries)
+    }
+
+    // A label is drawn in the app's menu, so it can't carry anything that
+    // moves or reorders the text around it: control and bidi characters, or a
+    // grapheme stacked with marks until it overflows its line.
+    static let maxCombiningMarks = 4
+
+    static func isPlainLabel(_ label: String) -> Bool {
+        let bidi: Set<UInt32> = [0x200E, 0x200F, 0x202A, 0x202B, 0x202C, 0x202D, 0x202E,
+                                 0x2066, 0x2067, 0x2068, 0x2069]
+        for scalar in label.unicodeScalars {
+            if CharacterSet.controlCharacters.contains(scalar) || bidi.contains(scalar.value) { return false }
+        }
+        return label.allSatisfy { $0.unicodeScalars.count - 1 <= maxCombiningMarks }
+    }
+
+    // The extension's name as a menu heading, which has no length rule of its own.
+    static func clippedDebugHeading(_ name: String) -> String {
+        name.count <= maxDebugLabel ? name : String(name.prefix(maxDebugLabel - 1)) + "…"
     }
 
     // The decoder's own description names the field, which is the one thing a

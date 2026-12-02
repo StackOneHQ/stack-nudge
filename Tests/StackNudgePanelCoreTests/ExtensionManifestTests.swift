@@ -44,6 +44,33 @@ final class ExtensionManifestTests: XCTestCase {
         XCTAssertTrue(refused("[\(nine)]"), "at most 8")
     }
 
+    func testALabelThatCouldMoveOrReorderTheMenuRefusesTheManifest() {
+        func refused(_ label: String) -> Bool {
+            let entry = #"[{"id":"a","label":"\#(label)"}]"#
+            if case .failure(.invalidDebug) = parse(#"{"id":"derby","name":"D","version":"1","schema":1,"debug":"# + entry + "}") { return true }
+            return false
+        }
+        XCTAssertTrue(refused(#"two\nlines"#), "newline")
+        XCTAssertTrue(refused(#"tab\there"#), "tab")
+        XCTAssertTrue(refused(#"bell\u0007"#), "control character")
+        for scalar in [0x200E, 0x200F, 0x202A, 0x202B, 0x202C, 0x202D, 0x202E, 0x2066, 0x2067, 0x2068, 0x2069] {
+            XCTAssertTrue(refused("a" + String(format: "\\u%04X", scalar) + "b"), String(scalar, radix: 16))
+        }
+        let marks = String(repeating: "\\u0301", count: 5)
+        XCTAssertTrue(refused("a\(marks)"), "five combining marks")
+        XCTAssertFalse(refused(#"Starting now"#))
+        XCTAssertFalse(refused("e" + String(repeating: "\\u0301", count: 4)), "four is allowed")
+    }
+
+    func testAMenuHeadingIsClippedToTheLabelLength() {
+        XCTAssertEqual(ExtensionManifest.clippedDebugHeading("Token Derby"), "Token Derby")
+        let forty = String(repeating: "x", count: 40)
+        XCTAssertEqual(ExtensionManifest.clippedDebugHeading(forty), forty)
+        let clipped = ExtensionManifest.clippedDebugHeading(forty + "y")
+        XCTAssertEqual(clipped, String(repeating: "x", count: 39) + "…")
+        XCTAssertEqual(clipped.count, 40)
+    }
+
     // MARK: - Defaults
 
     func testOmittedFieldsTakeTheirDefaults() {
