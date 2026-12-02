@@ -215,7 +215,7 @@ enum SettingsRow: Hashable {
     case piApiBudget, piLocalBudget
     case awayLock
     case githubLinks, githubActivity, teamReviews, hideShipped, connectGithub, disconnectGithub
-    case historyPerSession
+    case historyPerSession, foldSessions
     case editPhrases, checkPermissions, openConfig, releaseNotes, updateChannel, checkUpdates, uninstall, quit
     // The local MCP server (docs/design/local-mcp.md): the door to the page of
     // clients it can be added to, and whether clients may change settings.
@@ -276,7 +276,7 @@ extension SettingsRow: CaseIterable {
         .contextAlert, .showRemaining, .piApiBudget, .piLocalBudget,
         .awayLock,
         .githubLinks, .githubActivity, .teamReviews, .hideShipped, .connectGithub, .disconnectGithub,
-        .historyPerSession,
+        .historyPerSession, .foldSessions,
         .editPhrases, .checkPermissions, .openConfig, .releaseNotes,
         .updateChannel, .checkUpdates, .uninstall, .quit,
         .mcpSetupClients, .mcpWrites,
@@ -891,6 +891,11 @@ final class PanelNav: ObservableObject {
         githubTeamReviews = on
         ConfigFile.write(key: "STACKNUDGE_GITHUB_TEAM_REVIEWS", value: on ? "true" : "false")
         prSelectedIndex = min(prSelectedIndex, max(0, pullRequestRows.count - 1))
+    }
+
+    func setFoldSessions(_ on: Bool) {
+        foldSessions = on
+        ConfigFile.write(key: "STACKNUDGE_FOLD_SESSIONS", value: on ? "true" : "false")
     }
 
     func toggleHideShipped() {
@@ -1538,6 +1543,8 @@ final class PanelNav: ObservableObject {
     // agent+project bucket for non-Claude agents) keeps the newest N
     // events; a global ceiling of 100 in EventStore caps total growth.
     @Published var eventsPerSession: Int = 5
+    // One Events row per agent session (STACKNUDGE_FOLD_SESSIONS), off by default.
+    @Published var foldSessions: Bool = false
     static let eventsPerSessionOptions: [Int] = [3, 5, 10, 20, 50]
     // Compact widget mode. Shrinks the panel to a glance-only widget pinned
     // to a screen corner; clicking it expands back to the full panel.
@@ -1768,7 +1775,7 @@ final class PanelNav: ObservableObject {
         case .panel:
             return [.hotkey, .pinPanel, .keepOpenWhenEmpty, .launchAtLogin, .tabTitleNames]
         case .events:
-            return [.historyPerSession, .eventHistory, .clearHistory]
+            return [.historyPerSession, .foldSessions, .eventHistory, .clearHistory]
         case .actions:
             return [.editPhrases, .checkPermissions, .openConfig,
                     .releaseNotes, .updateChannel, .checkUpdates, .uninstall, .quit]
@@ -2041,6 +2048,7 @@ final class PanelNav: ObservableObject {
         let rawCtx = Int(config["STACKNUDGE_CONTEXT_ALERT_THRESHOLD"] ?? "") ?? 0
         contextAlertThresholdK = Self.contextAlertThresholdOptions.min(by: { abs($0 - rawCtx) < abs($1 - rawCtx) }) ?? 0
         eventHistoryEnabled = ConfigFile.bool(config, "STACKNUDGE_EVENT_HISTORY", default: true)
+        foldSessions = ConfigFile.bool(config, "STACKNUDGE_FOLD_SESSIONS", default: false)
         slackEnabled       = ConfigFile.bool(config, "STACKNUDGE_SLACK", default: false)
         slackIncludeDetail = ConfigFile.bool(config, "STACKNUDGE_SLACK_DETAIL", default: false)
         slackNotifyOnStop  = ConfigFile.bool(config, "STACKNUDGE_SLACK_STOP", default: false)
@@ -2399,7 +2407,7 @@ final class PanelNav: ObservableObject {
              .keepOpenWhenEmpty, .launchAtLogin, .snapToCorners, .companionBadge,
              .soundEnabled, .voiceEnabled,
              .quotaTracking, .quotaAlerts, .showRemaining,
-             .githubLinks, .githubActivity, .teamReviews, .hideShipped, .eventHistory,
+             .githubLinks, .githubActivity, .teamReviews, .hideShipped, .eventHistory, .foldSessions,
              .slackEnabled, .slackDetail, .slackStop, .awayLock, .mcpWrites:
             return false
         case .permissions, .update, .extensionUpdates, .hotkey, .speakHotkey, .downloadVoiceModel:
@@ -2770,6 +2778,8 @@ final class PanelNav: ObservableObject {
             ConfigFile.write(key: "STACKNUDGE_EVENT_HISTORY",
                              value: eventHistoryEnabled ? "true" : "false")
             actions?.applyEventHistorySetting()
+        case .foldSessions:
+            setFoldSessions(!foldSessions)
         case .historyPerSession:
             let list = Self.eventsPerSessionOptions
             let idx = list.firstIndex(of: eventsPerSession) ?? 1

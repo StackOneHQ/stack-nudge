@@ -1019,7 +1019,7 @@ struct EventRow: View {
                                 .frame(width: 14, height: 14)
                         }
                         .buttonStyle(.plain)
-                        .help(expanded ? "Collapse" : "Show each comment")
+                        .help(expanded ? "Collapse" : (event.isFeed ? "Show each comment" : "Show earlier notices"))
                     }
                 }
                 Text(event.message)
@@ -1932,6 +1932,11 @@ final class PanelController: NSObject, NSApplicationDelegate, PanelKeyDelegate,
             .sink { [weak self] _ in self?.applyCompactLayout() }
             .store(in: &cancellables)
         store.maxEventsPerSession = nav.eventsPerSession
+        store.foldsAgentSessions = nav.foldSessions
+        nav.$foldSessions
+            .removeDuplicates()
+            .sink { [weak self] value in self?.store.foldsAgentSessions = value }
+            .store(in: &cancellables)
         nav.$eventsPerSession
             .removeDuplicates()
             .sink { [weak self] value in self?.store.maxEventsPerSession = value }

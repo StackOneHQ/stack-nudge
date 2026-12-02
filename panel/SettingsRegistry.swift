@@ -195,6 +195,8 @@ enum SettingsRegistry {
         // Events
         SettingSpec(key: "STACKNUDGE_EVENTS_PER_SESSION", label: "History per session", category: "events",
                     kind: .integer(PanelNav.eventsPerSessionOptions), read: { .int($0.eventsPerSession) }),
+        SettingSpec(key: "STACKNUDGE_FOLD_SESSIONS", label: "Fold each session", category: "events",
+                    kind: .toggle, read: { .bool($0.foldSessions) }),
         SettingSpec(key: "STACKNUDGE_EVENT_HISTORY", label: "Event history", category: "events",
                     kind: .toggle, read: { .bool($0.eventHistoryEnabled) }),
         // Extensions

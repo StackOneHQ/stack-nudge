@@ -985,6 +985,7 @@ struct SettingsView: View {
 
         // Events
         case .historyPerSession: row(.historyPerSession, label: "History per session", kind: .cycle, value: "\(nav.eventsPerSession)")
+        case .foldSessions:      row(.foldSessions, label: "Fold each session", kind: .toggle, value: nav.foldSessions ? "On" : "Off")
         case .eventHistory:      row(.eventHistory, label: "Event history", kind: .toggle, value: nav.eventHistoryEnabled ? "On" : "Off")
         case .clearHistory:      row(.clearHistory, label: "Clear event history", kind: .action, value: nav.historyRecords.isEmpty ? "empty" : "\(nav.historyRecords.count) kept")
 
