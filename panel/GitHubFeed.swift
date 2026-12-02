@@ -246,19 +246,20 @@ enum GitHubFeed {
             }
             // The row opens the PR, as every other PR row does. A comment's own
             // link opens its thread in the diff, so it stays on the comment
-            // rows that Space shows.
+            // rows that Space shows. A lone comment keeps its member too, so
+            // folding into a group later doesn't lose its thread link.
             if let first = feedback.first {
                 let severity: EventSeverity = feedback.contains { $0.severity == .action } ? .action : .info
+                let members = feedback.reversed().map {
+                    FeedMember(title: "\($0.author?.display ?? "Someone") commented", message: snippet($0.body),
+                               url: URL(string: $0.url), at: now)
+                }
                 if feedback.count == 1 {
                     events.append(feed("review", severity, "\(first.author?.display ?? "Someone") commented on \(label)",
-                                       snippet(first.body), url: pr.url, key: nil))
+                                       snippet(first.body), url: pr.url, key: nil, members: members))
                 } else {
                     let names = orderedUnique(feedback.map { $0.author?.display ?? "someone" })
                     let latest = feedback.last { !($0.author?.isBot ?? false) && !$0.body.isEmpty } ?? feedback[feedback.count - 1]
-                    let members = feedback.reversed().map {
-                        FeedMember(title: "\($0.author?.display ?? "Someone") commented", message: snippet($0.body),
-                                   url: URL(string: $0.url), at: now)
-                    }
                     events.append(feed("review", severity, "\(feedback.count) new comments on \(label) from \(names.joined(separator: ", "))",
                                        snippet(latest.body), url: pr.url, key: nil, members: members))
                 }

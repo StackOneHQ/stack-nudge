@@ -521,8 +521,13 @@ final class EventStore: ObservableObject {
 
     // The folded row stands for the PR, so it opens the PR: a comment's
     // `#discussion_r…` link would open the diff. Each member keeps its own.
+    // Only a GitHub-shaped PR URL (any host, for Enterprise) loses its
+    // fragment; a script's hash-routed link needs it.
     static func prLink(_ url: URL?) -> URL? {
-        guard let url, var parts = URLComponents(url: url, resolvingAgainstBaseURL: false) else { return url }
+        guard let url, var parts = URLComponents(url: url, resolvingAgainstBaseURL: false),
+              parts.fragment != nil,
+              parts.path.range(of: #"/pull/\d+/?$"#, options: .regularExpression) != nil
+        else { return url }
         parts.fragment = nil
         return parts.url ?? url
     }
