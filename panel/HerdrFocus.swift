@@ -19,8 +19,35 @@ enum HerdrFocus {
         return Target(pane: pane, socket: socket)
     }
 
+    typealias ProcessEntry = (ppid: Int, name: String)
+
+    // The env vars leak into anything started from a Herdr pane (`code .`), so
+    // they only count when a process named herdr is among the ancestors.
+    static func isUnderHerdr(pid: Int, maxHops: Int = 32,
+                             lookup: (Int) -> ProcessEntry? = liveProcess(_:)) -> Bool {
+        var current = lookup(pid)?.ppid ?? 0
+        for _ in 0..<maxHops {
+            guard current > 1, let entry = lookup(current) else { return false }
+            if entry.name == "herdr" { return true }
+            current = entry.ppid
+        }
+        return false
+    }
+
+    // In-process, no fork: the process's parent pid and its own name.
+    static func liveProcess(_ pid: Int) -> ProcessEntry? {
+        var info = proc_bsdinfo()
+        let size = Int32(MemoryLayout<proc_bsdinfo>.size)
+        guard proc_pidinfo(pid_t(pid), PROC_PIDTBSDINFO, 0, &info, size) == size else { return nil }
+        let name = withUnsafeBytes(of: info.pbi_comm) { raw in
+            String(decoding: raw.prefix { $0 != 0 }, as: UTF8.self)
+        }
+        return (Int(info.pbi_ppid), name)
+    }
+
     // Reads the live env, as TmuxFocus does. Off the main thread.
     static func target(pid: Int) -> Target? {
+        guard isUnderHerdr(pid: pid) else { return nil }
         guard let raw = ProcessOutput.read(
             "/bin/ps", ["eww", "-o", "pid=,command=", "-p", String(pid)], timeout: 3)
         else { return nil }
@@ -55,13 +82,15 @@ enum HerdrFocus {
     }
 
     // One newline-delimited JSON request per connection; returns the reply line.
-    private static func call(_ socketPath: String, method: String, params: [String: String]) -> Data? {
+    static func call(_ socketPath: String, method: String, params: [String: String]) -> Data? {
         let fd = socket(AF_UNIX, SOCK_STREAM, 0)
         guard fd >= 0 else { return nil }
         defer { close(fd) }
         var timeout = timeval(tv_sec: 1, tv_usec: 0)
         setsockopt(fd, SOL_SOCKET, SO_RCVTIMEO, &timeout, socklen_t(MemoryLayout<timeval>.size))
         setsockopt(fd, SOL_SOCKET, SO_SNDTIMEO, &timeout, socklen_t(MemoryLayout<timeval>.size))
+        var noSigPipe: Int32 = 1
+        setsockopt(fd, SOL_SOCKET, SO_NOSIGPIPE, &noSigPipe, socklen_t(MemoryLayout<Int32>.size))
         var addr = sockaddr_un()
         addr.sun_family = sa_family_t(AF_UNIX)
         let pathBytes = Array(socketPath.utf8)
