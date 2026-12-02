@@ -149,6 +149,8 @@ enum SettingsRegistry {
         // Companion
         SettingSpec(key: "STACKNUDGE_COMPANION_SIZE", label: "Size", category: "companion",
                     kind: .choice(CompanionSize.allCases.map(\.rawValue)), read: { .string($0.companionSize.rawValue) }),
+        SettingSpec(key: CompanionOutfit.configKey, label: "Seasonal costumes", category: "companion",
+                    kind: .choice(CompanionOutfit.all.map(\.rawValue)), read: { .string($0.companionOutfit.rawValue) }),
         SettingSpec(key: "STACKNUDGE_COMPANION_BADGE", label: "Count badge", category: "companion",
                     kind: .toggle, read: { .bool($0.companionBadge) }),
         // Usage

@@ -205,7 +205,7 @@ enum SettingsRow: Hashable {
     case banner, muteWhenFocused, mute, muteDuration, remindUnanswered, stalledSessions,
          tabTitleNames, pinPanel, keepOpenWhenEmpty, launchAtLogin
     case floatingWidget, snapToCorners, widgetCorner, widgetOpacity, widgetContent, mascot, theme
-    case companionTurnOn, companionSize, companionBadge, companionPreviewPose, companionResetPosition
+    case companionTurnOn, companionSize, companionOutfit, companionBadge, companionPreviewPose, companionResetPosition
     case eventHistory, clearHistory
     case slackPaste, slackIdentity, slackTest
     case slackEnabled, slackIdle, slackDetail, slackStop
@@ -266,7 +266,7 @@ extension SettingsRow: CaseIterable {
         .stalledSessions, .tabTitleNames, .pinPanel, .keepOpenWhenEmpty, .launchAtLogin,
         .floatingWidget, .snapToCorners, .widgetCorner, .widgetOpacity, .widgetContent,
         .mascot, .theme,
-        .companionTurnOn, .companionSize, .companionBadge, .companionPreviewPose, .companionResetPosition,
+        .companionTurnOn, .companionSize, .companionOutfit, .companionBadge, .companionPreviewPose, .companionResetPosition,
         .eventHistory, .clearHistory,
         .slackPaste, .slackIdentity, .slackTest,
         .slackEnabled, .slackIdle, .slackDetail, .slackStop,
@@ -1567,6 +1567,7 @@ final class PanelNav: ObservableObject {
     // The floating companion character, independent of the pill above.
     @Published var companionEnabled = false
     @Published var companionSize: CompanionSize = .medium
+    @Published var companionOutfit: CompanionOutfit = .auto
     @Published var companionOffered = false
     // A count of events waiting on you at the character's corner.
     @Published var companionBadge = true
@@ -1709,7 +1710,7 @@ final class PanelNav: ObservableObject {
             // The way in sits above the settings while the companion is off, so
             // it is the first thing the keyboard lands on.
             return (companionEnabled ? [] : [.companionTurnOn])
-                + [.companionBadge, .companionSize, .companionPreviewPose, .companionResetPosition]
+                + [.companionBadge, .companionSize, .companionOutfit, .companionPreviewPose, .companionResetPosition]
         case .usage:
             return [.quotaTracking, .quotaAlerts, .alertThreshold,
                     .pollFrequency, .contextAlert, .showRemaining,
@@ -2059,6 +2060,7 @@ final class PanelNav: ObservableObject {
         mascot        = MascotKind(rawValue: config["STACKNUDGE_MASCOT"] ?? "") ?? .robot
         theme         = AccentTheme(rawValue: config["STACKNUDGE_THEME"] ?? "") ?? .cyan
         companionSize = CompanionSize(rawValue: config["STACKNUDGE_COMPANION_SIZE"] ?? "") ?? .medium
+        companionOutfit = CompanionOutfit(config: config[CompanionOutfit.configKey])
         companionOffered = ConfigFile.bool(config, "STACKNUDGE_COMPANION_OFFERED", default: false)
         companionBadge = ConfigFile.bool(config, "STACKNUDGE_COMPANION_BADGE", default: true)
         compactMode   = chosen == .pill
@@ -2394,7 +2396,7 @@ final class PanelNav: ObservableObject {
         case .permissions, .update, .extensionUpdates, .hotkey, .speakHotkey, .downloadVoiceModel:
             return false
         case .muteDuration, .remindUnanswered, .stalledSessions,
-             .floatingWidget, .widgetCorner, .widgetOpacity, .widgetContent, .mascot, .theme, .companionSize, .companionPreviewPose,
+             .floatingWidget, .widgetCorner, .widgetOpacity, .widgetContent, .mascot, .theme, .companionSize, .companionOutfit, .companionPreviewPose,
              .agentDoneSound, .permissionSound,
              .voice, .voiceSpeed,
              .alertThreshold, .pollFrequency,
@@ -2436,6 +2438,11 @@ final class PanelNav: ObservableObject {
     func setCompanionSize(_ size: CompanionSize) {
         companionSize = size
         ConfigFile.write(key: "STACKNUDGE_COMPANION_SIZE", value: size.rawValue)
+    }
+
+    func setCompanionOutfit(_ outfit: CompanionOutfit) {
+        companionOutfit = outfit
+        ConfigFile.write(key: CompanionOutfit.configKey, value: outfit.rawValue)
     }
 
     // Shared by Settings row 11 and the Usage tab's 'p' keystroke. On
@@ -2663,6 +2670,11 @@ final class PanelNav: ObservableObject {
             let idx = list.firstIndex(of: companionSize) ?? 0
             let next = forward ? (idx + 1) % list.count : (idx - 1 + list.count) % list.count
             setCompanionSize(list[next])
+        case .companionOutfit:
+            let list = CompanionOutfit.all
+            let idx = list.firstIndex(of: companionOutfit) ?? 0
+            let next = forward ? (idx + 1) % list.count : (idx - 1 + list.count) % list.count
+            setCompanionOutfit(list[next])
         case .theme:
             let list = AccentTheme.allCases
             let idx = list.firstIndex(of: theme) ?? 0

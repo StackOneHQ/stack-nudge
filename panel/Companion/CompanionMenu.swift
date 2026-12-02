@@ -16,6 +16,7 @@ final class CompanionMenu: NSObject {
     func addItems(to menu: NSMenu) {
         let companion = NSMenu()
         companion.addItem(sizeItem())
+        companion.addItem(outfitItem())
         companion.addItem(.separator())
         let reset = NSMenuItem(title: "Reset position", action: #selector(resetPosition), keyEquivalent: "")
         reset.target = self
@@ -96,6 +97,20 @@ final class CompanionMenu: NSObject {
         return item
     }
 
+    private func outfitItem() -> NSMenuItem {
+        let outfits = NSMenu()
+        for outfit in CompanionOutfit.all {
+            let item = NSMenuItem(title: outfit.label, action: #selector(selectOutfit(_:)), keyEquivalent: "")
+            item.target = self
+            item.representedObject = outfit.rawValue
+            item.state = nav.companionOutfit == outfit ? .on : .off
+            outfits.addItem(item)
+        }
+        let item = NSMenuItem(title: "Seasonal costumes", action: nil, keyEquivalent: "")
+        item.submenu = outfits
+        return item
+    }
+
     @objc private func resetPosition() {
         nav.actions?.resetCompanionPosition()
     }
@@ -106,6 +121,11 @@ final class CompanionMenu: NSObject {
 
     @objc private func previewNod() {
         nav.companionInputs.nodRequests &+= 1
+    }
+
+    @objc private func selectOutfit(_ sender: NSMenuItem) {
+        guard let raw = sender.representedObject as? String, CompanionOutfit.all.contains(where: { $0.rawValue == raw }) else { return }
+        nav.setCompanionOutfit(CompanionOutfit(config: raw))
     }
 
     @objc private func selectSize(_ sender: NSMenuItem) {

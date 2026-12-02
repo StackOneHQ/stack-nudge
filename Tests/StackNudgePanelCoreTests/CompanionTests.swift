@@ -103,6 +103,50 @@ final class CompanionPlacementTests: XCTestCase {
     }
 }
 
+final class CompanionOutfitTests: XCTestCase {
+
+    private var calendar: Calendar {
+        var c = Calendar(identifier: .gregorian)
+        c.timeZone = TimeZone(identifier: "UTC")!
+        return c
+    }
+
+    private func date(_ month: Int, _ day: Int, hour: Int = 12) -> Date {
+        calendar.date(from: DateComponents(year: 2026, month: month, day: day, hour: hour))!
+    }
+
+    private func skin(_ outfit: CompanionOutfit, _ date: Date, chosen: String = "stacky") -> String {
+        CompanionOutfit.skinID(for: chosen, outfit: outfit, on: date, calendar: calendar)
+    }
+
+    func testByDateWearsTheCostumeAllOfDecember() {
+        XCTAssertEqual(skin(.auto, date(11, 30, hour: 23)), "stacky")
+        XCTAssertEqual(skin(.auto, date(12, 1, hour: 0)), "stacky-christmas")
+        XCTAssertEqual(skin(.auto, date(12, 26)), "stacky-christmas")
+        XCTAssertEqual(skin(.auto, date(12, 31, hour: 23)), "stacky-christmas")
+        XCTAssertEqual(skin(.auto, date(1, 1, hour: 0)), "stacky")
+    }
+
+    func testTheSettingOverridesTheDateBothWays() {
+        XCTAssertEqual(skin(.off, date(12, 15)), "stacky")
+        XCTAssertEqual(skin(.wear("stacky-christmas"), date(7, 4)), "stacky-christmas")
+    }
+
+    func testAnotherCharacterIsNeverDressed() {
+        for outfit in CompanionOutfit.all {
+            XCTAssertEqual(skin(outfit, date(12, 15), chosen: "other"), "other")
+        }
+    }
+
+    func testTheConfigValueRoundTripsAndUnknownMeansAuto() {
+        for outfit in CompanionOutfit.all {
+            XCTAssertEqual(CompanionOutfit(config: outfit.rawValue), outfit)
+        }
+        XCTAssertEqual(CompanionOutfit(config: nil), .auto)
+        XCTAssertEqual(CompanionOutfit(config: "stacky-easter"), .auto)
+    }
+}
+
 final class CompanionSkinsTests: XCTestCase {
 
     // A config written by a newer build can name a skin this one lacks; the
@@ -148,7 +192,7 @@ final class CompanionSettingsTests: XCTestCase {
         let nav = PanelNav()
         nav.companionEnabled = true
         XCTAssertEqual(nav.rows(in: .companion),
-                       [.companionBadge, .companionSize, .companionPreviewPose, .companionResetPosition])
+                       [.companionBadge, .companionSize, .companionOutfit, .companionPreviewPose, .companionResetPosition])
         XCTAssertEqual(nav.rows(in: .appearance).first, .floatingWidget)
         XCTAssertFalse(nav.rows(in: .appearance).contains(.companionTurnOn))
     }
@@ -158,7 +202,7 @@ final class CompanionSettingsTests: XCTestCase {
         let nav = PanelNav()
         nav.companionEnabled = false
         XCTAssertEqual(nav.rows(in: .companion).first, .companionTurnOn)
-        XCTAssertEqual(nav.rows(in: .companion).count, 5)
+        XCTAssertEqual(nav.rows(in: .companion).count, 6)
     }
 
     func testFloatingWidgetFollowsTheTwoFlags() {

@@ -114,6 +114,8 @@ final class CompanionController {
         if model.badgeCount != badge { model.badgeCount = badge }
         if model.badgeMuted != nav.isMuted { model.badgeMuted = nav.isMuted }
         if model.size != nav.companionSize { model.size = nav.companionSize }
+        let skinID = CompanionOutfit.skinID(for: CompanionSkins.defaultID, outfit: nav.companionOutfit, on: now)
+        if model.skinID != skinID { model.skinID = skinID }
     }
 
     // MARK: - Nod

@@ -13,9 +13,9 @@ protocol Skin: Sendable {
 // back to the default, so a config written by a newer build still shows a
 // character.
 enum CompanionSkins {
-    static let defaultID = "stacky"
+    static let defaultID = StackySkin.plainID
 
-    static let all: [LayeredSkin] = [StackySkin()]
+    static let all: [LayeredSkin] = [StackySkin(), StackySkin(id: StackySkin.christmasID, displayName: "Christmas costume")]
 
     static func skin(id: String?) -> LayeredSkin {
         all.first { $0.id == id } ?? all.first { $0.id == defaultID } ?? all[0]
