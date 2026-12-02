@@ -543,7 +543,15 @@ final class EventStore: ObservableObject {
 
     // What the Events tab label counts: prompts and stops are always pending,
     // a feed event only while unread.
-    var pendingCount: Int { events.filter { !$0.isFeed || !$0.isRead }.count }
+    var pendingCount: Int { events.filter(Self.isPending).count }
+
+    static func isPending(_ event: NudgeEvent) -> Bool { !event.isFeed || !event.isRead }
+
+    // What the companion waits on and its badge counts: the pending events,
+    // less any snoozed, so it agrees with the Events tab.
+    static func waiting(_ events: [NudgeEvent], now: Date) -> [NudgeEvent] {
+        events.filter { isPending($0) && ($0.snoozedUntil ?? .distantPast) <= now }
+    }
 
     func unreadCount(forTag tag: String) -> Int {
         events.filter { $0.isUnread && EventTagFilter.key(for: $0) == tag }.count
