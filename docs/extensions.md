@@ -283,6 +283,10 @@ guaranteed to be drawn. Everything else degrades.
 Row ids must be unique; duplicates are dropped. A row missing `id` or `title` is
 dropped **on its own**, without costing the rest of the list.
 
+`tooltip` is text shown when the pointer rests on the row, and nowhere else. It
+may run to 1024 characters, where the drawn fields stop at 256, so it suits a
+longer description. Hosts that predate the field ignore it.
+
 ### `track`
 
 A bar, with an optional paler bar behind it.
@@ -762,7 +766,7 @@ reviewer should check that are easy to miss:
 | stdout | 8 MB, 12 s |
 | rows | 500 |
 | actions | 16 per list |
-| text fields | 256 characters |
+| text fields | 256 characters (a row `tooltip`, 1024) |
 | sprite | 32 frames × 24 rows × 64 columns, 30 fps |
 | ornaments | 4 per row |
 | tab label | 16 characters |
