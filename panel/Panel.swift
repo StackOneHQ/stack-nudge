@@ -1705,6 +1705,17 @@ final class PanelController: NSObject, NSApplicationDelegate, PanelKeyDelegate,
                                         self?.nav.pullRequestLogin = login
                                     })
         githubFeed = feed
+        // Before setEnabled, so the first poll already searches the right way.
+        // Turning team requests back on fetches them now, not at the next tick.
+        nav.$githubTeamReviews
+            .removeDuplicates()
+            .sink { feed.setTeamReviews($0) }
+            .store(in: &cancellables)
+        nav.$githubTeamReviews
+            .removeDuplicates()
+            .dropFirst()
+            .sink { [weak self] _ in if self?.nav.githubActivityEnabled == true { feed.pollNow() } }
+            .store(in: &cancellables)
         nav.$githubActivityEnabled
             .removeDuplicates()
             .sink { feed.setEnabled($0) }

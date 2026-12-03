@@ -179,6 +179,8 @@ enum SettingsRegistry {
                     kind: .toggle, read: { .bool($0.githubLinkingEnabled) }),
         SettingSpec(key: "STACKNUDGE_GITHUB_ACTIVITY", label: "GitHub activity", category: "integrations",
                     kind: .toggle, read: { .bool($0.githubActivityEnabled) }),
+        SettingSpec(key: "STACKNUDGE_GITHUB_TEAM_REVIEWS", label: "Team review requests", category: "integrations",
+                    kind: .toggle, read: { .bool($0.githubTeamReviews) }),
         SettingSpec(key: "STACKNUDGE_HIDE_SHIPPED", label: "Hide shipped", category: "integrations",
                     kind: .toggle, read: { .bool($0.hideShippedTickets) }),
         // Panel

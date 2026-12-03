@@ -958,6 +958,7 @@ struct SettingsView: View {
         case .slackStop:       row(.slackStop, label: "Also notify on finished turns", kind: .toggle, value: nav.slackNotifyOnStop ? "On" : "Off", enabled: nav.slackReady && nav.slackEnabled)
         case .githubLinks:     row(.githubLinks, label: "GitHub PR links", kind: .toggle, value: nav.githubLinkingEnabled ? "On" : "Off")
         case .githubActivity:  row(.githubActivity, label: "GitHub activity", kind: .toggle, value: nav.githubActivityEnabled ? "On" : "Off")
+        case .teamReviews:     row(.teamReviews, label: "Team review requests", kind: .toggle, value: nav.githubTeamReviews ? "On" : "Off", enabled: nav.githubActivityEnabled)
         case .hideShipped:     row(.hideShipped, label: "Hide shipped", kind: .toggle, value: nav.hideShippedTickets ? "On" : "Off", enabled: nav.githubLinkingEnabled)
         case .connectGithub:
             let connect = connectGithubRow

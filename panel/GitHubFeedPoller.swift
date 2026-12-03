@@ -11,6 +11,8 @@ final class GitHubFeedPoller {
     // body -> response; nil when there is no way to reach GitHub (no gh
     // login and no sign-in), which skips the poll.
     private let run: (String) -> String?
+    // Only touched on `queue`; set through setTeamReviews from the settings sink.
+    private var teamReviews = true
     private let deliver: ([NudgeEvent]) -> Void     // called on main
     // Every successful poll's lists, for the PRs tab; called on main.
     private let snapshot: (GitHubFeed.Snapshot, String) -> Void
@@ -43,6 +45,9 @@ final class GitHubFeedPoller {
         }
     }
 
+    // Applies from the next poll.
+    func setTeamReviews(_ on: Bool) { queue.async { [weak self] in self?.teamReviews = on } }
+
     func pollNow() { queue.async { [weak self] in self?.poll() } }
 
     private func poll() {
@@ -51,7 +56,7 @@ final class GitHubFeedPoller {
         defer { polling = false }
         if login == nil { login = run(GitHubFeed.viewerQuery).flatMap(GitHubFeed.parseViewer) }
         guard let login,
-              let response = run(GitHubFeed.query(login: login)),
+              let response = run(GitHubFeed.query(login: login, teamReviews: teamReviews)),
               let snapshot = GitHubFeed.parse(response)
         else { return }
         let result = GitHubFeed.diff(snapshot, previous: Self.loadState(), login: login, now: Date())

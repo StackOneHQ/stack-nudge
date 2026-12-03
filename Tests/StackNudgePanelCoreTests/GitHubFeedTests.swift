@@ -76,6 +76,19 @@ final class GitHubFeedTests: XCTestCase {
         XCTAssertFalse(body.contains("org:"))
     }
 
+    func testTheQueryDropsTeamRequestsWhenTeamReviewsAreOff() {
+        let off = GitHubFeed.query(login: "octocat", teamReviews: false)
+        XCTAssertTrue(off.contains("user-review-requested:octocat"))
+        XCTAssertFalse(off.contains(" review-requested:octocat"))
+        XCTAssertTrue(off.contains("author:octocat"))
+        XCTAssertFalse(GitHubFeed.query(login: "octocat").contains("user-review-requested"))
+    }
+
+    func testTheEmptyStateNamesTheSettingWhenTeamReviewsAreOff() {
+        XCTAssertFalse(PullRequestsView.emptyDetail(teamReviews: true).contains("Team review requests"))
+        XCTAssertTrue(PullRequestsView.emptyDetail(teamReviews: false).contains("Team review requests are hidden"))
+    }
+
     // Search can return an issue, which comes back as {} in a PR fragment.
     func testNonPRResultsAreSkipped() {
         let parsed = snapshot(mine: [[:], pr()])
@@ -295,6 +308,13 @@ final class GitHubFeedTests: XCTestCase {
         XCTAssertEqual(rows[0].chips.map(\.text), ["Changes requested", "CI failing", "Conflict"], "a decision outranks draft")
         XCTAssertEqual(rows[0].url?.absoluteString, "https://github.com/acme/app/pull/1")
         XCTAssertEqual(rows[1].chips.map(\.text), ["Requested", "from bob"])
+    }
+
+    // Team review requests off: only reviews asked of you by name are listed.
+    func testTeamRequestsCanBeLeftOut() {
+        let snap = snapshot(requested: [requested(number: 8, team: "Platform"), requested(number: 7)])
+        XCTAssertEqual(PRRows.rows(snap, login: login).map(\.label), ["api#7", "api#8"])
+        XCTAssertEqual(PRRows.rows(snap, login: login, teamReviews: false).map(\.label), ["api#7"])
     }
 
     func testAReRequestSaysSo() {

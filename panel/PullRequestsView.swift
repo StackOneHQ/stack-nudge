@@ -25,7 +25,9 @@ enum PRRows {
 
     // Mine first, then To review, each in GitHub's search order (most
     // recently updated first).
-    static func rows(_ snapshot: GitHubFeed.Snapshot, login: String?, now: Date = Date()) -> [PRRow] {
+    // `teamReviews` false leaves out reviews asked only of your teams.
+    static func rows(_ snapshot: GitHubFeed.Snapshot, login: String?, teamReviews: Bool = true,
+                     now: Date = Date()) -> [PRRow] {
         let mine = snapshot.mine.map { pr -> PRRow in
             // One review-state label, as in Hounder: a decision outranks draft.
             var chips: [PRRow.Chip] = []
@@ -47,7 +49,7 @@ enum PRRows {
         }
         // Asked of you by name first, then through a team.
         let direct = snapshot.requested.filter { pr in login.map { pr.isDirect(login: $0) } ?? false }
-        let viaTeam = snapshot.requested.filter { pr in !(login.map { pr.isDirect(login: $0) } ?? false) }
+        let viaTeam = teamReviews ? snapshot.requested.filter { pr in !(login.map { pr.isDirect(login: $0) } ?? false) } : []
         let review = (direct + viaTeam).map { pr -> PRRow in
             var chips: [PRRow.Chip] = [.init(text: "Requested", tone: .requested)]
             if let login, pr.isDirect(login: login) {
@@ -98,6 +100,13 @@ struct PullRequestsView: View {
         ]
     }
 
+    // With team reviews off they aren't fetched, so there is no count to give.
+    static func emptyDetail(teamReviews: Bool) -> String {
+        teamReviews
+            ? "No open pull requests of yours, and no reviews waiting on you."
+            : "No open pull requests of yours, and no reviews asked of you by name. Team review requests are hidden: Settings → Integrations → GitHub."
+    }
+
     @ViewBuilder
     private var content: some View {
         let rows = nav.pullRequestRows
@@ -106,7 +115,7 @@ struct PullRequestsView: View {
         } else if nav.pullRequestSnapshot == nil {
             message("Loading your pull requests…", "The first check runs a few seconds after GitHub activity is turned on.")
         } else if rows.isEmpty {
-            message("Nothing open", "No open pull requests of yours, and no reviews waiting on you.")
+            message("Nothing open", Self.emptyDetail(teamReviews: nav.githubTeamReviews))
         } else {
             ScrollViewReader { proxy in
                 ScrollView {

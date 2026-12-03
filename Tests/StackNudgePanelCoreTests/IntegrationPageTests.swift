@@ -26,14 +26,14 @@ final class IntegrationPageTests: XCTestCase {
         XCTAssertEqual(nav.rows(in: .integrationPage(.slack)),
                        [.slackPaste, .slackIdentity, .slackTest,
                         .slackEnabled, .slackIdle, .slackDetail, .slackStop])
-        XCTAssertEqual(nav.rows(in: .integrationPage(.github)), [.githubLinks, .githubActivity, .hideShipped, .connectGithub])
+        XCTAssertEqual(nav.rows(in: .integrationPage(.github)), [.githubLinks, .githubActivity, .teamReviews, .hideShipped, .connectGithub])
     }
 
     // Signed out, the page is somewhere to sign in from; signed in, to sign out.
     func testGitHubOffersConnectOrDisconnectButNeverBoth() {
         let nav = PanelNav()
         nav.githubSignedIn = true
-        XCTAssertEqual(nav.rows(in: .integrationPage(.github)), [.githubLinks, .githubActivity, .hideShipped, .disconnectGithub])
+        XCTAssertEqual(nav.rows(in: .integrationPage(.github)), [.githubLinks, .githubActivity, .teamReviews, .hideShipped, .disconnectGithub])
     }
 
     // The second card, so "opens the selected one" can't pass as "opens a

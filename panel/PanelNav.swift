@@ -214,7 +214,7 @@ enum SettingsRow: Hashable {
     case quotaTracking, quotaAlerts, alertThreshold, pollFrequency, contextAlert, showRemaining
     case piApiBudget, piLocalBudget
     case awayLock
-    case githubLinks, githubActivity, hideShipped, connectGithub, disconnectGithub
+    case githubLinks, githubActivity, teamReviews, hideShipped, connectGithub, disconnectGithub
     case historyPerSession
     case editPhrases, checkPermissions, openConfig, releaseNotes, updateChannel, checkUpdates, uninstall, quit
     // The local MCP server (docs/design/local-mcp.md): the door to the page of
@@ -275,7 +275,7 @@ extension SettingsRow: CaseIterable {
         .quotaTracking, .quotaAlerts, .alertThreshold, .pollFrequency,
         .contextAlert, .showRemaining, .piApiBudget, .piLocalBudget,
         .awayLock,
-        .githubLinks, .githubActivity, .hideShipped, .connectGithub, .disconnectGithub,
+        .githubLinks, .githubActivity, .teamReviews, .hideShipped, .connectGithub, .disconnectGithub,
         .historyPerSession,
         .editPhrases, .checkPermissions, .openConfig, .releaseNotes,
         .updateChannel, .checkUpdates, .uninstall, .quit,
@@ -669,8 +669,12 @@ final class PanelNav: ObservableObject {
     @Published var pullRequestLogin: String?
     @Published var prSelectedIndex = 0
 
+    // The PRs tab lists reviews asked of your teams too, unless this is off
+    // (STACKNUDGE_GITHUB_TEAM_REVIEWS). Events only ever take direct requests.
+    @Published var githubTeamReviews: Bool = true
+
     var pullRequestRows: [PRRow] {
-        pullRequestSnapshot.map { PRRows.rows($0, login: pullRequestLogin) } ?? []
+        pullRequestSnapshot.map { PRRows.rows($0, login: pullRequestLogin, teamReviews: githubTeamReviews) } ?? []
     }
 
     func movePullRequestSelection(_ delta: Int) {
@@ -881,6 +885,12 @@ final class PanelNav: ObservableObject {
         if let url = URL(string: "https://github.com/settings/applications") {
             NSWorkspace.shared.open(url)
         }
+    }
+
+    func setGithubTeamReviews(_ on: Bool) {
+        githubTeamReviews = on
+        ConfigFile.write(key: "STACKNUDGE_GITHUB_TEAM_REVIEWS", value: on ? "true" : "false")
+        prSelectedIndex = min(prSelectedIndex, max(0, pullRequestRows.count - 1))
     }
 
     func toggleHideShipped() {
@@ -1737,7 +1747,7 @@ final class PanelNav: ObservableObject {
         // Connect while signed out, Disconnect once signed in: the page is
         // somewhere to sign in from, not only to sign out.
         case .integrationPage(.github):
-            return [.githubLinks, .githubActivity, .hideShipped, githubSignedIn ? .disconnectGithub : .connectGithub]
+            return [.githubLinks, .githubActivity, .teamReviews, .hideShipped, githubSignedIn ? .disconnectGithub : .connectGithub]
         case .mcp:
             return [.mcpSetupClients, .mcpWrites]
         case .mcpSetupPage:
@@ -2007,6 +2017,7 @@ final class PanelNav: ObservableObject {
         githubLinkingEnabled = ConfigFile.bool(config, "STACKNUDGE_GITHUB", default: false)
         githubActivityEnabled = ConfigFile.bool(config, "STACKNUDGE_GITHUB_ACTIVITY", default: false)
         hideShippedTickets = ConfigFile.bool(config, "STACKNUDGE_HIDE_SHIPPED", default: false)
+        githubTeamReviews = ConfigFile.bool(config, "STACKNUDGE_GITHUB_TEAM_REVIEWS", default: true)
         githubUseGH = ConfigFile.bool(config, "STACKNUDGE_GITHUB_USE_GH", default: true)
         githubSignedIn = githubUsesCLILogin || GitHubAuth.token() != nil
         refreshGitHubCLILogin()
@@ -2388,7 +2399,7 @@ final class PanelNav: ObservableObject {
              .keepOpenWhenEmpty, .launchAtLogin, .snapToCorners, .companionBadge,
              .soundEnabled, .voiceEnabled,
              .quotaTracking, .quotaAlerts, .showRemaining,
-             .githubLinks, .githubActivity, .hideShipped, .eventHistory,
+             .githubLinks, .githubActivity, .teamReviews, .hideShipped, .eventHistory,
              .slackEnabled, .slackDetail, .slackStop, .awayLock, .mcpWrites:
             return false
         case .permissions, .update, .extensionUpdates, .hotkey, .speakHotkey, .downloadVoiceModel:
@@ -2733,6 +2744,8 @@ final class PanelNav: ObservableObject {
             githubActivityEnabled.toggle()
             ConfigFile.write(key: "STACKNUDGE_GITHUB_ACTIVITY", value: githubActivityEnabled ? "true" : "false")
             refreshGitHubCLILogin()
+        case .teamReviews:
+            setGithubTeamReviews(!githubTeamReviews)
         case .hideShipped:
             toggleHideShipped()
         case .slackEnabled:
