@@ -91,7 +91,7 @@ final class CompanionController {
 
     private func refreshModel(now: Date = Date()) {
         guard nav.companionEnabled else { return }
-        let waiting = store.events.filter { ($0.snoozedUntil ?? .distantPast) <= now }
+        let waiting = EventStore.waiting(store.events, now: now)
         let live = sessions.liveSessions
         // Anything to show resets the nap clock; only a quiet spell lets it doze.
         if !waiting.isEmpty || !live.isEmpty { quietSince = now }

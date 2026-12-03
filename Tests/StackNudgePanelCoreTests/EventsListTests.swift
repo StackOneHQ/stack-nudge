@@ -233,6 +233,27 @@ final class EventsListTests: XCTestCase {
         XCTAssertEqual(store.events[0].url?.host, "example.com")
     }
 
+    // The companion's badge read 29 while the Events tab said 10: it counted
+    // notifications already read, which stay listed. It still differs from the
+    // tab by the snoozed events, which the tab counts and the badge leaves out.
+    func testTheCompanionWaitsOnTheEventsTabCountLessSnoozed() {
+        let store = EventStore()
+        let now = Date()
+        store.append(feed("unread"))
+        store.append(feed("read"))
+        store.append(feed("snoozed"))
+        store.append(stop(asks: false))
+        let read = store.events.first { $0.message == "read" }!
+        store.setRead(id: read.id, true)
+        let snoozed = store.events.first { $0.message == "snoozed" }!
+        store.setSnoozedUntil(id: snoozed.id, now.addingTimeInterval(600))
+        XCTAssertEqual(store.pendingCount, 3)
+        let waiting = EventStore.waiting(store.events, now: now)
+        XCTAssertEqual(waiting.count, 2)
+        XCTAssertEqual(Set(waiting.map(\.message)), ["unread", "Done"])
+        XCTAssertFalse(waiting.contains { $0.message == "snoozed" })
+    }
+
     func testRestoreSkipsOldRecords() {
         let stale = feed("stale", at: Date().addingTimeInterval(-EventStore.restoreWindow - 60))
         let store = EventStore()
