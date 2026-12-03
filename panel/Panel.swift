@@ -705,13 +705,15 @@ struct PanelContentView: View {
                  onToggleExpand: { store.toggleExpanded(id: event.id) })
             .contentShape(Rectangle())
             .onTapGesture { store.selectedID = event.id }
-            .contextMenu { if event.isFeed { rowMenu(event) } }
+            .contextMenu { if event.isReadable { rowMenu(event) } }
     }
 
     @ViewBuilder
     private func rowMenu(_ event: NudgeEvent) -> some View {
-        Button("Open") { onOpenFeedEvent(event) }
-            .disabled(event.url == nil)
+        if event.isFeed {
+            Button("Open") { onOpenFeedEvent(event) }
+                .disabled(event.url == nil)
+        }
         Button(event.isRead ? "Mark as unread" : "Mark as read") {
             store.toggleRead(id: event.id)
         }
@@ -743,7 +745,8 @@ struct PanelContentView: View {
             historyCanFocus: nav.selectedHistoryRecord?.liveSession(in: sessions.sessions) != nil,
             feed: FeedFooterState(unread: store.unreadCount,
                                   feedCount: store.events.filter(\.isFeed).count,
-                                  selectedIsFeed: store.selectedEvent?.isFeed == true,
+                                  readableCount: store.events.filter(\.isReadable).count,
+                                  selectedIsReadable: store.selectedEvent?.isReadable == true,
                                   selectedIsRead: store.selectedEvent?.isRead == true,
                                   selectedExpandable: store.selectedEvent?.members.isEmpty == false,
                                   selectedExpanded: store.selectedID.map(store.expandedIDs.contains) == true,
@@ -840,23 +843,25 @@ struct PanelContentView: View {
             hints.append(FooterHintSpec(label: dismissLabel, keys: ["⌫"]))
             hints.append(FooterHintSpec(label: muteLabel, keys: ["M"]))
             hints.append(FooterHintSpec(label: "History", keys: ["H"]))
-            // Feed shortcuts only exist while there is a feed to act on, and
+            // Read shortcuts need a readable event, Clear a feed event, and
             // they shed before anything the bar already advertised. Filters
             // also covers agent turns, so it needs only a chip to focus.
             if feed.hasChips {
                 hints.append(FooterHintSpec(label: "Filters", keys: ["F"], shedOrder: -4))
             }
-            if feed.feedCount > 0 {
-                if feed.selectedExpandable {
-                    hints.append(FooterHintSpec(label: feed.selectedExpanded ? "Collapse" : "Expand",
-                                                keys: ["Space"], shedOrder: -5))
-                }
-                if feed.selectedIsFeed {
+            if feed.feedCount > 0, feed.selectedExpandable {
+                hints.append(FooterHintSpec(label: feed.selectedExpanded ? "Collapse" : "Expand",
+                                            keys: ["Space"], shedOrder: -5))
+            }
+            if feed.readableCount > 0 {
+                if feed.selectedIsReadable {
                     hints.append(FooterHintSpec(label: feed.selectedIsRead ? "Unread" : "Read",
                                                 keys: ["U"], shedOrder: -3))
                 }
                 hints.append(FooterHintSpec(label: "All read", keys: ["A"],
                                             dimmed: feed.unread == 0, shedOrder: -2))
+            }
+            if feed.feedCount > 0 {
                 hints.append(FooterHintSpec(label: "Clear", keys: ["C"], shedOrder: -1))
             }
             return hints
@@ -941,7 +946,8 @@ private struct HistoryRow: View {
 struct FeedFooterState: Equatable {
     var unread = 0
     var feedCount = 0
-    var selectedIsFeed = false
+    var readableCount = 0
+    var selectedIsReadable = false
     var selectedIsRead = false
     var selectedExpandable = false
     var selectedExpanded = false

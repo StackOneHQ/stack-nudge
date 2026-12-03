@@ -24,7 +24,7 @@ Outside a text field, `←` is back a level on sub-pages and detail panes: out o
 
 ## Events
 
-Recent nudges in chronological order. Each shows agent, message, project name, time. A finished turn that ended on a question to you shows the question instead of "Done", with a speech-bubble icon. The **Questions** and **Done** chips above the list filter those turns, beside one chip per feed tag (shift-⏎ or option-click a chip to show only that). Permission prompts have no chip and are never hidden. Spotting the question needs the agent's last reply, which Claude Code and Codex send on Stop; other agents' turns always read as done. What happens to a permission prompt, reminders, feed events and Slack are in [notifications.md](notifications.md).
+Recent nudges in chronological order. Each shows agent, message, project name, time. A finished turn that ended on a question to you shows the question instead of "Done", with a speech-bubble icon. The **Questions** and **Done** chips above the list filter those turns, beside one chip per feed tag (shift-⏎ or option-click a chip to show only that). A finished turn is bold and counts until you mark it read with `U` or `A`; it then stays listed, no longer counted, until you dismiss it. Opening one (`⏎` or the banner) removes it, as before. A turn that asks a question, like a permission prompt, counts until you deal with it. Permission prompts have no chip and are never hidden. Spotting the question needs the agent's last reply, which Claude Code and Codex send on Stop; other agents' turns always read as done. What happens to a permission prompt, reminders, feed events and Slack are in [notifications.md](notifications.md).
 
 | Key | Action |
 |-----|--------|
@@ -37,8 +37,8 @@ Recent nudges in chronological order. Each shows agent, message, project name, t
 | `H` | Open the searchable history pane |
 | `F` | Focus the filter chips above the list; `F` or `↓` returns to the list |
 | `← →` `⏎` `Space` `⇧⏎` | On the chips: move, toggle the chip (or All/None), show only that tag |
-| `U` | Mark the selected feed event read or unread |
-| `A` | Mark all feed events read |
+| `U` | Mark the selected feed event or finished turn read or unread |
+| `A` | Mark all feed events and finished turns read. Permission prompts and questions to you stay |
 | `C` | Clear all feed events; press `C` again to confirm, any other key backs out. Permission prompts are never cleared |
 | `Space` / `→` / `←` | Expand or collapse a grouped feedback row |
 | `Esc` | Hide the panel |
@@ -274,7 +274,7 @@ The companion is a small animated character that floats on your desktop and take
 - **Drag** it anywhere; it stays where you drop it, and comes back on screen if a display it was on goes away.
 - **Right-click** for the menu, including a **Companion** submenu with its size, **Seasonal costumes** and **Reset position**, which puts it back where a fresh install starts it.
 
-Its pose follows what stack-nudge knows: thinking while an agent is busy, watching while agent sessions are live, waiting when an event or a permission prompt is queued, alert when a quota is past your alert threshold or an unread event has `severity: "alert"` (CI failing, a merge conflict, a meeting about to start, or anything a script or extension sends that way; a later event under the same key, like CI passing again, clears it), muted while notifications are muted, and asleep after five quiet minutes. The waiting pose is a wave: it means something wants you to act, and a finished agent turn is one of those, so it still waves. A new finished turn also gets a single small nod on arrival, when the character is otherwise calm (idle or asleep), not muted, and Reduce Motion is off. A count badge at its corner shows how many events are waiting, the Events tab count less snoozed events (a notification stops counting once read), grey while muted. It animates on the render server and pauses while it is covered, the display sleeps or the screen is locked, so it stays near 0% CPU. With Reduce Motion on, it holds still.
+Its pose follows what stack-nudge knows: thinking while an agent is busy, watching while agent sessions are live, waiting when an event or a permission prompt is queued, alert when a quota is past your alert threshold or an unread event has `severity: "alert"` (CI failing, a merge conflict, a meeting about to start, or anything a script or extension sends that way; a later event under the same key, like CI passing again, clears it), muted while notifications are muted, and asleep after five quiet minutes. The waiting pose is a wave: it means something wants you to act, and an unread finished agent turn is one of those, so it still waves until you read it. A new finished turn also gets a single small nod on arrival, when the character is otherwise calm (idle or asleep), not muted, and Reduce Motion is off. A count badge at its corner shows how many events are waiting, the Events tab count less snoozed events (a notification stops counting once read), grey while muted. It animates on the render server and pauses while it is covered, the display sleeps or the screen is locked, so it stays near 0% CPU. With Reduce Motion on, it holds still.
 
 | Setting | Key | Values |
 |---------|-----|--------|
