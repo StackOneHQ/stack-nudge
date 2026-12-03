@@ -4,6 +4,27 @@ All notable changes to stack-nudge are documented in this file.
 
 The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html). Pre-1.0, breaking changes bump the **minor** version.
 
+## [2.13.0](https://github.com/StackOneHQ/stack-nudge/compare/v2.12.1...v2.13.0) (2026-12-03)
+
+
+### Features
+
+* **companion:** an unread alert event shows the alert pose ([#303](https://github.com/StackOneHQ/stack-nudge/issues/303)) ([e88ff2b](https://github.com/StackOneHQ/stack-nudge/commit/e88ff2b555d1f519387e5c73150fa80d225952a3))
+* **companion:** Stacky wears a Santa costume through December ([#308](https://github.com/StackOneHQ/stack-nudge/issues/308)) ([70ac8af](https://github.com/StackOneHQ/stack-nudge/commit/70ac8af79063e2f806e701d2a2948c0c8f15308c))
+* **extensions:** extensions add entries to the Debug menu ([#304](https://github.com/StackOneHQ/stack-nudge/issues/304)) ([aed456f](https://github.com/StackOneHQ/stack-nudge/commit/aed456f883ac892676d523d4d6018b398e79452c))
+* **focus:** open an event's own Herdr pane ([#307](https://github.com/StackOneHQ/stack-nudge/issues/307)) ([e28adb4](https://github.com/StackOneHQ/stack-nudge/commit/e28adb414ea96e75f852a250cae0532740b96cc6))
+* **github:** a setting to leave team review requests out of the PRs tab ([#305](https://github.com/StackOneHQ/stack-nudge/issues/305)) ([8b4681e](https://github.com/StackOneHQ/stack-nudge/commit/8b4681eb5f97f908a8876f02f22a252871117818))
+
+
+### Bug Fixes
+
+* **companion:** the badge counts what the Events tab counts ([#301](https://github.com/StackOneHQ/stack-nudge/issues/301)) ([37b92a6](https://github.com/StackOneHQ/stack-nudge/commit/37b92a642be038599fa2e748d3472f74e6692cda))
+* **events:** a PR comment row opens the PR, not the diff ([#299](https://github.com/StackOneHQ/stack-nudge/issues/299)) ([9ec796c](https://github.com/StackOneHQ/stack-nudge/commit/9ec796c7c244526f07b48ba3a88d69e270e836d7))
+* **install:** copy the app with cp -R ([#311](https://github.com/StackOneHQ/stack-nudge/issues/311)) ([a8901f9](https://github.com/StackOneHQ/stack-nudge/commit/a8901f94d6d945fea047a6a4b502203db31a983c))
+* **prs:** one Esc hint in the footer ([#302](https://github.com/StackOneHQ/stack-nudge/issues/302)) ([973da29](https://github.com/StackOneHQ/stack-nudge/commit/973da29eb58080a89e3cbf529d1705d35629ad00))
+* **speech:** settle the line offered, key the wedge clock to it, time out a stuck say ([#298](https://github.com/StackOneHQ/stack-nudge/issues/298)) ([2157440](https://github.com/StackOneHQ/stack-nudge/commit/2157440d03995c789c79104b9a1ec4800f2383e1))
+* **tests:** keep the test suite out of the user's Keychain ([#309](https://github.com/StackOneHQ/stack-nudge/issues/309)) ([6e7e09e](https://github.com/StackOneHQ/stack-nudge/commit/6e7e09e7a35bacb0e8230b2ccfa202f2d0a88412))
+
 ## [2.12.1](https://github.com/StackOneHQ/stack-nudge/compare/v2.12.0...v2.12.1) (2026-12-01)
 
 
