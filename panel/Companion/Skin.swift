@@ -15,7 +15,9 @@ protocol Skin: Sendable {
 enum CompanionSkins {
     static let defaultID = StackySkin.plainID
 
-    static let all: [LayeredSkin] = [StackySkin(), StackySkin(id: StackySkin.christmasID, displayName: "Christmas costume")]
+    // Costumes come from SeasonalCostume.all, so a new season registers its skin there.
+    static let all: [LayeredSkin] = [StackySkin()]
+        + SeasonalCostume.all.map { StackySkin(id: $0.skinID, displayName: $0.label) }
 
     static func skin(id: String?) -> LayeredSkin {
         all.first { $0.id == id } ?? all.first { $0.id == defaultID } ?? all[0]

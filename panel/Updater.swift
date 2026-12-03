@@ -1088,7 +1088,9 @@ struct PostUpdateView: View {
     // the user leaves.
     private var companionOffer: some View {
         HStack(alignment: .center, spacing: 12) {
-            CharacterLayerHost(skin: CompanionSkins.skin(id: CompanionSkins.defaultID), mode: .idle,
+            CharacterLayerHost(skin: CompanionSkins.skin(id: CompanionOutfit.skinID(for: CompanionSkins.defaultID,
+                                                                              outfit: nav.companionOutfit, on: Date())),
+                               mode: .idle,
                                still: NSWorkspace.shared.accessibilityDisplayShouldReduceMotion,
                                size: CGSize(width: 54, height: 60), active: true)
                 .frame(width: 54, height: 60)

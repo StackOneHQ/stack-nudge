@@ -15,7 +15,8 @@ struct SeasonalCostume {
         return today >= from && today <= to
     }
 
-    // Adding a season is one entry here and its art under assets/skins.
+    // Adding a season is one entry here and its art under assets/skins;
+    // CompanionSkins.all registers the skin from this list.
     static let all = [
         SeasonalCostume(skinID: StackySkin.christmasID, label: "Christmas", from: (12, 1), to: (12, 31)),
     ]

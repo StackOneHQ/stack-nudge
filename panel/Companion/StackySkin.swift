@@ -18,7 +18,7 @@ struct StackySkin: Skin {
 
 extension StackySkin: LayeredSkin {
     @MainActor func makeRig(size: CGSize, backing: CGFloat) -> SkinRig {
-        StackyRig(size: size, backing: backing, assets: BakedRig.bundled(id))
+        StackyRig(size: size, backing: backing, assets: BakedRig.bundled(id), name: id)
     }
 }
 
@@ -26,7 +26,7 @@ extension StackySkin: LayeredSkin {
 // motion code of its own.
 @MainActor
 final class StackyRig: BakedRig {
-    init(size: CGSize, backing: CGFloat, assets: URL) {
-        super.init(size: size, backing: backing, assets: assets, name: "stacky", fallbackBox: [0, 0, 860, 922])
+    init(size: CGSize, backing: CGFloat, assets: URL, name: String) {
+        super.init(size: size, backing: backing, assets: assets, name: name, fallbackBox: [0, 0, 860, 922])
     }
 }
