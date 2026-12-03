@@ -254,6 +254,11 @@ extension SettingsRegistry {
         },
         "STACKNUDGE_TAB_TITLE_NAMES": toggle("STACKNUDGE_TAB_TITLE_NAMES") { $0.tabTitleNames = $1 },
         "STACKNUDGE_EVENTS_PER_SESSION": integer("STACKNUDGE_EVENTS_PER_SESSION") { $0.eventsPerSession = $1 },
+        "STACKNUDGE_FOLD_SESSIONS": { nav, value in
+            guard case .bool(let on) = value else { return "STACKNUDGE_FOLD_SESSIONS takes true or false." }
+            nav.setFoldSessions(on)
+            return nil
+        },
         "STACKNUDGE_EVENT_HISTORY": { nav, value in
             guard case .bool(let on) = value else { return "STACKNUDGE_EVENT_HISTORY takes true or false." }
             nav.eventHistoryEnabled = on
