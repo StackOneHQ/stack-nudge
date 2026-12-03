@@ -58,7 +58,7 @@ if [[ "$(uname -s)" == "Darwin" ]]; then
   fi
   rm -rf "$HOME/Applications/StackNudge.app"
   rm -rf "$HOME/Applications/stack-nudge-panel.app"  # clean up old panel binary
-  cp -r "$PREBUILT_APP" "$HOME/Applications/StackNudge.app"
+  cp -R "$PREBUILT_APP" "$HOME/Applications/StackNudge.app"
   echo "  Installed StackNudge.app -> ~/Applications/StackNudge.app"
 fi
 
