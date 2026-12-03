@@ -901,6 +901,7 @@ struct SettingsView: View {
         // Companion
         case .companionTurnOn: row(.companionTurnOn, label: "Turn on companion", kind: .action, value: "")
         case .companionSize: row(.companionSize, label: "Size", kind: .cycle, value: nav.companionSize.label, enabled: nav.companionEnabled)
+        case .companionOutfit: row(.companionOutfit, label: "Seasonal costumes", kind: .cycle, value: nav.companionOutfit.label, enabled: nav.companionEnabled)
         case .companionBadge: row(.companionBadge, label: "Count badge", kind: .toggle, value: nav.companionBadge ? "On" : "Off", enabled: nav.companionEnabled)
         case .companionPreviewPose: row(.companionPreviewPose, label: "Preview pose", kind: .cycle, value: nav.companionPreviewPose?.label ?? "Live", enabled: nav.companionEnabled)
         case .companionResetPosition: row(.companionResetPosition, label: "Reset position", kind: .action, value: "", enabled: nav.companionEnabled)

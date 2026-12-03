@@ -9,6 +9,7 @@ import SwiftUI
 final class CompanionModel: ObservableObject {
     @Published var mode: SkinMode = .idle
     @Published var size: CompanionSize = .medium
+    @Published var skinID = CompanionSkins.defaultID
     // Events waiting on you; 0 hides the badge, which is also how the setting
     // that turns it off reaches the view.
     @Published var badgeCount = 0
@@ -43,7 +44,7 @@ struct CompanionView: View {
 
     var body: some View {
         let size = model.size.points
-        CharacterLayerHost(skin: CompanionSkins.skin(id: CompanionSkins.defaultID), mode: model.mode,
+        CharacterLayerHost(skin: CompanionSkins.skin(id: model.skinID), mode: model.mode,
                            still: NSWorkspace.shared.accessibilityDisplayShouldReduceMotion,
                            size: size, active: gate.active)
             .frame(width: size.width, height: size.height)

@@ -71,6 +71,11 @@ STACKNUDGE_FLOATING_WIDGET=companion
 # Default: medium
 #STACKNUDGE_COMPANION_SIZE=large
 
+# Seasonal costumes for Stacky: auto (wears whatever is in season; today the
+# Christmas costume, Dec 1 to Dec 31), off, or stacky-christmas (any time).
+# Default: auto
+#STACKNUDGE_COMPANION_OUTFIT=off
+
 # A count badge at the character's corner for events waiting on you.
 # Default: true
 #STACKNUDGE_COMPANION_BADGE=false

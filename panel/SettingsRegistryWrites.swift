@@ -192,6 +192,12 @@ extension SettingsRegistry {
             nav.setCompanionSize(size)
             return nil
         },
+        CompanionOutfit.configKey: { nav, value in
+            guard case .string(let raw) = value, CompanionOutfit.all.contains(where: { $0.rawValue == raw }) else { return "Unknown seasonal costume." }
+            let outfit = CompanionOutfit(config: raw)
+            nav.setCompanionOutfit(outfit)
+            return nil
+        },
         "STACKNUDGE_COMPANION_BADGE": toggle("STACKNUDGE_COMPANION_BADGE") { $0.companionBadge = $1 },
         "STACKNUDGE_QUOTA_TRACKING": { nav, value in
             guard case .bool(let on) = value else { return "STACKNUDGE_QUOTA_TRACKING takes true or false." }
