@@ -25,11 +25,9 @@ final class CompanionMenu: NSObject {
         menu.addItem(item)
     }
 
-    // The Debug submenu. It is always built and hidden unless Option is held;
-    // MenuBarController shows and hides it live while the menu is open.
-    // The previews are views only: nothing here appends an event or writes a log.
-    func addDebugItems(to menu: NSMenu, optionHeld: Bool) {
-        let debug = NSMenu()
+    // The companion's entries in the Debug submenu. The previews are views
+    // only: nothing here appends an event or writes a log.
+    func addDebugItems(to debug: NSMenu) {
         debug.addItem(heading("Pose preview"))
         let off = entry("Off (show real state)", #selector(previewPose(_:)))
         off.tag = -1
@@ -42,18 +40,33 @@ final class CompanionMenu: NSObject {
             debug.addItem(item)
         }
         debug.addItem(entry("    Info (nod)", #selector(previewNod)))
+    }
+
+    // The Debug item, holding `debug`. Always built and hidden unless Option
+    // is held; MenuBarController shows and hides it live while the menu is open.
+    static func debugItem(_ debug: NSMenu, optionHeld: Bool) -> NSMenuItem {
         let item = NSMenuItem(title: "Debug", action: nil, keyEquivalent: "")
         item.submenu = debug
-        item.tag = Self.optionOnlyTag
-        item.isHidden = Self.isDebugHidden(optionHeld: optionHeld)
-        menu.addItem(item)
+        item.tag = optionOnlyTag
+        item.isHidden = isDebugHidden(optionHeld: optionHeld)
+        return item
     }
 
     static let optionOnlyTag = 0x0F7
 
     static func isDebugHidden(optionHeld: Bool) -> Bool { !optionHeld }
 
-    func applyOption(_ held: Bool, to menu: NSMenu) {
+    // The separator under the Debug item. With the companion on it follows the
+    // companion's own items and always shows; with it off the Debug item is all
+    // that sits above it, so it is ⌥-only too or it doubles the gap.
+    enum DebugSeparator: Equatable { case none, always, optionOnly }
+
+    static func debugSeparator(companionEnabled: Bool, hasDebugEntries: Bool) -> DebugSeparator {
+        if companionEnabled { return .always }
+        return hasDebugEntries ? .optionOnly : .none
+    }
+
+    static func applyOption(_ held: Bool, to menu: NSMenu) {
         for item in menu.items where item.tag == Self.optionOnlyTag { item.isHidden = Self.isDebugHidden(optionHeld: held) }
     }
 

@@ -15,11 +15,12 @@ final class ExtensionHostServiceTests: XCTestCase {
     private var fetches: [String] = []
 
     private func manifest(_ id: String, mode: String = "service", version: String = "1",
-                          capabilities: [String] = [], glance: Bool = false) -> ExtensionManifest {
+                          capabilities: [String] = [], glance: Bool = false,
+                          debug: String = "[]") -> ExtensionManifest {
         let list = capabilities.map { "\"\($0)\"" }.joined(separator: ",")
         guard case .success(let m) = ExtensionManifest.parse(Data("""
             {"id":"\(id)","name":"\(id)","version":"\(version)","schema":2,"mode":"\(mode)",
-             "capabilities":[\(list)],"glance":\(glance)}
+             "capabilities":[\(list)],"glance":\(glance),"debug":\(debug)}
             """.utf8)) else { fatalError("fixture manifest didn't parse") }
         return m
     }
@@ -603,6 +604,45 @@ final class ExtensionHostServiceTests: XCTestCase {
         XCTAssertTrue(host.performFeedAction(FeedAction(id: "send", label: "Send"), key: "draft-1", on: "exchange"))
         let sent = spawner.last.messages.filter { $0["type"] as? String == "action" }
         XCTAssertEqual(sent.first?["feed"] as? String, "draft-1")
+    }
+
+    // A Debug menu entry reaches a running service as an action line with no
+    // row; one its manifest doesn't declare, or one sent before it runs, doesn't.
+    func testADebugEntryReachesARunningServiceAsAnAction() {
+        tiers = ["meetings": .service]
+        let host = host()
+        host.load(.init(installed: [manifest("meetings", debug: #"[{"id":"preview:start","label":"Starting now"}]"#),
+                                    manifest("quiet")]))
+        XCTAssertTrue(host.debugMenus.isEmpty, "a service that isn't running offers nothing")
+        XCTAssertFalse(host.performDebug("preview:start", on: "meetings"))
+        spawner.spawned("meetings").last?.ready()
+        XCTAssertEqual(host.debugMenus.map(\.id), ["meetings"], "only extensions with entries")
+        XCTAssertEqual(host.debugMenus.first?.entries.map(\.label), ["Starting now"])
+        XCTAssertFalse(host.performDebug("rm-everything", on: "meetings"), "only declared entries")
+        XCTAssertTrue(host.performDebug("preview:start", on: "meetings"))
+        let sent = spawner.spawned("meetings").last?.messages.filter { $0["type"] as? String == "action" } ?? []
+        XCTAssertEqual(sent.map { $0["id"] as? String }, ["preview:start"])
+        XCTAssertNil(sent.first?["row"] as? String)
+    }
+
+    // The entries follow the process: once it crashes, or the extension is
+    // removed, nothing is offered and nothing is sent.
+    func testDebugEntriesLeaveWithTheServiceThatOfferedThem() {
+        tiers = ["meetings": .service, "radar": .service]
+        let host = host()
+        let entries = #"[{"id":"preview:start","label":"Starting now"}]"#
+        host.load(.init(installed: [manifest("meetings", debug: entries), manifest("radar", debug: entries)]))
+        spawner.spawned("meetings").last?.ready()
+        spawner.spawned("radar").last?.ready()
+        XCTAssertEqual(host.debugMenus.map(\.id), ["meetings", "radar"])
+
+        spawner.spawned("meetings").last?.exit(.exited(1))
+        XCTAssertEqual(host.debugMenus.map(\.id), ["radar"])
+        XCTAssertFalse(host.performDebug("preview:start", on: "meetings"))
+
+        host.load(.init(installed: [manifest("meetings", debug: entries)]))
+        XCTAssertFalse(host.debugMenus.map(\.id).contains("radar"))
+        XCTAssertFalse(host.performDebug("preview:start", on: "radar"))
     }
 
     // Restarting, breaking or stopping takes the actions off its events, so

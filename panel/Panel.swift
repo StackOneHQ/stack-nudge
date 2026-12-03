@@ -6417,6 +6417,15 @@ final class PanelController: NSObject, NSApplicationDelegate, PanelKeyDelegate,
         showPanel()
     }
 
+    // The Debug menu's extension entries, and choosing one.
+    var extensionDebugMenus: [(id: String, name: String, entries: [ExtensionManifest.DebugEntry])] {
+        extensions.debugMenus
+    }
+
+    func performExtensionDebug(_ entry: String, on id: String) {
+        extensions.performDebug(entry, on: id)
+    }
+
     func showPanel() {
         // In compact mode, "show" means "expand" — bringing back the full
         // panel rather than just raising the pill (which is already visible).

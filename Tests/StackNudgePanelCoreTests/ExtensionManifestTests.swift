@@ -23,6 +23,54 @@ final class ExtensionManifestTests: XCTestCase {
         {"id":"derby","name":"Token Derby","version":"1.2.0","schema":1}
         """
 
+    // MARK: - Debug entries
+
+    func testDebugEntriesAreReadAndDefaultToNone() {
+        XCTAssertEqual(manifest(minimal)?.debug, [])
+        let m = manifest(#"{"id":"derby","name":"D","version":"1","schema":1,"debug":[{"id":"preview:start","label":" Starting now "}]}"#)
+        XCTAssertEqual(m?.debug, [ExtensionManifest.DebugEntry(id: "preview:start", label: "Starting now")])
+    }
+
+    func testABadDebugEntryRefusesTheManifest() {
+        func refused(_ debug: String) -> Bool {
+            if case .failure(.invalidDebug) = parse(#"{"id":"derby","name":"D","version":"1","schema":1,"debug":"# + debug + "}") { return true }
+            return false
+        }
+        XCTAssertTrue(refused(#"[{"id":"has space","label":"L"}]"#), "the id follows the protocol's name rule")
+        XCTAssertTrue(refused(#"[{"id":"a","label":"  "}]"#), "a label is needed")
+        XCTAssertTrue(refused(#"[{"id":"a","label":"\#(String(repeating: "x", count: 41))"}]"#), "labels are short")
+        XCTAssertTrue(refused(#"[{"id":"a","label":"A"},{"id":"a","label":"B"}]"#), "ids are unique")
+        let nine = (1...9).map { #"{"id":"e\#($0)","label":"L"}"# }.joined(separator: ",")
+        XCTAssertTrue(refused("[\(nine)]"), "at most 8")
+    }
+
+    func testALabelThatCouldMoveOrReorderTheMenuRefusesTheManifest() {
+        func refused(_ label: String) -> Bool {
+            let entry = #"[{"id":"a","label":"\#(label)"}]"#
+            if case .failure(.invalidDebug) = parse(#"{"id":"derby","name":"D","version":"1","schema":1,"debug":"# + entry + "}") { return true }
+            return false
+        }
+        XCTAssertTrue(refused(#"two\nlines"#), "newline")
+        XCTAssertTrue(refused(#"tab\there"#), "tab")
+        XCTAssertTrue(refused(#"bell\u0007"#), "control character")
+        for scalar in [0x200E, 0x200F, 0x202A, 0x202B, 0x202C, 0x202D, 0x202E, 0x2066, 0x2067, 0x2068, 0x2069] {
+            XCTAssertTrue(refused("a" + String(format: "\\u%04X", scalar) + "b"), String(scalar, radix: 16))
+        }
+        let marks = String(repeating: "\\u0301", count: 5)
+        XCTAssertTrue(refused("a\(marks)"), "five combining marks")
+        XCTAssertFalse(refused(#"Starting now"#))
+        XCTAssertFalse(refused("e" + String(repeating: "\\u0301", count: 4)), "four is allowed")
+    }
+
+    func testAMenuHeadingIsClippedToTheLabelLength() {
+        XCTAssertEqual(ExtensionManifest.clippedDebugHeading("Token Derby"), "Token Derby")
+        let forty = String(repeating: "x", count: 40)
+        XCTAssertEqual(ExtensionManifest.clippedDebugHeading(forty), forty)
+        let clipped = ExtensionManifest.clippedDebugHeading(forty + "y")
+        XCTAssertEqual(clipped, String(repeating: "x", count: 39) + "…")
+        XCTAssertEqual(clipped.count, 40)
+    }
+
     // MARK: - Defaults
 
     func testOmittedFieldsTakeTheirDefaults() {

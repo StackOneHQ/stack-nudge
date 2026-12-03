@@ -7,9 +7,10 @@ import XCTest
 @MainActor
 final class ExtensionHostTests: XCTestCase {
 
-    private func manifest(_ id: String, refresh: String = "{}", glance: Bool = false) -> ExtensionManifest {
+    private func manifest(_ id: String, refresh: String = "{}", glance: Bool = false,
+                          debug: String = "[]") -> ExtensionManifest {
         guard case .success(let m) = ExtensionManifest.parse(Data("""
-            {"id":"\(id)","name":"\(id)","version":"1","schema":1,"refresh":\(refresh),"glance":\(glance)}
+            {"id":"\(id)","name":"\(id)","version":"1","schema":1,"refresh":\(refresh),"glance":\(glance),"debug":\(debug)}
             """.utf8)) else { fatalError("fixture manifest didn't parse") }
         return m
     }
@@ -821,6 +822,35 @@ final class ExtensionHostTests: XCTestCase {
 
         host.forceRefresh("derby")
         XCTAssertTrue(recorder.calls.isEmpty, "a spawn in flight still wins")
+    }
+
+    // A view's Debug entry is `run --action <id>` with no row, and is refused
+    // when the manifest doesn't declare it or the pane is already busy.
+    func testAViewsDebugEntryRunsItWithTheActionAndReportsWhetherItRan() {
+        let recorder = Recorder()
+        let (host, _, _) = host([manifest("derby", debug: #"[{"id":"preview:start","label":"Starting now"}]"#)],
+                                recorder: recorder)
+        XCTAssertEqual(host.debugMenus.map(\.id), ["derby"])
+        XCTAssertFalse(host.performDebug("rm-everything", on: "derby"), "only declared entries")
+        XCTAssertTrue(recorder.calls.isEmpty)
+
+        XCTAssertTrue(host.performDebug("preview:start", on: "derby"))
+        XCTAssertEqual(recorder.calls.count, 1)
+        XCTAssertEqual(recorder.calls.first?.action, "preview:start")
+        XCTAssertNil(recorder.calls.first?.row)
+
+        var busy = ExtensionHost.Pane()
+        busy.busy = true
+        host.replacePaneForTesting(busy, on: "derby")
+        XCTAssertFalse(host.performDebug("preview:start", on: "derby"), "a busy pane drops it")
+        XCTAssertEqual(recorder.calls.count, 1)
+    }
+
+    func testARemovedViewOffersNoDebugEntries() {
+        let (host, _, _) = host([manifest("derby", debug: #"[{"id":"a","label":"A"}]"#)])
+        host.load(.init(installed: []))
+        XCTAssertTrue(host.debugMenus.isEmpty)
+        XCTAssertFalse(host.performDebug("a", on: "derby"))
     }
 
     func testTheReopenFloorIsTheManifestsInterval() {

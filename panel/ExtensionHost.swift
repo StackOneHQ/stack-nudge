@@ -344,12 +344,14 @@ final class ExtensionHost: ObservableObject {
     }
 
     func refresh(_ id: String, superseding: Bool = false) {
-        invoke(id, action: nil, row: nil, superseding: superseding)
+        _ = invoke(id, action: nil, row: nil, superseding: superseding)
     }
 
     // A press while busy is ignored rather than queued: the user pressed it
     // because nothing visible happened yet, and queueing would run it twice.
-    func perform(action: String, row: String?, on id: String) {
+    // True when the run started.
+    @discardableResult
+    func perform(action: String, row: String?, on id: String) -> Bool {
         invoke(id, action: action, row: row)
     }
 
@@ -451,12 +453,12 @@ final class ExtensionHost: ObservableObject {
     }
 
     private func invoke(_ id: String, action: String?, row: String?,
-                        superseding: Bool = false) {
+                        superseding: Bool = false) -> Bool {
         // A service's documents come from its own process. Running `run` as a
         // one-shot fetch would start a second copy beside it.
-        guard let manifest = manifest(id), manifest.mode == .view else { return }
+        guard let manifest = manifest(id), manifest.mode == .view else { return false }
         var pane = self.pane(id)
-        guard !pane.busy else { return }
+        guard !pane.busy else { return false }
         pane.busy = true
         pane.status = .loading
         // Nothing on screen yet means nothing to supersede; the cold state is
@@ -469,6 +471,7 @@ final class ExtensionHost: ObservableObject {
             let result = runner(manifest, action, row)
             self?.toMain { self?.finish(id, result) }
         }
+        return true
     }
 
     // Visible for tests, which drive the store without a real spawn.
@@ -791,6 +794,27 @@ final class ExtensionHost: ObservableObject {
     // it can't, the event acts as one without an action: its link, or done.
     func canPerformFeedAction(for id: String) -> Bool {
         running[id] != nil && services[id] == .running
+    }
+
+    // The Debug menu's entries, from each manifest's `debug`: the extensions
+    // that can take one now (a service while it runs, a view any time), in id order.
+    var debugMenus: [(id: String, name: String, entries: [ExtensionManifest.DebugEntry])] {
+        manifests
+            .filter { !$0.debug.isEmpty && ($0.mode == .view || canPerformFeedAction(for: $0.id)) }
+            .sorted { $0.id < $1.id }
+            .map { ($0.id, $0.name, $0.debug) }
+    }
+
+    // A Debug menu entry chosen: a service is sent its id as an `action` line,
+    // a view is run with `--action <id>`. Only ids its manifest declares. False
+    // when nothing ran: a view already busy ignores it.
+    @discardableResult
+    func performDebug(_ entry: String, on id: String) -> Bool {
+        guard let manifest = manifest(id), manifest.debug.contains(where: { $0.id == entry }) else { return false }
+        if manifest.mode == .view { return perform(action: entry, row: nil, on: id) }
+        guard canPerformFeedAction(for: id), let service = running[id] else { return false }
+        service.supervisor.perform(action: entry, row: nil)
+        return true
     }
 
     // Sends the action on one of its feed events. False when it isn't running.
