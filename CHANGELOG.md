@@ -4,6 +4,13 @@ All notable changes to stack-nudge are documented in this file.
 
 The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html). Pre-1.0, breaking changes bump the **minor** version.
 
+## [2.13.1](https://github.com/StackOneHQ/stack-nudge/compare/v2.13.0...v2.13.1) (2026-12-03)
+
+
+### Bug Fixes
+
+* **events:** A marks finished agent turns read too ([#312](https://github.com/StackOneHQ/stack-nudge/issues/312)) ([95d7881](https://github.com/StackOneHQ/stack-nudge/commit/95d7881f4d1eb17ed88bc6f051e71ad03a05eeaf))
+
 ## [2.13.0](https://github.com/StackOneHQ/stack-nudge/compare/v2.12.1...v2.13.0) (2026-12-03)
 
 
