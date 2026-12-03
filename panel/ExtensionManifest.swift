@@ -54,6 +54,9 @@ struct ExtensionManifest: Equatable {
         // Why the object form's type couldn't be read, kept here so `parse`
         // can refuse the manifest with the reason rather than a decoder's.
         var typeProblem: String? = nil
+        // A choice or dynamic key that holds several values, stored joined
+        // with ",": see ExtensionConfigValue.join.
+        var multiple = false
 
         // What a form puts next to the field. Falling back to the key with its
         // namespace stripped is not pretty, but it is always right and it is
@@ -465,7 +468,7 @@ struct ExtensionManifest: Equatable {
 extension ExtensionManifest.ConfigKey: Codable {
 
     private enum CodingKeys: String, CodingKey {
-        case key, label, help, placeholder, type, options, unit
+        case key, label, help, placeholder, type, options, unit, multiple
         case defaultValue = "default"
     }
 
@@ -498,9 +501,34 @@ extension ExtensionManifest.ConfigKey: Codable {
         case .success(let kind): self.kind = kind
         case .failure(let why):  typeProblem = why.message
         }
-        if typeProblem == nil, let fallback = defaultValue, kind != .text, kind != .dynamic,
-           !kind.accepts(fallback, offered: []) {
-            typeProblem = "has a default, \"\(fallback)\", that isn't one of its values"
+        if typeProblem == nil, container.contains(.multiple) {
+            if let flag = try? container.decode(Bool.self, forKey: .multiple) {
+                multiple = flag
+            } else {
+                typeProblem = "has a \"multiple\" that isn't true or false"
+            }
+        }
+        if typeProblem == nil, multiple {
+            switch kind {
+            case .choice(let options):
+                if options.contains(where: { $0.value.contains(ExtensionConfigValue.separator) }) {
+                    typeProblem = "is multiple, so its option values can't contain \"\(ExtensionConfigValue.separator)\""
+                }
+            case .dynamic:
+                break
+            case .text, .toggle, .number:
+                typeProblem = "is type \"\(typeName)\", which can't be multiple"
+            }
+        }
+        if typeProblem == nil, let fallback = defaultValue, kind != .text, kind != .dynamic {
+            if multiple {
+                let parts = ExtensionConfigValue.split(fallback)
+                if parts.isEmpty || !parts.allSatisfy({ kind.accepts($0, offered: []) }) {
+                    typeProblem = "has a default, \"\(fallback)\", that isn't a list of its values"
+                }
+            } else if !kind.accepts(fallback, offered: []) {
+                typeProblem = "has a default, \"\(fallback)\", that isn't one of its values"
+            }
         }
     }
 
@@ -516,6 +544,7 @@ extension ExtensionManifest.ConfigKey: Codable {
         try container.encodeIfPresent(help, forKey: .help)
         try container.encodeIfPresent(placeholder, forKey: .placeholder)
         try container.encodeIfPresent(defaultValue, forKey: .defaultValue)
+        if multiple { try container.encode(true, forKey: .multiple) }
         switch kind {
         case .text:     break
         case .toggle:   try container.encode("toggle", forKey: .type)
@@ -660,11 +689,12 @@ enum ConfigKind: Equatable {
 
 // What an extension may ask the app for. The app can only enforce what passes
 // through it (signals, events and feed events) and refuses those unless they
-// were granted. `bluetooth` is a declaration for review and the install prompt,
-// not a gate: a child process inherits the app's TCC access whether it declared
-// it or not.
+// were granted. `bluetooth` and `calendar` are declarations for review and the
+// install prompt, not a gate: a child process inherits the app's TCC access
+// whether it declared it or not.
 enum ExtensionCapability: String, CaseIterable, Equatable {
     case bluetooth
+    case calendar
     case signalPresence = "signal:presence"
     case eventIdle = "event:idle"
     case eventPanel = "event:panel"
