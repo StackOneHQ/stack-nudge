@@ -29,15 +29,16 @@ struct SpeechBacklog {
     }
 
     // The line to offer next, after dropping any that waited too long. It
-    // stays at the head until `removeHead`, so a refused line is offered again.
+    // stays in the backlog until `remove`, so a refused line is offered again.
     mutating func next(now: Date) -> Line? {
         lines.removeAll { now.timeIntervalSince($0.queuedAt) >= Self.maxAge }
         return lines.first
     }
 
-    mutating func removeHead() {
-        guard !lines.isEmpty else { return }
-        lines.removeFirst()
+    // Removes that line if it's still waiting. By identity rather than
+    // position: the head can change while the line's client runs.
+    mutating func remove(_ line: Line) {
+        lines.removeAll { $0 == line }
     }
 
     mutating func clear() { lines.removeAll() }

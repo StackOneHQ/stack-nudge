@@ -177,6 +177,19 @@ enum OutcomeWatcher {
         return RepoRefs(shaByRef: shaByRef)
     }
 
+    // The refs of a repository read from the first of its worktrees that
+    // answers, and that worktree, where its merge-bases run too. One worktree
+    // git refuses (another user's, a corrupt HEAD) would otherwise blank every
+    // worktree of the repository. Nil when none answers.
+    static func loadGroupRefs(roots: [String],
+                              git: (String, [String]) -> String?) -> (root: String, refs: RepoRefs)? {
+        for root in roots {
+            let refs = loadRefs { git(root, $0) }
+            if !refs.shaByRef.isEmpty { return (root, refs) }
+        }
+        return nil
+    }
+
     // Full ref to the name the ladder and baseCandidates use, or nil for refs we
     // never consult (tags, notes, other remotes).
     private static func shortRef(_ ref: String) -> String? {

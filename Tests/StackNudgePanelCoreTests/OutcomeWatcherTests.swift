@@ -152,6 +152,29 @@ final class OutcomeWatcherTests: XCTestCase {
         XCTAssertEqual(repo.shaByRef.count, 1)
     }
 
+    func test_loadGroupRefs_aWorktreeGitRefusesFallsBackToTheNext() {
+        // One broken worktree first in the ledger must not blank the rest.
+        let actual = OutcomeWatcher.loadGroupRefs(roots: ["/broken", "/good"]) { root, args in
+            root == "/good" && args == ["show-ref", "--head"] ? "aaa refs/heads/main" : nil
+        }
+        XCTAssertEqual(actual?.root, "/good")
+        XCTAssertEqual(actual?.refs.tip("main"), "aaa")
+    }
+
+    func test_loadGroupRefs_usesTheFirstThatAnswers() {
+        var asked: [String] = []
+        let actual = OutcomeWatcher.loadGroupRefs(roots: ["/one", "/two"]) { root, _ in
+            asked.append(root)
+            return "aaa refs/heads/main"
+        }
+        XCTAssertEqual(actual?.root, "/one")
+        XCTAssertEqual(asked, ["/one"])
+    }
+
+    func test_loadGroupRefs_noneAnswers_isNil() {
+        XCTAssertNil(OutcomeWatcher.loadGroupRefs(roots: ["/one", "/two"]) { _, _ in nil })
+    }
+
     func test_loadRefs_noGitOutput_isEmptyWithNoBase() {
         let repo = OutcomeWatcher.loadRefs { _ in nil }
         XCTAssertNil(repo.baseSha)
