@@ -280,6 +280,45 @@ final class EventsListTests: XCTestCase {
         XCTAssertEqual(store.events[0].members.count, 3)
     }
 
+    // A comment links to its thread, which GitHub opens in the diff. The row
+    // they fold into stands for the PR, so ⏎ on it opens the PR.
+    func testAFoldedCommentRowOpensThePR() {
+        let store = EventStore()
+        func comment(_ id: String) -> NudgeEvent {
+            .feed(source: .github, tag: "review", title: "t", message: id,
+                  url: URL(string: "https://github.com/o/r/pull/7#discussion_\(id)"), repo: "o/r", pr: 7)
+        }
+        store.append(comment("r1"))
+        store.append(comment("r2"))
+        XCTAssertEqual(store.events.first?.url?.absoluteString, "https://github.com/o/r/pull/7")
+        XCTAssertEqual(store.events.first?.members.compactMap(\.url?.fragment), ["discussion_r2", "discussion_r1"])
+    }
+
+    // GitHub's single-comment event keeps one member, so the thread link
+    // survives folding even though the row itself opens the PR.
+    func testALoneCommentKeepsItsThreadLinkWhenAnotherFoldsIn() {
+        let store = EventStore()
+        let thread = FeedMember(title: "Ana commented", message: "first",
+                                url: URL(string: "https://github.com/o/r/pull/7#discussion_r1"), at: Date())
+        store.append(.feed(source: .github, tag: "review", title: "t", message: "first",
+                           url: URL(string: "https://github.com/o/r/pull/7"), repo: "o/r", pr: 7,
+                           members: [thread]))
+        store.append(.feed(source: .github, tag: "review", title: "t", message: "second",
+                           url: URL(string: "https://github.com/o/r/pull/7"), repo: "o/r", pr: 7))
+        XCTAssertEqual(store.events.count, 1)
+        XCTAssertEqual(store.events[0].url?.absoluteString, "https://github.com/o/r/pull/7")
+        XCTAssertEqual(store.events[0].members.map(\.message), ["second", "first"])
+        XCTAssertEqual(store.events[0].members.last?.url?.fragment, "discussion_r1")
+    }
+
+    func testPRLinkStripsOnlyGitHubShapedFragments() {
+        func link(_ raw: String) -> String? { EventStore.prLink(URL(string: raw))?.absoluteString }
+        XCTAssertEqual(link("https://github.com/o/r/pull/7#discussion_r1"), "https://github.com/o/r/pull/7")
+        XCTAssertEqual(link("https://ghe.example.com/o/r/pull/7#issuecomment-9"), "https://ghe.example.com/o/r/pull/7")
+        XCTAssertEqual(link("https://ci.example.com/#/pr/7"), "https://ci.example.com/#/pr/7")
+        XCTAssertEqual(link("https://ci.example.com/builds/pull/x#log"), "https://ci.example.com/builds/pull/x#log")
+    }
+
     func testGroupingIgnoresOtherPRsAndTags() {
         let store = EventStore()
         store.append(feed("a", tag: "review", repo: "o/r", pr: 7))
