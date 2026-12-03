@@ -182,6 +182,52 @@ final class EventsListTests: XCTestCase {
         XCTAssertEqual(store.pendingCount, 2, "marking a prompt read does nothing")
     }
 
+    func testAllReadFinishesAgentTurnsButNotPromptsOrQuestions() {
+        let store = EventStore()
+        store.append(prompt())
+        store.append(stop(asks: true))
+        store.append(stop(asks: false))
+        XCTAssertEqual(store.pendingCount, 3)
+        XCTAssertEqual(store.unreadCount, 1)
+        store.markAllRead()
+        XCTAssertEqual(store.unreadCount, 0)
+        XCTAssertEqual(store.pendingCount, 2, "the prompt and the question still count")
+        XCTAssertEqual(EventStore.waiting(store.events, now: Date()).count, 2)
+        XCTAssertEqual(store.events.count, 3, "a read turn stays listed")
+        XCTAssertEqual(store.events.filter(\.isRead).count, 1)
+    }
+
+    func testFifoBackedStopIsNotReadable() {
+        let blocking = NudgeEvent(agent: "claude-code", kind: .stop, title: "t", message: "m",
+                                  fifoPath: "/tmp/stacknudge-fifo")
+        XCTAssertFalse(blocking.isReadable)
+        XCTAssertTrue(stop(asks: false).isReadable)
+        XCTAssertFalse(stop(asks: true).isReadable)
+        XCTAssertFalse(prompt().isReadable)
+    }
+
+
+    func testToggleReadWorksOnAnAgentTurnAndLogsNothing() {
+        let store = EventStore()
+        let turn = stop(asks: false)
+        store.append(turn)
+        store.toggleRead(id: turn.id)
+        XCTAssertEqual(store.pendingCount, 0)
+        store.toggleRead(id: turn.id)
+        XCTAssertEqual(store.pendingCount, 1)
+        XCTAssertEqual(store.unreadCount, 1)
+    }
+
+    func testAgentTurnsMakeTheReadHintsAvailable() {
+        let hints = PanelContentView.eventsFooterHints(
+            pane: .live, filterFocused: false, liveQueueEmpty: false,
+            primaryAction: "Open editor", dismissLabel: "Dismiss", snoozeEnabled: false,
+            muted: false,
+            feed: FeedFooterState(unread: 1, readableCount: 1, selectedIsReadable: true))
+        XCTAssertEqual(hints.filter { $0.shedOrder.map { $0 < 0 } == true }.map(\.keys), [["U"], ["A"]],
+                       "no feed event, so no Clear")
+    }
+
     func testClearFeedKeepsPromptsAndSaysCaughtUp() {
         let store = EventStore()
         let waiting = prompt()
@@ -432,7 +478,7 @@ final class EventsListTests: XCTestCase {
         XCTAssertFalse(hints(FeedFooterState()).contains { $0.keys == ["F"] })
         XCTAssertEqual(hints(FeedFooterState(feedCount: 2, hasChips: true)).first { $0.keys == ["F"] }?.label,
                        "Filters")
-        let withFeed = hints(FeedFooterState(unread: 1, feedCount: 2, selectedIsFeed: true, hasChips: true))
+        let withFeed = hints(FeedFooterState(unread: 1, feedCount: 2, readableCount: 2, selectedIsReadable: true, hasChips: true))
         XCTAssertEqual(withFeed.filter { $0.shedOrder.map { $0 < 0 } == true }.map(\.keys),
                        [["F"], ["U"], ["A"], ["C"]])
         let confirm = hints(FeedFooterState(feedCount: 2, confirmingClear: true))

@@ -143,8 +143,8 @@ struct NudgeEvent: Identifiable, Equatable {
     // A feed event with a key replaces the one already queued under it, so a
     // PR whose CI flips twice is one row, not two.
     let key: String?
-    // Feed events start unread and go read when opened or marked. Agent events
-    // never use it: a prompt is pending until answered, not read.
+    // Readable events start unread and go read when opened or marked. A prompt
+    // or a question never uses it: it is pending until answered, not read.
     let isRead: Bool
     // The comments a grouped feedback row stands for, newest first; empty for
     // an ordinary event.
@@ -226,7 +226,13 @@ struct NudgeEvent: Identifiable, Equatable {
         self.snoozedUntil = snoozedUntil
     }
 
-    var isUnread: Bool { isFeed && !isRead }
+    // Feed events, and agent notices that wait on no answer. A permission
+    // prompt, a FIFO-backed one and a Stop that ended on a question stay pending.
+    var isReadable: Bool {
+        isFeed || (kind != .permission && fifoPath == nil && !asksQuestion)
+    }
+
+    var isUnread: Bool { isReadable && !isRead }
 
     // A feed event: no agent process behind it, so `agent` holds the source's
     // name for the places that display it.
@@ -554,11 +560,11 @@ final class EventStore: ObservableObject {
 
     var unreadCount: Int { events.filter(\.isUnread).count }
 
-    // What the Events tab label counts: prompts and stops are always pending,
-    // a feed event only while unread.
+    // What the Events tab label counts: prompts and questions are always
+    // pending, a readable event only while unread.
     var pendingCount: Int { events.filter(Self.isPending).count }
 
-    static func isPending(_ event: NudgeEvent) -> Bool { !event.isFeed || !event.isRead }
+    static func isPending(_ event: NudgeEvent) -> Bool { !event.isReadable || !event.isRead }
 
     // What the companion waits on and its badge counts: the pending events,
     // less any snoozed: the Events tab count minus snoozed events.
@@ -572,10 +578,12 @@ final class EventStore: ObservableObject {
 
     func setRead(id: NudgeEvent.ID, _ read: Bool) {
         guard let idx = events.firstIndex(where: { $0.id == id }),
-              events[idx].isFeed, events[idx].isRead != read else { return }
+              events[idx].isReadable, events[idx].isRead != read else { return }
         events[idx] = events[idx].with(isRead: read)
-        log?.append(.marker(uid: id, at: Date(), read: read))
+        // Agent events aren't restored at launch, so only feed events are logged.
+        if events[idx].isFeed { log?.append(.marker(uid: id, at: Date(), read: read)) }
     }
+
 
     func toggleRead(id: NudgeEvent.ID) {
         guard let event = events.first(where: { $0.id == id }) else { return }
