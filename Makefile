@@ -53,7 +53,7 @@ test:
 		echo "  sudo xcode-select -s /Applications/Xcode.app/Contents/Developer"; \
 		exit 1; \
 	fi
-	@swift test
+	@STACKNUDGE_TESTS_NO_KEYCHAIN=1 swift test
 
 # Drive notify.sh against a fake panel socket under a throwaway $HOME, so the
 # hook side gets covered too. macOS only; a no-op elsewhere. Needs no Xcode.
@@ -77,7 +77,7 @@ typecheck-tests:
 # filters to matching Class.method.
 .PHONY: test-without-xcode
 test-without-xcode:
-	@./scripts/run-tests-without-xcode.sh $(NAME)
+	@STACKNUDGE_TESTS_NO_KEYCHAIN=1 ./scripts/run-tests-without-xcode.sh $(NAME)
 
 # One-shot dev cycle: rebuild, reinstall the app, refresh notify.sh in
 # ~/.stack-nudge so hook-side changes propagate, kickstart the daemon.

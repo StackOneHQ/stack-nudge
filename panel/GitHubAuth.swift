@@ -52,6 +52,9 @@ enum GitHubAuth {
     // MARK: - Keychain
 
     static func token() -> String? {
+        // A test binary reading the real item makes macOS ask for the user's password; tests stub it.
+        precondition(ProcessInfo.processInfo.environment["STACKNUDGE_TESTS_NO_KEYCHAIN"] == nil,
+                     "GitHubAuth.token reached the Keychain from a test")
         var item: CFTypeRef?
         let status = SecItemCopyMatching(baseQuery(returningData: true) as CFDictionary, &item)
         guard status == errSecSuccess, let data = item as? Data,
