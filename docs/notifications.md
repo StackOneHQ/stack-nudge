@@ -60,7 +60,7 @@ printf '%s\n' '{"agent":"deploy-bot","event":"other","title":"Deployed","message
 |-------|---------|
 | `source` | `script`, `github` or `calendar`. Anything else, or `agent`, makes it an ordinary agent event. `extension` is read as `script`: only a service extension's own process posts as one. A feed event is never a permission prompt: it ignores `event`, `fifo_path`, `hook_pid` and `has_action_button`. |
 | `tag` | Free-form label that picks the row's icon: `review`, `review-request`, `ci`, `ready`, `deploy`, `pipeline` or `calendar`. Any other tag gets the source's icon. Searchable in history. |
-| `severity` | `info` (default), `action` or `alert`. Colours the icon grey, orange or red. |
+| `severity` | `info` (default), `action` or `alert`. Colours the icon grey, orange or red. `alert` also puts the companion in its alert pose until the event is read. |
 | `url` | Opened by `⏎` or `O` (the primary action reads **Open**). Only `http` and `https` links are kept. Without one, `⏎` just dismisses the row. |
 | `repo`, `pr` | Shown in the row's chip, for example `GitHub · api#9`. |
 | `key` | An event with the same `key` replaces the one already queued, so a build that fails and then passes is one row. |

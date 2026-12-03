@@ -175,6 +175,10 @@ enum GitHubFeed {
         // The commit whose green checks were last announced, so a commit is
         // announced once however many polls see it green.
         var checksSha: String?
+        // True from a failing run until a passing one, across the pending runs
+        // a fix push starts, so the green run can still replace the failure row.
+        // Optional so state files from before it existed still decode.
+        var ciFailing: Bool?
     }
 
     struct State: Codable, Equatable {
@@ -270,7 +274,9 @@ enum GitHubFeed {
             // UNKNOWN is GitHub still working it out; keep the last answer rather than flap.
             let mergeable = pr.mergeable == "UNKNOWN" ? prev?.mergeable : pr.mergeable
             var next = PRState(decision: pr.reviewDecision, ci: ci, mergeable: mergeable,
-                               ready: prev?.ready ?? false, checksSha: prev?.checksSha)
+                               ready: prev?.ready ?? false, checksSha: prev?.checksSha,
+                               ciFailing: isFailing(ci) ? true : ci == "SUCCESS" ? false
+                                   : prev.map { $0.ciFailing ?? isFailing($0.ci) })
             var coveredGreen = false
 
             if let prev, !seeding {
@@ -281,16 +287,17 @@ enum GitHubFeed {
                                        approved ? "\(label) approved" : "\(label) has changes requested",
                                        pr.title, url: pr.url, key: "decision:\(key)"))
                 }
-                if ci != prev.ci {
-                    if isFailing(ci) {
-                        events.append(feed("ci", .alert, "CI failing on \(label)", pr.title, url: pr.url, key: "ci:\(key)"))
-                    } else if ci == "SUCCESS", isFailing(prev.ci) {
-                        events.append(feed("ci", .info, "CI passing again on \(label)", pr.title, url: pr.url, key: "ci:\(key)"))
-                        coveredGreen = true
-                    }
+                if ci != prev.ci, isFailing(ci) {
+                    events.append(feed("ci", .alert, "CI failing on \(label)", pr.title, url: pr.url, key: "ci:\(key)"))
+                } else if ci == "SUCCESS", prev.ciFailing ?? isFailing(prev.ci) {
+                    events.append(feed("ci", .info, "CI passing again on \(label)", pr.title, url: pr.url, key: "ci:\(key)"))
+                    coveredGreen = true
                 }
+                // Both conflict events share a key so the resolution clears the alert.
                 if mergeable == "CONFLICTING", prev.mergeable != "CONFLICTING" {
                     events.append(feed("ci", .alert, "Merge conflict on \(label)", pr.title, url: pr.url, key: "conflict:\(key)"))
+                } else if mergeable == "MERGEABLE", prev.mergeable == "CONFLICTING" {
+                    events.append(feed("ci", .info, "Conflict resolved on \(label)", pr.title, url: pr.url, key: "conflict:\(key)"))
                 }
             }
 

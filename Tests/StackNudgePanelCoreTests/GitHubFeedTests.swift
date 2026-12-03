@@ -163,6 +163,52 @@ final class GitHubFeedTests: XCTestCase {
         XCTAssertEqual(recovered.map(\.title), ["CI passing again on app#1"], "no separate checks-passed row")
     }
 
+    func testAFixPushedBetweenFailureAndSuccessStillReplacesTheAlert() {
+        let seeded = GitHubFeed.diff(snapshot(mine: [pr(ci: "PENDING")]), previous: nil, login: login, now: t0)
+        let failed = GitHubFeed.diff(snapshot(mine: [pr(ci: "FAILURE")]), previous: seeded.state, login: login, now: later(3))
+        let pending = GitHubFeed.diff(snapshot(mine: [pr(ci: "PENDING", sha: "a2")]), previous: failed.state, login: login, now: later(6))
+        XCTAssertTrue(pending.events.isEmpty)
+        let path = NSTemporaryDirectory() + "github-feed-\(UUID().uuidString).json"
+        defer { try? FileManager.default.removeItem(atPath: path) }
+        GitHubFeedPoller.saveState(pending.state, path: path)
+        let relaunched = GitHubFeedPoller.loadState(path: path)
+        let green = GitHubFeed.diff(snapshot(mine: [pr(ci: "SUCCESS", sha: "a2")]), previous: relaunched, login: login, now: later(9))
+        XCTAssertEqual(green.events.map(\.title), ["CI passing again on app#1"])
+        XCTAssertEqual(green.events.first?.key, "ci:acme/app#1")
+        XCTAssertNotEqual(green.events.first?.severity, .alert)
+        let after = GitHubFeed.diff(snapshot(mine: [pr(ci: "SUCCESS", sha: "a2")]), previous: green.state, login: login, now: later(12))
+        XCTAssertTrue(after.events.isEmpty)
+    }
+
+    func testResolvingAConflictReplacesTheAlert() {
+        let got = events(from: snapshot(mine: [pr(mergeable: "CONFLICTING")]), to: snapshot(mine: [pr(mergeable: "MERGEABLE")]))
+        XCTAssertEqual(got.map(\.title), ["Conflict resolved on app#1"])
+        XCTAssertEqual(got.first?.key, "conflict:acme/app#1")
+        XCTAssertNotEqual(got.first?.severity, .alert)
+    }
+
+    func testTheCompanionStopsAlertingOnceTheFailureIsReplaced() {
+        let store = EventStore()
+        let seeded = GitHubFeed.diff(snapshot(mine: [pr(ci: "PENDING")]), previous: nil, login: login, now: t0)
+        let failed = GitHubFeed.diff(snapshot(mine: [pr(ci: "FAILURE", mergeable: "CONFLICTING")]), previous: seeded.state, login: login, now: later(3))
+        failed.events.forEach(store.append)
+        let alerting = { store.events.contains { $0.isUnread && $0.severity == .alert } }
+        XCTAssertTrue(alerting())
+        XCTAssertEqual(CompanionMode.mode(for: CompanionSignals(eventAlerting: alerting(), eventWaiting: true)), .alert)
+        let pending = GitHubFeed.diff(snapshot(mine: [pr(ci: "PENDING", sha: "a2", mergeable: "CONFLICTING")]), previous: failed.state, login: login, now: later(6))
+        let green = GitHubFeed.diff(snapshot(mine: [pr(ci: "SUCCESS", sha: "a2")]), previous: pending.state, login: login, now: later(9))
+        green.events.forEach(store.append)
+        XCTAssertFalse(alerting())
+        XCTAssertNotEqual(CompanionMode.mode(for: CompanionSignals(eventAlerting: alerting(), eventWaiting: true)), .alert)
+    }
+
+    func testStateFromBeforeCIFailingWasTrackedStillDecodes() throws {
+        let old = #"{"prs":{"acme/app#1":{"ci":"FAILURE","ready":false}},"seen":{}}"#
+        let state = try JSONDecoder().decode(GitHubFeed.State.self, from: Data(old.utf8))
+        let green = GitHubFeed.diff(snapshot(mine: [pr(ci: "SUCCESS")]), previous: state, login: login, now: t0)
+        XCTAssertEqual(green.events.map(\.title), ["CI passing again on app#1"])
+    }
+
     func testChecksPassedOncePerCommit() {
         let seeded = GitHubFeed.diff(snapshot(mine: [pr(ci: "PENDING")]), previous: nil, login: login, now: t0)
         let green = GitHubFeed.diff(snapshot(mine: [pr(ci: "SUCCESS")]), previous: seeded.state, login: login, now: later(3))

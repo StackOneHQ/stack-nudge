@@ -41,6 +41,15 @@ final class CompanionModeTests: XCTestCase {
         s.permissionWaiting = false
         XCTAssertEqual(CompanionMode.mode(for: s), .thinking)
     }
+
+    func testAnUnreadAlertEventIsTheAlert() {
+        var s = CompanionSignals(permissionWaiting: true, eventAlerting: true, eventWaiting: true, sessionBusy: true)
+        XCTAssertEqual(CompanionMode.mode(for: s), .alert)
+        s.eventAlerting = false
+        XCTAssertEqual(CompanionMode.mode(for: s), .pending)
+        s = CompanionSignals(muted: true, eventAlerting: true)
+        XCTAssertEqual(CompanionMode.mode(for: s), .muted, "mute still outranks an alert")
+    }
 }
 
 final class CompanionPlacementTests: XCTestCase {
