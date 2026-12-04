@@ -43,6 +43,10 @@ final class ClaudeCliQuotaProbe {
     // The login the held snapshot and plan belong to. Only ever set to a real
     // account, so logging out and back in as someone else still reads as a switch.
     private var lastAccount: String?
+    // When this probe saw `lastAccount` take over from another login; nil if it
+    // was already signed in at the first fetch. A cache reading from before then
+    // is the old login's: see ClaudeUsageCache.read's `fetchedAfter`.
+    private var loginSince: Date?
     // True when this fetch found a different login from the last one. The
     // caller drops what it holds: the old account's numbers are wrong, not stale.
     // Read after the completion fires, like cliMissing.
@@ -97,6 +101,7 @@ final class ClaudeCliQuotaProbe {
         let subscriptionWasFetched = subscriptionFetched
         let priorPlan = lastSubscriptionType
         let priorAccount = lastAccount
+        let priorLoginSince = loginSince
         // Captured on main like the ones above; the latch is written back on main
         // in the completion, matching this class's threading model.
         let strictSupported = strictMcpConfigSupported
@@ -108,6 +113,7 @@ final class ClaudeCliQuotaProbe {
         probeQueue.async { [weak self] in
             let account = ClaudeUsageCache.currentAccount(path: cacheFile)
             let switched = Self.isAccountSwitch(from: priorAccount, to: account)
+            let since = switched ? Date() : priorLoginSince
             // The plan is fetched until the CLI answers and then not again, so a
             // switch has to refetch it or the new account keeps the old one's plan.
             let needsSubscriptionFetch = !subscriptionWasFetched || switched
@@ -124,7 +130,8 @@ final class ClaudeCliQuotaProbe {
             var strictRejected = false
             var measuredAt = Date()
             let result: ParseResult
-            if let cached = ClaudeUsageCache.read(maxAge: cacheMaxAge, path: cacheFile) {
+            if let cached = ClaudeUsageCache.read(maxAge: cacheMaxAge, path: cacheFile,
+                                                  fetchedAfter: since) {
                 result = .ok(cached.snapshot)
                 measuredAt = cached.fetchedAt
             } else {
@@ -161,7 +168,8 @@ final class ClaudeCliQuotaProbe {
             var fallback: ClaudeUsageCache.Reading?
             switch result {
             case .ok: break
-            case .softFail, .hardFail: fallback = ClaudeUsageCache.read(maxAge: .infinity, path: cacheFile)
+            case .softFail, .hardFail:
+                fallback = ClaudeUsageCache.read(maxAge: .infinity, path: cacheFile, fetchedAfter: since)
             }
 
             DispatchQueue.main.async {
@@ -172,6 +180,7 @@ final class ClaudeCliQuotaProbe {
                 if needsSubscriptionFetch { self.subscriptionFetched = subscriptionAnswered }
                 self.lastSubscriptionType = fetchedPlan
                 if let account { self.lastAccount = account }
+                self.loginSince = since
                 if switched {
                     self.accountChanged = true
                     // What was reported belonged to the old login, so it can't
