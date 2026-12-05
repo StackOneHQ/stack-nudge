@@ -228,6 +228,26 @@ final class ClaudeUsageCacheTests: XCTestCase {
             maxAge: 60, path: NSTemporaryDirectory() + "definitely-not-here.json"))
     }
 
+    // The bug this guards: one account switched from its own plan to a Team
+    // seat keeps its accountUuid, so the stamp passes and the cache is still the
+    // old seat's until Claude Code fetches again. Anything from before the
+    // switch was seen belongs to the old seat.
+    func testRejectsACacheFetchedBeforeTheLoginTookOver() throws {
+        let path = try writeFixture(json(loggedIn: owner))
+        let now = fetchedAt.addingTimeInterval(30)
+        XCTAssertNil(ClaudeUsageCache.read(maxAge: 60, now: now, path: path,
+                                           fetchedAfter: fetchedAt.addingTimeInterval(10)))
+        XCTAssertNil(ClaudeUsageCache.read(maxAge: 60, now: now, path: path,
+                                           fetchedAfter: fetchedAt))
+    }
+
+    func testServesACacheFetchedSinceTheLoginTookOver() throws {
+        let path = try writeFixture(json(loggedIn: owner))
+        let reading = ClaudeUsageCache.read(maxAge: 60, now: fetchedAt.addingTimeInterval(30),
+                                            path: path, fetchedAfter: fetchedAt.addingTimeInterval(-10))
+        XCTAssertEqual(reading?.snapshot.fiveHour?.utilization, 31)
+    }
+
     // MARK: - Hard-fail fallback
 
     private func reading(at seconds: TimeInterval) -> ClaudeUsageCache.Reading {

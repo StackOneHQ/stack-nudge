@@ -25,8 +25,15 @@ enum ClaudeUsageCache {
 
     // `maxAge` is the caller's poll interval: within it the cache is no staler
     // than the value a fresh shell-out would have returned.
+    //
+    // `fetchedAfter` is when the caller saw the current login take over. The
+    // cache is stamped with the account alone, so one account switched from
+    // its own plan to a Team seat (same accountUuid, another organization)
+    // still holds the old seat's numbers, and only a fetch since the switch
+    // is the new one's.
     static func read(maxAge: TimeInterval, now: Date = Date(),
-                     path: String = ClaudeUsageCache.path) -> Reading? {
+                     path: String = ClaudeUsageCache.path,
+                     fetchedAfter: Date? = nil) -> Reading? {
         // ~/.claude.json runs to hundreds of KB and is never back-dated, so its
         // mtime bounds `fetchedAtMs` from above — a stat rules out a stale cache
         // without parsing, which is the common case when no session is running.
@@ -37,7 +44,8 @@ enum ClaudeUsageCache {
               let data = try? Data(contentsOf: url, options: .mappedIfSafe),
               let reading = parse(data)
         else { return nil }
-        guard now.timeIntervalSince(reading.fetchedAt) <= maxAge else { return nil }
+        guard now.timeIntervalSince(reading.fetchedAt) <= maxAge,
+              reading.fetchedAt > (fetchedAfter ?? .distantPast) else { return nil }
         return reading
     }
 
@@ -97,7 +105,9 @@ enum ClaudeUsageCache {
         // The cache survives a login switch until Claude Code next refreshes it,
         // so right after one it still holds the previous account's numbers. It
         // stamps the account it was fetched for; a cache without the stamp can't
-        // be checked and is served as before.
+        // be checked and is served as before. The stamp has no organization, so
+        // a switch between one account's seats passes; `read`'s `fetchedAfter`
+        // covers that.
         if let owner = cached["accountUuid"] as? String,
            let current = account(in: root), owner != current { return nil }
 
