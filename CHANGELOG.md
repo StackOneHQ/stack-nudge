@@ -4,6 +4,13 @@ All notable changes to stack-nudge are documented in this file.
 
 The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html). Pre-1.0, breaking changes bump the **minor** version.
 
+## [2.13.2](https://github.com/StackOneHQ/stack-nudge/compare/v2.13.1...v2.13.2) (2026-12-05)
+
+
+### Bug Fixes
+
+* **usage:** skip a cached reading from before a login switch ([#314](https://github.com/StackOneHQ/stack-nudge/issues/314)) ([cd5eaf8](https://github.com/StackOneHQ/stack-nudge/commit/cd5eaf885a95fa1c1a890853dec07e860d356338))
+
 ## [2.13.1](https://github.com/StackOneHQ/stack-nudge/compare/v2.13.0...v2.13.1) (2026-12-03)
 
 
