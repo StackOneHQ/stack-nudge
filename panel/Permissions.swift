@@ -197,6 +197,15 @@ final class PermissionsModel: ObservableObject {
     }
 
     @Published private(set) var rows: [Row] = []
+
+    init() {}
+
+    // ScreenshotRenderer's: rows given, never probed (see PermissionsView's
+    // probesOnAppear).
+    init(fixture rows: [Row], selected: SettingsPane) {
+        self.rows = rows
+        self.selected = selected
+    }
     // Held by pane rather than position: the iTerm2 row comes and goes with
     // iTerm2, and an index would quietly slide onto a different grant, which
     // ⏎ would then reset.
@@ -267,6 +276,9 @@ struct PermissionsView: View {
     // Settings, or the setup screen when it was opened from there.
     let backLabel: String
     let onBack: () -> Void
+    // False only for ScreenshotRenderer, whose rows are fixtures: probing would
+    // replace them with this Mac's grants.
+    var probesOnAppear = true
 
     var body: some View {
         VStack(alignment: .leading, spacing: 0) {
@@ -300,11 +312,11 @@ struct PermissionsView: View {
             footer
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
-        .onAppear { model.refresh() }
+        .onAppear { if probesOnAppear { model.refresh() } }
         // Coming back from System Settings or a system prompt makes the panel
         // key again, which is when a new grant shows up.
         .onReceive(NotificationCenter.default.publisher(for: NSWindow.didBecomeKeyNotification)) { _ in
-            model.refresh()
+            if probesOnAppear { model.refresh() }
         }
     }
 
