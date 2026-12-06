@@ -4,6 +4,14 @@ All notable changes to stack-nudge are documented in this file.
 
 The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html). Pre-1.0, breaking changes bump the **minor** version.
 
+## [2.13.3](https://github.com/StackOneHQ/stack-nudge/compare/v2.13.2...v2.13.3) (2026-12-06)
+
+
+### Bug Fixes
+
+* **permissions:** one Automation row, reset only after a denial ([#316](https://github.com/StackOneHQ/stack-nudge/issues/316)) ([0e6a86a](https://github.com/StackOneHQ/stack-nudge/commit/0e6a86a25c1bbc0491fd1434188396404f770787))
+* **usage:** back off further while Claude usage is rate limited ([#317](https://github.com/StackOneHQ/stack-nudge/issues/317)) ([938f9dc](https://github.com/StackOneHQ/stack-nudge/commit/938f9dc7820a8f97c5c20f6fad65b92698dc51f6))
+
 ## [2.13.2](https://github.com/StackOneHQ/stack-nudge/compare/v2.13.1...v2.13.2) (2026-12-05)
 
 
