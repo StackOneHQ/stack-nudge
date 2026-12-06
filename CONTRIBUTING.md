@@ -72,7 +72,7 @@ CI runs the suite on every push and PR — `swift test` is one of the required c
 
 ## macOS permissions during development
 
-The panel daemon needs **Accessibility** and **Automation → System Events** to send the approval keystroke. Each `make reload` re-signs the binary with a new ad-hoc signature, which invalidates prior TCC grants — System Settings still shows the entry as "on" but `AXIsProcessTrusted()` returns false. The Permissions checker (menu bar → Check permissions…) has a **Reset & prompt** button that runs `tccutil reset` and triggers a fresh dialog bound to the current cdhash. Use it whenever approval stops working after a build.
+The panel daemon needs **Accessibility** and **Automation → System Events** to send the approval keystroke. Each `make reload` re-signs the binary with a new ad-hoc signature, which invalidates prior TCC grants — System Settings still shows the entry as "on" but `AXIsProcessTrusted()` returns false. The Permissions checker (menu bar → Check permissions…) has a **Reset & prompt** button on Accessibility, and on Automation once it shows as denied, that runs `tccutil reset` and triggers a fresh dialog bound to the current cdhash. Use it whenever approval stops working after a build.
 
 ## Commit and branch style
 

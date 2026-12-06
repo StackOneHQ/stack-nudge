@@ -2214,8 +2214,9 @@ final class PanelNav: ObservableObject {
             var missing: [SettingsPane] = []
             if notifications != .granted { missing.append(.notifications) }
             if accessibility != .granted { missing.append(.accessibility) }
-            if automation    != .granted { missing.append(.automation) }
-            if iTerm == .denied { missing.append(.automationITerm2) }
+            // One Automation row covers both targets. Unlike that row, an undecided
+            // iTerm2 doesn't count as missing here, for the reason above.
+            if automation != .granted || iTerm == .denied { missing.append(.automation) }
             if missing != self.missingPermissions { self.missingPermissions = missing }
         }
     }

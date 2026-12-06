@@ -3,12 +3,14 @@ import SwiftUI
 
 // Dev-only: renders the panel from fixture state into PNGs: the README's
 // pictures (`readme`), the Extensions pages (`extensions`), the Integrations
-// pages (`integrations`) and the MCP server's screens (`mcp`), for reviewers to
-// see each screen without installing anything.
+// pages (`integrations`), the MCP server's screens (`mcp`) and the Permissions
+// page in both appearances (`permissions`), for reviewers to see each screen
+// without installing anything.
 //
-//     StackNudge.app/Contents/MacOS/stack-nudge --render-screenshots <dir> [readme|events|extensions|integrations|mcp]
+//     StackNudge.app/Contents/MacOS/stack-nudge --render-screenshots <dir> [readme|events|extensions|integrations|mcp|permissions]
 //
-// The real SwiftUI views, at the panel's default size, in dark appearance, in
+// The real SwiftUI views, at the panel's default size, in dark appearance unless
+// a scenario says otherwise, in
 // an offscreen window captured with cacheDisplay, which needs no Screen
 // Recording permission. Everything shown is a fixture: it never reads the
 // config file or the extensions directory, and every write path is stubbed,
@@ -29,7 +31,7 @@ enum ScreenshotRenderer {
         // typo, not an empty set.
         let set = i + 2 < args.count ? args[i + 2] : nil
         if let set, !scenarios.contains(where: { $0.set == set }) {
-            FileHandle.standardError.write(Data("render-screenshots: unknown set \(set); use readme, extensions, integrations or mcp\n".utf8))
+            FileHandle.standardError.write(Data("render-screenshots: unknown set \(set); use readme, extensions, integrations, mcp or permissions\n".utf8))
             exit(2)
         }
         NSApplication.shared.setActivationPolicy(.prohibited)
@@ -59,12 +61,14 @@ enum ScreenshotRenderer {
         // below the fold (the "N more" line under ten rows).
         var height: CGFloat = ScreenshotRenderer.size.height
         var width: CGFloat = ScreenshotRenderer.size.width
+        var appearance: NSAppearance.Name = .darkAqua
         // Builds the view; the second closure, run once it is on screen, puts
         // it in the state the picture is of (a pick started, a row selected).
         let make: () -> (AnyView, () -> Void)
     }
 
-    static let scenarios: [Scenario] = readmeScenarios + integrationScenarios + mcpScenarios + [
+    static let scenarios: [Scenario] = readmeScenarios + integrationScenarios + mcpScenarios
+        + permissionsScenarios + [
         Scenario(name: "extensions-none") {
             let nav = fixtureNav(installed: [])
             return (settings(nav), { enterExtensions(nav) })
@@ -113,6 +117,30 @@ enum ScreenshotRenderer {
             })
         },
     ]
+
+    // MARK: - Permissions
+
+    // Every grant but iTerm2's, which hasn't been asked yet: the state a fresh
+    // install with iTerm2 running is in. Automation covers System Events and
+    // iTerm2, so it waits on iTerm2.
+    private static let permissionRows: [PermissionsModel.Row] = [
+        .init(pane: .notifications, status: .granted),
+        .init(pane: .accessibility, status: .granted),
+        .init(pane: .automation, status: Permissions.combinedAutomation(systemEvents: .granted, iTerm: .unknown)),
+    ]
+
+    private static let permissionsScenarios: [Scenario] = [
+        (name: "permissions-dark", appearance: NSAppearance.Name.darkAqua),
+        (name: "permissions-light", appearance: NSAppearance.Name.aqua),
+    ].map { shot in
+        Scenario(name: shot.name, set: "permissions", height: 420, appearance: shot.appearance) {
+            let model = PermissionsModel(fixture: permissionRows,
+                                         selected: permissionRows.last { $0.status != .granted }!.pane)
+            var view = PermissionsView(model: model, backLabel: "Settings", onBack: {})
+            view.probesOnAppear = false
+            return (AnyView(view), {})
+        }
+    }
 
     // MARK: - Integrations
 
@@ -535,7 +563,7 @@ enum ScreenshotRenderer {
         hosting.frame = NSRect(origin: .zero, size: size)
         let window = NSWindow(contentRect: NSRect(origin: .zero, size: size), styleMask: [.borderless],
                               backing: .buffered, defer: false)
-        window.appearance = NSAppearance(named: .darkAqua)
+        window.appearance = NSAppearance(named: scenario.appearance)
         window.contentView = hosting
         window.orderBack(nil)
         spin()
