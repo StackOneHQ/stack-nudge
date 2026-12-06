@@ -32,7 +32,7 @@ final class UsageAvailabilityTests: XCTestCase {
     // to the tab's cold-load empty state.
     func test_claudeWithErrorButNoSnapshot_isListed() {
         let nav = PanelNav()
-        nav.quotaErrors[.claude] = "Claude Code didn't report your limits — retrying shortly."
+        nav.quotaErrors[.claude] = "Claude Code didn't report your limits. stack-nudge will ask again in a few minutes."
         XCTAssertEqual(nav.availableUsageClients, [.claude])
     }
 
