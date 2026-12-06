@@ -400,4 +400,20 @@ final class ClaudeCliQuotaProbeTests: XCTestCase {
         XCTAssertEqual(calls.count, 1)
         XCTAssertFalse(calls[0].contains("--strict-mcp-config"))
     }
+
+    // MARK: - softFailBackoff
+
+    // The bug this guards: a rate-limited /usage was asked again every 60s, the
+    // same as an ordinary poll, so the account never got out of its limit.
+    func testSoftFailBackoffDoublesFromAMinute() {
+        XCTAssertEqual(ClaudeCliQuotaProbe.softFailBackoff(after: 1), 60)
+        XCTAssertEqual(ClaudeCliQuotaProbe.softFailBackoff(after: 2), 120)
+        XCTAssertEqual(ClaudeCliQuotaProbe.softFailBackoff(after: 3), 240)
+        XCTAssertEqual(ClaudeCliQuotaProbe.softFailBackoff(after: 4), 480)
+    }
+
+    func testSoftFailBackoffStopsAtFifteenMinutes() {
+        XCTAssertEqual(ClaudeCliQuotaProbe.softFailBackoff(after: 5), 900)
+        XCTAssertEqual(ClaudeCliQuotaProbe.softFailBackoff(after: 40), 900)
+    }
 }
