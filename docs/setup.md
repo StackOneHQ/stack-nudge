@@ -4,13 +4,12 @@ Permissions, auto-update, uninstalling, wiring an agent by hand, and working on 
 
 ## Permissions (macOS)
 
-The panel needs up to four privacy grants to fully work:
+The panel needs three privacy grants to fully work:
 
 | Permission | Why |
 |------------|-----|
 | **Accessibility** | Required for `AXIsProcessTrusted()` to return true — without it, the Enter-to-approve keystroke is silently skipped |
-| **Automation → System Events** | Required for the AppleScript that focuses the right app and window when you act on a nudge |
-| **Automation → iTerm2** | Reading iTerm2 tab titles and focusing the right tab. Only asked for while iTerm2 is running |
+| **Automation** | System Events, for the AppleScript that focuses the right app and window when you act on a nudge, and iTerm2, for reading its tab titles and focusing the right tab. iTerm2 is only asked for while it's running. The page shows the two as one row, since macOS keeps them as one grant |
 | **Notifications** | The macOS banners |
 
 The Permissions page shows each grant's live status. It's a Settings sub-page: open it from **Settings › Actions › Check permissions**, the "Permissions needed" row at the top of Settings, **Check permissions…** in the menu bar, or **Grant permissions** on the setup screen.
@@ -18,7 +17,7 @@ The Permissions page shows each grant's live status. It's a Settings sub-page: o
 | Key | Action |
 |-----|--------|
 | `↑ ↓` | Move selection |
-| `⏎` | Prompt for the selected grant. For Accessibility and Automation that's **Reset & prompt**, which clears the existing TCC entry and then triggers macOS's grant dialog. Notifications only asks, and once you've answered, the switch is in System Settings. |
+| `⏎` | Prompt for the selected grant. Automation asks System Events and, while it's running, iTerm2. It only clears the grant first (**Reset & prompt**) when macOS has a denial on record, since it won't ask again otherwise, and a reset clears both targets, so both are asked again. Accessibility always clears its entry first. Notifications only asks, and once you've answered, the switch is in System Settings. |
 | `⌘⏎` | Open System Settings at the right pane |
 | `⌘R` | Check every grant again |
 | `←` | Back to Settings, or to setup if you came from there |
@@ -29,7 +28,7 @@ The panel (or the expanded widget) stays up on this page even when a grant promp
 
 A source build is **ad-hoc signed**, so every rebuild produces a new cdhash. macOS's TCC database binds permissions to that cdhash, which means a fresh build silently invalidates prior grants — even though System Settings still *shows* the entry as "on". `AXIsProcessTrusted()` returns false because the running binary's hash no longer matches.
 
-If approval has stopped working after a rebuild, hit **Reset & prompt** on the Permissions page. It runs `tccutil reset`, then triggers a fresh dialog bound to the current cdhash.
+If approval has stopped working after a rebuild, prompt for Accessibility on the Permissions page. It runs `tccutil reset`, then triggers a fresh dialog bound to the current cdhash. Automation resets the same way once it shows as denied.
 
 ## Auto-update
 

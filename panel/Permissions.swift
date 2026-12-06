@@ -7,8 +7,8 @@ enum PermissionStatus {
     case granted, denied, unknown
 }
 
-// Probes for the two permissions stack-nudge-panel needs at runtime.
-// AX is straightforward; Automation→System Events checks via AEDetermine
+// Probes for the permissions stack-nudge-panel needs at runtime.
+// AX is straightforward; Automation checks each target via AEDetermine
 // with askUserIfNeeded=false so we never accidentally prompt.
 enum Permissions {
 
@@ -39,6 +39,34 @@ enum Permissions {
         return automation(target: AppActivator.iTermBundleID)
     }
 
+    // System Events and iTerm2 are one grant to macOS (AppleEvents, which a
+    // reset clears for every target at once), so the page shows them as one
+    // row: granted once every target is, denied if any is.
+    static func combinedAutomation(systemEvents: PermissionStatus,
+                                   iTerm: PermissionStatus?) -> PermissionStatus {
+        let targets = [systemEvents] + (iTerm.map { [$0] } ?? [])
+        if targets.allSatisfy({ $0 == .granted }) { return .granted }
+        return targets.contains(.denied) ? .denied : .unknown
+    }
+
+    static func combinedAutomation() -> PermissionStatus {
+        combinedAutomation(systemEvents: automation(), iTerm: iTermAutomation())
+    }
+
+    // Whether ⏎ clears the grant before asking. macOS won't ask an app it has a
+    // denial on record for, so Automation resets only then: resetting it
+    // otherwise wipes a target already granted, which is how granting iTerm2
+    // used to undo System Events and the other way round. Accessibility has no
+    // undecided state to tell a stale grant from an earlier build apart from
+    // none, and its reset touches nothing else, so it always resets.
+    static func resetsBeforeAsking(_ pane: SettingsPane, status: PermissionStatus) -> Bool {
+        switch pane {
+        case .notifications: return false
+        case .accessibility: return true
+        case .automation:    return status == .denied
+        }
+    }
+
     static func openSettings(_ target: SettingsPane) {
         NSWorkspace.shared.open(target.url)
     }
@@ -65,33 +93,10 @@ enum Permissions {
         UNUserNotificationCenter.current().requestAuthorization(options: [.alert]) { _, _ in }
     }
 
-    // Non-destructive prompt — surfaces the system dialog that asks the user
-    // to grant the permission and offers a button into System Settings, but
-    // does NOT clear the existing TCC entry first (unlike resetAndPrompt).
-    // Use this for first-run onboarding; resetAndPrompt is for dev-time
-    // recovery after rebuilds change the cdhash.
-    static func prompt(_ pane: SettingsPane) {
-        switch pane {
-        case .accessibility:
-            let key = "AXTrustedCheckOptionPrompt" as CFString
-            let options = [key: kCFBooleanTrue!] as CFDictionary
-            _ = AXIsProcessTrustedWithOptions(options)
-        case .automation:
-            triggerAutomationPrompt()
-        case .automationITerm2:
-            triggerITermAutomationPrompt()
-        case .notifications:
-            promptNotifications()
-        }
-    }
-
-    // Clear the TCC entry for this app + service, then trigger the system
-    // prompt so a fresh entry is bound to the current cdhash. This is the
-    // dev-time recovery for the ad-hoc-rebuild stale-grant problem: each
-    // rebuild changes the cdhash, but Settings keeps showing the old entry
-    // as "on" until you remove + re-add.
-    static func resetAndPrompt(_ pane: SettingsPane) {
-        if let service = pane.tccService {
+    // Ask for a grant, clearing it first where resetsBeforeAsking says so.
+    // Automation asks every target, so a reset never leaves one unasked.
+    static func prompt(_ pane: SettingsPane, status: PermissionStatus) {
+        if resetsBeforeAsking(pane, status: status), let service = pane.tccService {
             let task = Process()
             task.executableURL = URL(fileURLWithPath: "/usr/bin/tccutil")
             task.arguments = ["reset", service, bundleID]
@@ -113,9 +118,6 @@ enum Permissions {
             let options = [key: kCFBooleanTrue!] as CFDictionary
             _ = AXIsProcessTrustedWithOptions(options)
         case .automation:
-            triggerAutomationPrompt()
-        case .automationITerm2:
-            // The reset clears every AppleEvents target, System Events included.
             triggerAutomationPrompt()
             triggerITermAutomationPrompt()
         case .notifications:
@@ -153,14 +155,13 @@ enum Permissions {
 enum SettingsPane {
     case accessibility
     case automation
-    case automationITerm2
     case notifications
 
     var url: URL {
         switch self {
         case .accessibility:
             return URL(string: "x-apple.systempreferences:com.apple.preference.security?Privacy_Accessibility")!
-        case .automation, .automationITerm2:
+        case .automation:
             return URL(string: "x-apple.systempreferences:com.apple.preference.security?Privacy_Automation")!
         case .notifications:
             return URL(string: "x-apple.systempreferences:com.apple.preference.notifications")!
@@ -170,7 +171,7 @@ enum SettingsPane {
     var tccService: String? {
         switch self {
         case .accessibility: return "Accessibility"
-        case .automation, .automationITerm2: return "AppleEvents"
+        case .automation: return "AppleEvents"
         case .notifications: return nil  // notifications aren't a TCC service
         }
     }
@@ -180,7 +181,6 @@ enum SettingsPane {
         switch self {
         case .accessibility: return "Accessibility"
         case .automation:    return "Automation"
-        case .automationITerm2: return "Automation (iTerm2)"
         case .notifications: return "Notifications"
         }
     }
@@ -206,9 +206,7 @@ final class PermissionsModel: ObservableObject {
         self.rows = rows
         self.selected = selected
     }
-    // Held by pane rather than position: the iTerm2 row comes and goes with
-    // iTerm2, and an index would quietly slide onto a different grant, which
-    // ⏎ would then reset.
+
     @Published var selected: SettingsPane = .notifications
 
     // Called after every probe, so the Settings tab dot and the "Permissions
@@ -222,15 +220,10 @@ final class PermissionsModel: ObservableObject {
     func refresh() {
         Permissions.notifications { [weak self] notifications in
             guard let self else { return }
-            var rows = [Row(pane: .notifications, status: notifications),
+            let rows = [Row(pane: .notifications, status: notifications),
                         Row(pane: .accessibility, status: Permissions.accessibility()),
-                        Row(pane: .automation, status: Permissions.automation())]
-            if let iTerm = Permissions.iTermAutomation() {
-                rows.append(Row(pane: .automationITerm2, status: iTerm))
-            }
+                        Row(pane: .automation, status: Permissions.combinedAutomation())]
             if rows != self.rows { self.rows = rows }
-            // Only iTerm2's row can go, and System Events sits above it.
-            if !rows.contains(where: { $0.pane == self.selected }) { self.selected = .automation }
             self.onRefresh?()
         }
     }
@@ -252,15 +245,11 @@ final class PermissionsModel: ObservableObject {
     // A granted row has nothing to ask for; its ⏎ hint dims to match.
     func promptSelected() {
         guard let row = selectedRow, row.status != .granted else { return }
-        prompt(row.pane)
+        prompt(row)
     }
 
-    func prompt(_ pane: SettingsPane) {
-        if pane == .notifications {
-            Permissions.promptNotifications()
-        } else {
-            Permissions.resetAndPrompt(pane)
-        }
+    func prompt(_ row: Row) {
+        Permissions.prompt(row.pane, status: row.status)
         DispatchQueue.main.asyncAfter(deadline: .now() + 0.5) { [weak self] in self?.refresh() }
     }
 
@@ -358,8 +347,9 @@ struct PermissionsView: View {
             Spacer()
             VStack(alignment: .trailing, spacing: 6) {
                 if row.status != .granted {
-                    Button(row.pane == .notifications ? "Prompt" : "Reset & prompt") {
-                        model.prompt(row.pane)
+                    Button(Permissions.resetsBeforeAsking(row.pane, status: row.status)
+                           ? "Reset & prompt" : "Prompt") {
+                        model.prompt(row)
                     }
                     .controlSize(.small)
                 }
@@ -388,8 +378,7 @@ struct PermissionsView: View {
         switch pane {
         case .notifications:    return "Notifications"
         case .accessibility:    return "Accessibility"
-        case .automation:       return "Automation → System Events"
-        case .automationITerm2: return "Automation → iTerm2"
+        case .automation:       return "Automation"
         }
     }
 
@@ -400,9 +389,7 @@ struct PermissionsView: View {
         case .accessibility:
             return "Required for the Enter-to-approve keystroke. AXIsProcessTrusted() is false until you grant this."
         case .automation:
-            return "Required for AppleScript to focus the right window when you act on a nudge."
-        case .automationITerm2:
-            return "Required to bring the exact iTerm2 tab forward for a tmux-hosted agent."
+            return "Required for AppleScript to focus the right window when you act on a nudge, through System Events, and while iTerm2 is running to bring the exact iTerm2 tab forward for a tmux-hosted agent."
         }
     }
 

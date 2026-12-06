@@ -121,12 +121,12 @@ enum ScreenshotRenderer {
     // MARK: - Permissions
 
     // Every grant but iTerm2's, which hasn't been asked yet: the state a fresh
-    // install with iTerm2 running is in.
+    // install with iTerm2 running is in. Automation covers System Events and
+    // iTerm2, so it waits on iTerm2.
     private static let permissionRows: [PermissionsModel.Row] = [
         .init(pane: .notifications, status: .granted),
         .init(pane: .accessibility, status: .granted),
-        .init(pane: .automation, status: .granted),
-        .init(pane: .automationITerm2, status: .unknown),
+        .init(pane: .automation, status: Permissions.combinedAutomation(systemEvents: .granted, iTerm: .unknown)),
     ]
 
     private static let permissionsScenarios: [Scenario] = [
