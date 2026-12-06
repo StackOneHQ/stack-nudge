@@ -2628,7 +2628,7 @@ final class PanelController: NSObject, NSApplicationDelegate, PanelKeyDelegate,
                 // accounts whose /usage never prints its limits at all.
                 if self.nav.quota == nil {
                     self.nav.quotaErrors[.claude] =
-                        "Claude Code didn't report your limits — retrying shortly."
+                        "Claude Code didn't report your limits. stack-nudge will ask again in a few minutes."
                 }
             } else {
                 // Hard-fail: the CLI ran but timed out or its output didn't
@@ -2783,7 +2783,7 @@ final class PanelController: NSObject, NSApplicationDelegate, PanelKeyDelegate,
             return
         } else if probe.isRateLimited {
             if nav.claudeLoginQuotas[login.configDir] == nil {
-                nav.quotaErrors[client] = "Claude Code didn't report this login's limits. Retrying shortly."
+                nav.quotaErrors[client] = "Claude Code didn't report this login's limits. stack-nudge will ask again in a few minutes."
             }
         } else {
             nav.quotaErrors[client] =

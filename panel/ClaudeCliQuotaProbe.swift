@@ -13,8 +13,9 @@ import Foundation
 //              JSON envelope. PanelController falls back to the legacy probe.
 //   softFail — CLI ran fine but the server-side bucket lines are absent
 //              (rate-limited cold cache, or an account whose /usage never
-//              prints them). We back off 60s locally without clearing the
-//              existing snapshot; next tick should populate.
+//              prints them). We back off without clearing the existing
+//              snapshot, 60s at first and doubling on each one in a row up to
+//              15 minutes (see softFailBackoff).
 //   ok      — at least one Current bucket line parsed.
 final class ClaudeCliQuotaProbe {
 
@@ -38,6 +39,9 @@ final class ClaudeCliQuotaProbe {
     // a prior snapshot on a genuine hard-fail rather than dropping it.
     private(set) var cliMissing = false
     private var retryAfterUntil: Date?
+    // Soft-fails in a row, for softFailBackoff. Cleared by a reading or a login
+    // switch, since a new login has a limit of its own.
+    private var softFailStreak = 0
     private var lastSubscriptionType: String?
     private var subscriptionFetched = false
     // The login the held snapshot and plan belong to. Only ever set to a real
@@ -80,6 +84,13 @@ final class ClaudeCliQuotaProbe {
         return until > Date()
     }
 
+    // How long to leave /usage alone after `streak` soft-fails in a row. The
+    // usage endpoint rate-limits per account, and every session on the login
+    // shares it, so asking again every poll only keeps it limited.
+    static func softFailBackoff(after streak: Int) -> TimeInterval {
+        min(60 * pow(2, Double(max(streak, 1) - 1)), 15 * 60)
+    }
+
     // CLI shell-out runs off-main; completion fires on main.
     private let probeQueue: DispatchQueue
 
@@ -88,10 +99,9 @@ final class ClaudeCliQuotaProbe {
         // flag from its own run, not a stale value from an earlier missing-CLI one.
         cliMissing = false
         accountChanged = false
-        if isRateLimited {
-            completion(nil)
-            return
-        }
+        // Backing off only stops the spawn: Claude Code's cache is still read, so
+        // a running session's newer reading shows without waiting the back-off out.
+        let backingOff = isRateLimited
         guard let path = ProcessOutput.claude() else {
             lastProbeFailed = true
             cliMissing = true
@@ -129,11 +139,14 @@ final class ClaudeCliQuotaProbe {
             // spawn below buys nothing. See ClaudeUsageCache.
             var strictRejected = false
             var measuredAt = Date()
-            let result: ParseResult
+            // Nil when backing off with nothing fresh on disk: no answer this tick.
+            let result: ParseResult?
             if let cached = ClaudeUsageCache.read(maxAge: cacheMaxAge, path: cacheFile,
                                                   fetchedAfter: since) {
                 result = .ok(cached.snapshot)
                 measuredAt = cached.fetchedAt
+            } else if backingOff && !switched {
+                result = nil
             } else {
                 // /usage is a client-side intercept that needs no MCP servers, so
                 // usageArgs adds --strict-mcp-config to load none: without it every
@@ -160,15 +173,16 @@ final class ClaudeCliQuotaProbe {
                 }
             }
 
-            // The CLI gave no numbers, but a reading may still be on disk — at
-            // any age, since the alternative is an error over nothing. A soft-fail
+            // The CLI gave no numbers, or wasn't asked while backing off, but a
+            // reading may still be on disk — at any age, since the alternative
+            // is an error over nothing. A soft-fail
             // counts: some accounts' /usage never prints the bucket lines, and for
             // them Claude Code's cache is the only source there is. Only parsed on
             // the failing paths, so the common case never reads the file twice.
             var fallback: ClaudeUsageCache.Reading?
             switch result {
-            case .ok: break
-            case .softFail, .hardFail:
+            case .ok?: break
+            case .softFail?, .hardFail?, nil:
                 fallback = ClaudeUsageCache.read(maxAge: .infinity, path: cacheFile, fetchedAfter: since)
             }
 
@@ -182,15 +196,22 @@ final class ClaudeCliQuotaProbe {
                 if let account { self.lastAccount = account }
                 self.loginSince = since
                 if switched {
+                    self.softFailStreak = 0
+                    self.retryAfterUntil = nil
                     self.accountChanged = true
                     // What was reported belonged to the old login, so it can't
                     // outrank a reading for the new one in fallbackReading.
                     self.snapshotAsOf = nil
                 }
 
+                guard let result else {
+                    completion(self.adoptFallback(fallback, planType: fetchedPlan))
+                    return
+                }
                 switch result {
                 case .ok(let snap):
                     self.lastProbeFailed = false
+                    self.softFailStreak = 0
                     self.retryAfterUntil = nil
                     self.snapshotAsOf = measuredAt
                     completion(QuotaSnapshot(
@@ -201,7 +222,9 @@ final class ClaudeCliQuotaProbe {
                         planType:       fetchedPlan))
                 case .softFail:
                     self.lastProbeFailed = false
-                    self.retryAfterUntil = Date().addingTimeInterval(60)
+                    self.softFailStreak += 1
+                    self.retryAfterUntil = Date().addingTimeInterval(
+                        Self.softFailBackoff(after: self.softFailStreak))
                     completion(self.adoptFallback(fallback, planType: fetchedPlan))
                 case .hardFail:
                     self.lastProbeFailed = true
