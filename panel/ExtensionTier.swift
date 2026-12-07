@@ -26,7 +26,7 @@ enum ExtensionTier: String, Comparable, CaseIterable {
         switch capability {
         case .eventIdle, .eventPanel, .feed, .mcp, .eventSettings:
             return self >= .service
-        case .signalPresence, .eventSession, .eventNudge, .bluetooth:
+        case .signalPresence, .eventSession, .eventNudge, .bluetooth, .calendar:
             return self >= .trusted
         }
     }

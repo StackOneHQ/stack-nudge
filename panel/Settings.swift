@@ -44,6 +44,10 @@ struct SettingsView: View {
                     // Esc cancels it too; PageFooter shows that as its last hint.
                     FooterHint(label: "Press a combo with ⌘ / ⇧ / ⌥ / ⌃", keys: [], primary: true)
                     FooterHint(label: "Cancel and move", keys: ["↑", "↓"])
+                } else if let list = nav.extensionChecklist {
+                    ForEach(Self.checklistFooterHints(optionCount: list.options.count).indices, id: \.self) {
+                        FooterHintRow(spec: Self.checklistFooterHints(optionCount: list.options.count)[$0])
+                    }
                 } else if nav.pickingValue {
                     FooterHint(label: "Choose", keys: ["←", "→"], primary: true)
                     FooterHint(label: "Done", keys: ["␣", "⏎"])
@@ -568,6 +572,51 @@ struct SettingsView: View {
         return hints
     }
 
+    // The open checklist's hints. Toggle and Move stay in place and dim when
+    // there is nothing to tick or move between.
+    static func checklistFooterHints(optionCount: Int) -> [FooterHintSpec] {
+        [FooterHintSpec(label: "Toggle", keys: ["␣"], primary: true, dimmed: optionCount == 0),
+         FooterHintSpec(label: "Move", keys: ["↑", "↓"], dimmed: optionCount < 2),
+         FooterHintSpec(label: "Done", keys: ["⏎", "←"])]
+    }
+
+    private func extensionChecklistView(_ list: ExtensionChecklist) -> some View {
+        VStack(alignment: .leading, spacing: 2) {
+            if list.options.isEmpty {
+                Text("Nothing to choose from yet.")
+                    .font(.caption)
+                    .foregroundStyle(.secondary)
+            }
+            ForEach(list.options.indices, id: \.self) { index in
+                let option = list.options[index]
+                let ticked = list.checked.contains(option.value)
+                HStack(spacing: 8) {
+                    Image(systemName: ticked ? "checkmark.square.fill" : "square")
+                        .foregroundStyle(ticked ? Color.accentColor : Color.secondary)
+                    Text(option.label)
+                        .font(.subheadline)
+                        .lineLimit(1)
+                        .truncationMode(.tail)
+                    Spacer()
+                }
+                .padding(.horizontal, 8)
+                .padding(.vertical, 4)
+                .background(
+                    RoundedRectangle(cornerRadius: 6, style: .continuous)
+                        .fill(index == list.highlighted ? Color.accentColor.opacity(0.22) : Color.clear)
+                )
+                .contentShape(Rectangle())
+                .onTapGesture {
+                    nav.setChecklistHighlight(index)
+                    nav.toggleChecklistOption()
+                }
+            }
+        }
+        .padding(.leading, 24)
+        .padding(.trailing, 10)
+        .padding(.bottom, 4)
+    }
+
     // The release version, which is what the bundled changelog is keyed by.
     private var appVersion: String {
         Bundle.main.infoDictionary?["CFBundleShortVersionString"] as? String ?? "?"
@@ -930,9 +979,13 @@ struct SettingsView: View {
                         .id(nav.index(of: .extensionSetting(id, key)))
                 } else {
                     row(.extensionSetting(id, key), label: declared.displayLabel,
-                        kind: declared.kind == .toggle ? .toggle : declared.kind.isPicker ? .cycle : .action,
+                        kind: declared.kind == .toggle ? .toggle
+                            : declared.multiple ? .action : declared.kind.isPicker ? .cycle : .action,
                         value: nav.extensionValueLabel(id, key),
                         detail: nav.extensionRowDetail(id, key))
+                    if let list = nav.extensionChecklist, list.id == id, list.key == key {
+                        extensionChecklistView(list)
+                    }
                 }
             }
         case .extensionUpdate(let id):

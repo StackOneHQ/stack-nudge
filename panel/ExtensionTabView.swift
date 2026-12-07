@@ -216,6 +216,7 @@ struct ExtensionTabView: View {
         .background(RoundedRectangle(cornerRadius: 5)
             .fill(selected ? Color.primary.opacity(0.08) : .clear))
         .contentShape(Rectangle())
+        .help(row.tooltip.map { Text($0) } ?? Text(verbatim: ""))
         .onTapGesture { host.selectRow(row.id, on: id) }
         .accessibilityElement(children: .combine)
         .accessibilityAddTraits(selected ? [.isSelected] : [])
