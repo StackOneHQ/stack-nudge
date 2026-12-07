@@ -269,7 +269,12 @@ struct NudgeEvent: Identifiable, Equatable {
         copy(snoozedUntil: snoozedUntil, isRead: isRead, feedAction: feedAction)
     }
 
-    private func copy(snoozedUntil: Date?, isRead: Bool, feedAction: FeedAction?) -> NudgeEvent {
+    func with(members: [FeedMember]) -> NudgeEvent {
+        copy(snoozedUntil: snoozedUntil, isRead: isRead, feedAction: feedAction, members: members)
+    }
+
+    private func copy(snoozedUntil: Date?, isRead: Bool, feedAction: FeedAction?,
+                      members: [FeedMember]? = nil) -> NudgeEvent {
         NudgeEvent(
             agent: agent, kind: kind, title: title, message: message,
             projectPath: projectPath, bundleID: bundleID,
@@ -290,7 +295,7 @@ struct NudgeEvent: Identifiable, Equatable {
             asksQuestion: asksQuestion,
             source: source, tag: tag, severity: severity,
             url: url, repo: repo, pr: pr, key: key,
-            isRead: isRead, members: members,
+            isRead: isRead, members: members ?? self.members,
             extensionID: extensionID, feedAction: feedAction,
             snoozedUntil: snoozedUntil,
             id: id  // preserve identity across snooze cycles
@@ -330,7 +335,11 @@ final class EventStore: ObservableObject {
     // Feed events older than this are not brought back from the log at launch.
     static let restoreWindow: TimeInterval = 7 * 24 * 60 * 60
 
-    private func sessionKey(_ e: NudgeEvent) -> String {
+    // Settings → Events → Fold each session (STACKNUDGE_FOLD_SESSIONS): an
+    // agent session's notices share one row instead of stacking.
+    var foldsAgentSessions = false
+
+    static func sessionKey(_ e: NudgeEvent) -> String {
         if e.isFeed { return Self.feedKey(e) }
         return e.claudeSessionID ?? "\(e.agent):\(e.projectPath ?? "")"
     }
@@ -353,7 +362,7 @@ final class EventStore: ObservableObject {
     private func prune() {
         var counts: [String: Int] = [:]
         events = events.filter { e in
-            let k = sessionKey(e)
+            let k = Self.sessionKey(e)
             counts[k, default: 0] += 1
             return counts[k]! <= (e.isFeed ? Self.maxEventsPerFeed : maxEventsPerSession)
         }
@@ -414,6 +423,16 @@ final class EventStore: ObservableObject {
             log?.append(.marker(uid: events[old].id, at: Date(), removed: true))
             events.remove(at: old)
             if wasSelected { selectedID = event.id }
+        } else if foldsAgentSessions,
+                  let old = events.firstIndex(where: { Self.foldsBySession($0, with: event) }) {
+            // History keeps each notice, so nothing is marked removed in the log.
+            let previous = events[old]
+            let wasSelected = selectedID == previous.id
+            let wasExpanded = expandedIDs.remove(previous.id) != nil
+            events.remove(at: old)
+            event = Self.mergedSession(previous: previous, incoming: event)
+            if wasSelected { selectedID = event.id }
+            if wasExpanded { expandedIDs.insert(event.id) }
         } else if let old = events.firstIndex(where: { Self.groups($0, with: event) }) {
             // Feedback on one PR collapses into one row that keeps each comment.
             let previous = events[old]
@@ -508,6 +527,21 @@ final class EventStore: ObservableObject {
     }
 
     // MARK: - Feed grouping
+
+    // An agent notice nothing is waiting on, from the same session. A permission
+    // prompt or a question stays its own row: ⏎ answers that one prompt.
+    static func foldsBySession(_ existing: NudgeEvent, with incoming: NudgeEvent) -> Bool {
+        isFoldable(existing) && isFoldable(incoming) && sessionKey(existing) == sessionKey(incoming)
+    }
+
+    static func isFoldable(_ e: NudgeEvent) -> Bool {
+        !e.isFeed && e.kind != .permission && e.fifoPath == nil && !e.asksQuestion
+    }
+
+    // The newest notice, carrying the earlier ones as members.
+    static func mergedSession(previous: NudgeEvent, incoming: NudgeEvent) -> NudgeEvent {
+        incoming.with(members: Array((members(of: incoming) + members(of: previous)).prefix(maxMembers)))
+    }
 
     // Review feedback on the same PR from the same source. Keyed events are
     // never comments: a key means "this replaces its earlier self" (GitHub's
