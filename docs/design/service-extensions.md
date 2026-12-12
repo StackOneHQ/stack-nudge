@@ -271,7 +271,7 @@ decides which it **asks for**.
 |---|---|---|
 | **view** | any curated extension | today's view mode only |
 | **service** | curated extensions flagged `service` in the index | service mode, `event:idle`, `event:panel`, `feed` |
-| **trusted** | first-party extensions flagged `trusted` in the index | also `signal:*`, `event:session`, `event:nudge`, `session:deliver`, and hardware capabilities (`bluetooth`) |
+| **trusted** | first-party extensions flagged `trusted` in the index | also `signal:*`, `event:session`, `event:nudge`, `session:deliver`, and hardware capabilities (`bluetooth`, `localnetwork`) |
 
 The tier comes from the **index**, not the manifest, so an extension can't
 promote itself. The host records the tier at install, in a host-owned file under

@@ -660,11 +660,14 @@ enum ConfigKind: Equatable {
 
 // What an extension may ask the app for. The app can only enforce what passes
 // through it (signals, events and feed events) and refuses those unless they
-// were granted. `bluetooth` is a declaration for review and the install prompt,
-// not a gate: a child process inherits the app's TCC access whether it declared
-// it or not.
+// were granted. `bluetooth` and `localnetwork` are declarations for review and
+// the install prompt, not gates: a child process inherits the app's TCC access
+// whether it declared it or not.
 enum ExtensionCapability: String, CaseIterable, Equatable {
     case bluetooth
+    // Find and connect to other Macs on the network (Bonjour, then TCP). The
+    // usage string and Bonjour type are the app's, in Info.plist.
+    case localnetwork
     case signalPresence = "signal:presence"
     case eventIdle = "event:idle"
     case eventPanel = "event:panel"

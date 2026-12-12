@@ -533,7 +533,9 @@ extensions, and remove the copy installed from there first.
 A tier is how far the app trusts an extension: `view`, `service` or `trusted`.
 The manifest says what an extension asks for; the tier says what it can have.
 A service extension needs at least `service`, and `trusted` adds signals and
-hardware capabilities such as `bluetooth`. The full table is in the design
+hardware capabilities such as `bluetooth` and `localnetwork` (Bonjour and
+connections to other Macs on the network, under the `_stacknudge._tcp` type the
+app declares). The full table is in the design
 note, under "Privilege tiers".
 
 The tier is the reviewers' call, not the extension's, so it lives outside the
