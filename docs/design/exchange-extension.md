@@ -1,7 +1,8 @@
 # The direct exchange as an extension
 
-Status: proposed. Nothing here is built. The direct exchange runs today only on
-the `feat/direct-exchange-poc` branch, built into the app. This note covers the
+Status: proposed. `session:deliver` is built on `feat/session-deliver`; the rest
+isn't. The direct exchange runs today only on the `feat/direct-exchange-poc`
+branch, built into the app. This note covers the
 three things the app needs before it can move into a service extension in
 StackOneHQ/stack-nudge-internal-marketplace: running a signed binary from a
 catalogue, writing a note into an agent session (`session:deliver`), and the
@@ -126,7 +127,8 @@ Only Claude Code sessions, at first. Codex has nothing like it.
 
 ### Protocol
 
-A feed event may name a session, by the handle `event:session` gives it:
+A feed event from an extension granted `session:deliver` may name a session,
+by the handle `event:session` gives it (from any other, the app drops it):
 
 ```json
 {"type": "feed", "event": {"title": "Note from Sam", "message": "…", "key": "note-ab12",
@@ -141,7 +143,7 @@ action as it does for any feed event. The extension then asks:
 {"type": "deliver", "id": "d-17", "feed": "note-ab12", "session": "claude-48213",
  "note": {"title": "…", "body": "…", "from": "Sam", "account": "sam@…",
           "mac": "Sam's MacBook", "project": "…", "fromSession": "…",
-          "reply": {"to": "rec-91", "key": "…"}, "scanWarning": "…"}}
+          "reply": {"tool": "reply", "to": "rec-91", "key": "…"}, "scanWarning": "…"}}
 ```
 
 and gets one answer:
@@ -158,14 +160,15 @@ as "Write notes you pass on into your agent sessions".
 
 In this order, each with a reason the extension can show:
 
-- no `session:deliver` grant, or the extension isn't running
+- no `session:deliver` grant, or a request that's malformed
 - `feed` isn't this extension's event, doesn't name this `session`, or its
   action wasn't sent by the user in the last two minutes; each sent action
-  allows one delivery
+  allows one delivery, and a restart forgets them
 - the session has ended, isn't Claude Code, or has no checked socket
+- a title over 256 characters, a body over 16 KB, another field over 256, a
+  reply key that isn't 16 to 64 of `A-Z a-z 0-9`, or a reply `tool` that isn't
+  one of the extension's own MCP tools
 - more than 6 deliveries into one session in a minute
-- a title over 256 characters, a body over 16 KB, or a reply key that isn't 16
-  to 64 of `A-Z a-z 0-9`
 - the socket refused the connection or the write, with the error
 
 So every note goes in because the user pressed `⏎` on a row that named the
@@ -183,14 +186,16 @@ how to reply. Everything the sender controls is collapsed to one line except
 the body, which is inside the fence. The scanner's warning, when there is one,
 goes in as a line of the frame.
 
-Each delivery is an audit line, like an MCP write's, with the extension, the
-session, the title and the outcome.
+Each delivery that reaches the socket is an audit line in Events, like an MCP
+write's, with the extension, the session, the title and the outcome. Refusals
+go to the extension's log.
 
 ## Replies
 
 The branch's reply path is a helper script that writes to the panel socket with
 a pass key. Here it's an MCP tool the extension offers, `exchange.reply`, with
-`to` and `key` from the frame's reply line. The extension mints the key when it
+`to` and `key` from the frame's reply line. The `deliver` names the tool, and
+the app writes its full name into the frame only if the extension declares it. The extension mints the key when it
 asks for a delivery and spends it on the first reply.
 
 The key is what proves a reply came from the session the note went into.
@@ -236,8 +241,8 @@ extension's key instead of the app's, and only the extension can raise it.
 ## Order
 
 1. This note.
-2. In the app, in parallel: `session:deliver` with the feed event's `session`;
-   the binary checks; `localnetwork`.
+2. In the app, in parallel: `session:deliver` with the feed event's `session`
+   (built); the binary checks; `localnetwork`.
 3. In the internal marketplace: the build, sign and notarise workflow, tried
    with a test extension that's only a signed binary.
 4. The port, in the internal marketplace.
