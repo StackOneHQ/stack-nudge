@@ -122,6 +122,8 @@ version, and the extension's first message must answer it.
 {"type": "action", "id": "approve", "row": "d1"}
 {"type": "ping", "id": 17}
 {"type": "stop"}
+{"type": "delivered", "id": "d-17"}
+{"type": "refused", "id": "d-17", "reason": "That session has ended."}
 ```
 
 `capabilities` in `hello` is what was **granted**, which may be less than
@@ -148,6 +150,7 @@ no capability. Additive: an extension that predates it skips the type.
 {"type": "retract", "key": "draft-1"}
 {"type": "pong", "id": 17}
 {"type": "choices", "key": "STACKNUDGE_EXT_AWAY_PHONE", "options": [{"value": "Pixel", "label": "Pixel · −70 dBm"}]}
+{"type": "deliver", "id": "d-17", "feed": "note-1", "session": "claude-4120", "note": { "title": "Schema change", "body": "…", "from": "Sam" }}
 ```
 
 - `document` replaces the tab's document, with the same schema and caps as a view
@@ -180,6 +183,24 @@ no capability. Additive: an extension that predates it skips the type.
   Kept only for a key the manifest declared as `dynamic`; at most 64 options,
   each storable in the config file. Additive: no protocol bump, since unknown
   types are already ignored.
+- A feed event from an extension granted `session:deliver` may name a
+  `session`, by the handle `event:session` gives it (from any other, it's
+  dropped). The row then shows that session's name, in the app's words ("into api
+  work"), so it can't say one session and mean another. For an extension
+  granted `session:deliver`, `⏎` on it allows one `deliver` into that session
+  for two minutes.
+- `deliver` asks the app to write a note into that session, which starts a
+  turn with it. It's answered once, with `delivered` or `refused` and a reason.
+  The app refuses unless the user pressed `⏎` on this extension's event `feed`
+  naming this `session` in the last two minutes (each press allows one), the
+  session is a running Claude Code session whose messaging socket checked out,
+  the note fits (a title up to 256 characters, a body up to 16 KB), any reply
+  goes through one of the extension's own MCP tools with a key of 16 to 64
+  letters and digits, and the session has had fewer than 6 notes in the last
+  minute. The app frames the note, so the agent reads it as a teammate's and
+  not the user's, and the extension never sees the socket. Each one that
+  reaches the socket leaves a line in Events. See
+  [exchange-extension.md](exchange-extension.md), "session:deliver".
 
 Limits: a `document` line up to 8 MB, any other line up to 64 KB, and at most 20
 messages a second on average. Past
@@ -250,7 +271,7 @@ decides which it **asks for**.
 |---|---|---|
 | **view** | any curated extension | today's view mode only |
 | **service** | curated extensions flagged `service` in the index | service mode, `event:idle`, `event:panel`, `feed` |
-| **trusted** | first-party extensions flagged `trusted` in the index | also `signal:*`, `event:session`, `event:nudge`, and hardware capabilities (`bluetooth`) |
+| **trusted** | first-party extensions flagged `trusted` in the index | also `signal:*`, `event:session`, `event:nudge`, `session:deliver`, and hardware capabilities (`bluetooth`) |
 
 The tier comes from the **index**, not the manifest, so an extension can't
 promote itself. The host records the tier at install, in a host-owned file under

@@ -705,6 +705,50 @@ link.
 `{"type": "event", "name": "settings", "key": "...", "value": "...", "by": "..."}`
 whenever a setting changes, from Settings or an MCP client.
 
+## Passing notes into agent sessions
+
+A `trusted` extension with `session:deliver` can have the app write a note into
+a running Claude Code session, which starts a turn with it. The user always
+asks for it: the extension posts a feed event that names the session, by the
+handle `event:session` gave it, with an action.
+
+```json
+{"type": "feed", "event": {"title": "Note from Sam", "message": "Schema change", "key": "note-1",
+  "session": "claude-4120", "action": {"id": "deliver", "label": "Pass on"}}}
+```
+
+The row says which session in the app's own words. `⏎` on it sends the action
+as usual, and allows one delivery into that session for two minutes. The
+extension then asks for it:
+
+```json
+{"type": "deliver", "id": "d-17", "feed": "note-1", "session": "claude-4120",
+ "note": {"title": "Schema change", "body": "We renamed the column.", "from": "Sam",
+          "account": "sam@example.com", "mac": "Sam's MacBook", "project": "api",
+          "fromSession": "claude-88", "scanWarning": "…",
+          "reply": {"tool": "reply", "to": "rec-91", "key": "f3a9…"}}}
+```
+
+and gets one answer, `{"type": "delivered", "id": "d-17"}` or
+`{"type": "refused", "id": "d-17", "reason": "That session has ended."}`.
+
+`title` and `from` are required; `title` is up to 256 characters, `body` up to
+16 KB, the rest up to 256 characters each. The app writes the frame around
+them: who it's from, that it's a teammate's note and not the user's
+instructions, the title and project on lines of their own, and the body
+between two lines marked with a random fence. Everything but the body is
+collapsed to one line. `reply` adds a line telling the session to call
+`<id>.<tool>` with `to` and `key`; the tool has to be one of the extension's
+own (which takes `mcp` as well), and the key 16 to 64 letters and digits. Mint
+a fresh key for each delivery and accept a reply only with it: the `caller` on
+an `mcp.call` says which session claims to be calling, and only the key
+proves it.
+
+It's refused when the user didn't press `⏎` on that event for that session in
+the last two minutes, the session has ended, isn't Claude Code or can't take
+notes, the note doesn't fit, or the session has had 6 notes in the last
+minute. Each note that reaches the session leaves a line in Events.
+
 ## Debug menu entries
 
 Holding `⌥` while the menu bar icon's menu is open shows a **Debug** submenu.

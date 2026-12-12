@@ -108,6 +108,25 @@ final class ExtensionHost: ObservableObject {
     // restarting, or broke), so its events lose them. A running process sends
     // its live ones again, replacing the old by key.
     var onFeedActionsLapsed: (String) -> Void = { _ in }
+    // The session a `deliver` names, as the app knows it right now. Set by
+    // the app from SessionStore; nil for a handle it doesn't know.
+    var deliveryTarget: (String) -> DeliveryTarget? = { _ in nil }
+    // Writes the framed note into the socket and says how it went: nil when it
+    // went in, else why not. Called on main; completes on main. A test swaps
+    // it for one that never touches a socket.
+    var passNote: (_ text: String, _ socket: String, _ pid: Int,
+                   _ done: @escaping (String?) -> Void) -> Void = { text, socket, pid, done in
+        DispatchQueue.global(qos: .userInitiated).async {
+            let result = SessionDelivery.pass(text, intoSocket: socket, pid: pid)
+            DispatchQueue.main.async {
+                if case .failure(let failure) = result { done(failure.reason) } else { done(nil) }
+            }
+        }
+    }
+    // Every delivery that got as far as the socket, for the audit line in
+    // Events.
+    var onDelivery: (DeliveryRecord) -> Void = { _ in }
+    private var deliveryGate = DeliveryGate()
     // The sessions as last reported, for `event:session`: what changes is
     // sent to every running service that was granted it, and the whole list
     // to one that has just started.
@@ -649,6 +668,7 @@ final class ExtensionHost: ObservableObject {
     private func stopService(_ id: String) {
         guard let service = running.removeValue(forKey: id) else { return }
         onFeedActionsLapsed(id)
+        deliveryGate.forget(extensionID: id)
         if !service.manifest.mcp.isEmpty {
             failMCPCalls(for: id, "the extension stopped")
             onMCPChanged?()
@@ -719,9 +739,12 @@ final class ExtensionHost: ObservableObject {
                 return log(id, "sent choices for \(key), which it didn't declare as dynamic")
             }
             choices[id, default: [:]][key] = options
-        case .feed(let post):
-            guard let manifest = running[id]?.manifest else { return }
-            onFeed(id, manifest.name, post)
+        case .feed(var post):
+            guard let service = running[id] else { return }
+            // A row naming a session says ⏎ passes the note into it, which is
+            // only true for an extension that may deliver.
+            if !service.granted.contains(.sessionDeliver) { post.session = nil }
+            onFeed(id, service.manifest.name, post)
         case .retract(let key):
             onRetract(id, key)
         case .mcpResult(let callID, let result, let isError):
@@ -734,6 +757,8 @@ final class ExtensionHost: ObservableObject {
             }
             guard let object = try? JSONSerialization.jsonObject(with: data) as? [String: Any] else { return }
             onMCPEvent?(ExtensionMCP.toolName(id, name), object, eventID)
+        case .deliver(let request):
+            deliver(request, from: id)
         case .degraded(let why):
             log(id, "degraded \u{2014} \(why)")
         case .problem(let why):
@@ -765,12 +790,14 @@ final class ExtensionHost: ObservableObject {
             // A dead holder must not leave the app acting on what it last said.
             signals.reset(id)
             onFeedActionsLapsed(id)
+            deliveryGate.forget(extensionID: id)
             let why = "restarting in \(Int(delay.rounded(.up)))s"
             pane.lastFailureWasTransient = true
             pane.status = pane.document == nil ? .broken(why) : .stale(why)
         case .broken(let termination):
             signals.reset(id)
             onFeedActionsLapsed(id)
+            deliveryGate.forget(extensionID: id)
             pane.lastFailureWasTransient = false
             pane.status = .broken(Self.brokenMessage(termination))
         case .stopping, .stopped:
@@ -818,11 +845,58 @@ final class ExtensionHost: ObservableObject {
     }
 
     // Sends the action on one of its feed events. False when it isn't running.
+    // An event that names a session allows one delivery into it, for a while
+    // (DeliveryGate), since this press is the user asking for one.
     @discardableResult
-    func performFeedAction(_ action: FeedAction, key: String, on id: String) -> Bool {
+    func performFeedAction(_ action: FeedAction, key: String, session: String? = nil, on id: String) -> Bool {
         guard canPerformFeedAction(for: id), let service = running[id] else { return false }
+        if let session { deliveryGate.pressed(extensionID: id, feed: key, session: session, at: now()) }
         service.supervisor.perform(feedAction: action.id, key: key)
         return true
+    }
+
+    // MARK: - session:deliver
+
+    // A `deliver` from a service granted session:deliver. Refused, with the
+    // reason the extension is told, unless the user pressed ⏎ on this very
+    // event for this very session, the session is a live Claude Code session
+    // with a checked socket, the note fits, and the session isn't being
+    // flooded. Then the app frames the note and writes it in.
+    private func deliver(_ request: SessionDelivery.Request, from id: String) {
+        guard let service = running[id] else { return }
+        let refuse = { [weak self] (why: String) in
+            self?.log(id, "delivery \(request.id) refused \u{2014} \(why)")
+            service.supervisor.answerDelivery(id: request.id, refusal: why)
+        }
+        if let why = deliveryGate.takePress(extensionID: id, feed: request.feed,
+                                            session: request.session, at: now()) {
+            return refuse(why)
+        }
+        guard let target = deliveryTarget(request.session), !target.ended else {
+            return refuse("That session has ended.")
+        }
+        guard target.agent == "claude" else { return refuse("Only Claude Code sessions can take notes.") }
+        guard let socket = target.socket else { return refuse("That session can't take notes.") }
+        if let why = SessionDelivery.problem(with: request.note) { return refuse(why) }
+        var replyTool: String?
+        if let reply = request.note.reply {
+            guard service.granted.contains(.mcp),
+                  service.manifest.mcp.tools.contains(where: { $0.name == reply.tool })
+            else { return refuse("The reply tool isn't one of its own MCP tools.") }
+            replyTool = ExtensionMCP.toolName(id, reply.tool)
+        }
+        if let why = deliveryGate.admit(session: request.session, at: now()) { return refuse(why) }
+        let name = service.manifest.name
+        let text = SessionDelivery.frame(request.note, extensionName: name, replyTool: replyTool)
+        passNote(text, socket, target.pid) { [weak self] failure in
+            guard let self else { return }
+            self.onDelivery(DeliveryRecord(extensionID: id, extensionName: name, session: target.label,
+                                           title: request.note.title, failure: failure))
+            self.log(id, "delivery \(request.id) into \(target.handle) \(failure.map { "failed \u{2014} \($0)" } ?? "went in")")
+            // Answered only to the process that asked.
+            guard self.running[id]?.token == service.token else { return }
+            service.supervisor.answerDelivery(id: request.id, refusal: failure)
+        }
     }
 
     // MARK: - MCP
@@ -940,4 +1014,27 @@ final class ExtensionHost: ObservableObject {
     private func log(_ id: String, _ message: String) {
         for line in extensionLog.lines(for: id, message, at: now()) { writeLog(line) }
     }
+}
+
+// A session a delivery may go into, as the app sees it when one is asked for.
+struct DeliveryTarget: Equatable {
+    let handle: String
+    let pid: Int
+    let agent: String
+    // How the app names it: the row and the audit line say this, never
+    // anything the extension wrote.
+    let label: String
+    // Checked when the session was polled, and again before the write.
+    let socket: String?
+    let ended: Bool
+}
+
+// One delivery that reached the socket, for the audit line.
+struct DeliveryRecord: Equatable {
+    let extensionID: String
+    let extensionName: String
+    let session: String
+    let title: String
+    // Nil when it went in.
+    let failure: String?
 }

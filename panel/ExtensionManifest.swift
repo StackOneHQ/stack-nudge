@@ -676,6 +676,9 @@ enum ExtensionCapability: String, CaseIterable, Equatable {
     case mcp
     // Hear when a setting changes, from Settings or an MCP client.
     case eventSettings = "event:settings"
+    // Have the app write a note into an agent session, once the user has
+    // pressed ⏎ on a feed event naming it (SessionDelivery).
+    case sessionDeliver = "session:deliver"
 
     // The capability that gates an `event` or `signal` message by its name, so
     // the supervisor can check one without a table of its own.

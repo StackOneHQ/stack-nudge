@@ -56,6 +56,9 @@ enum ServiceProtocol {
         // `arguments` is the client's JSON object, already checked to be one;
         // `caller` is the client as the bridge saw it, never as a model claims.
         case mcpCall(id: Int, tool: String, arguments: Data, caller: [String: Value])
+        // The answer to a `deliver`: the note went in, or why it didn't.
+        case delivered(id: String)
+        case refused(id: String, reason: String)
     }
 
     // One line, newline included. Keys are sorted so the bytes are stable,
@@ -87,6 +90,10 @@ enum ServiceProtocol {
             object = ["type": "mcp.call", "id": id, "tool": tool,
                       "arguments": (try? JSONSerialization.jsonObject(with: arguments)) ?? [String: Any](),
                       "caller": caller.mapValues(\.json)]
+        case .delivered(let id):
+            object = ["type": "delivered", "id": id]
+        case .refused(let id, let reason):
+            object = ["type": "refused", "id": id, "reason": reason]
         }
         // Every value above is a String, Int, Bool or a collection of them, so
         // serialisation cannot fail; the fallback is for the type checker.
@@ -117,6 +124,10 @@ enum ServiceProtocol {
         case mcpResult(id: Int, result: Data, isError: Bool)
         // An occurrence of one of the extension's declared event types.
         case mcpEvent(name: String, data: Data, eventID: String?)
+        // Asks the app to write a note into a session (session:deliver). A
+        // request with a usable id that is otherwise malformed is kept as the
+        // failure, so the extension still hears why it was refused.
+        case deliver(id: String, request: Result<SessionDelivery.Request, InvalidLine>)
     }
 
     // A feed event, as an extension posts one. Text is trimmed to fit, as a
@@ -132,6 +143,10 @@ enum ServiceProtocol {
         // is what an action and a retract name.
         let key: String?
         let action: FeedAction?
+        // The session it's about, by its `event:session` handle, where ⏎
+        // passes its note. The host drops it unless session:deliver was
+        // granted, since the row would otherwise promise a delivery.
+        var session: String? = nil
 
         static let maxTitle = 256
         static let maxMessage = 4096
@@ -164,9 +179,13 @@ enum ServiceProtocol {
                 guard key != nil else { return .failure(.init("feed event with an action but no key")) }
                 action = FeedAction(id: id, label: shown)
             }
+            let session = object["session"] as? String
+            if object["session"] != nil, !(session.map(isName) ?? false) {
+                return .failure(.init("feed event with a session that isn't a session handle"))
+            }
             return .success(FeedPost(title: title, message: message, tag: tag, severity: severity,
                                      url: EventStore.webURL(object["url"] as? String), key: key,
-                                     action: action))
+                                     action: action, session: session))
         }
 
         // Letters, digits and `-_.:`, up to 64. Names go into the event log and
@@ -297,9 +316,46 @@ enum ServiceProtocol {
             else { return .invalid("mcp.event without a data object") }
             let eventID = (object["eventId"] as? String).flatMap { $0.isEmpty || $0.count > 200 ? nil : $0 }
             return .message(.mcpEvent(name: name, data: data, eventID: eventID))
+        case "deliver":
+            guard let id = object["id"] as? String, FeedPost.isName(id) else {
+                return .invalid("deliver without an id")
+            }
+            return .message(.deliver(id: id, request: deliveryRequest(id: id, object)))
         default:
             return .ignored(type: type)
         }
+    }
+
+    // The shape of a `deliver`; sizes and the reply key are the host's to
+    // check, in order with everything else it refuses for.
+    private static func deliveryRequest(id: String, _ object: [String: Any]) -> Result<SessionDelivery.Request, InvalidLine> {
+        guard let feed = object["feed"] as? String, FeedPost.isName(feed) else {
+            return .failure(.init("deliver without the key of the feed event it's for"))
+        }
+        guard let session = object["session"] as? String, FeedPost.isName(session) else {
+            return .failure(.init("deliver without a session handle"))
+        }
+        guard let note = object["note"] as? [String: Any] else {
+            return .failure(.init("deliver without a note object"))
+        }
+        let optional = ["body", "account", "mac", "project", "fromSession", "scanWarning"]
+        guard let title = note["title"] as? String, let from = note["from"] as? String,
+              optional.allSatisfy({ note[$0] == nil || note[$0] is String })
+        else { return .failure(.init("deliver with a note whose title, from and other fields aren't strings")) }
+        var reply: SessionDelivery.Reply?
+        if let raw = note["reply"] {
+            guard let entry = raw as? [String: Any], let tool = entry["tool"] as? String,
+                  let to = entry["to"] as? String, let key = entry["key"] as? String
+            else { return .failure(.init("deliver with a reply that needs a tool, to and key")) }
+            reply = SessionDelivery.Reply(tool: tool, to: to, key: key)
+        }
+        return .success(SessionDelivery.Request(
+            id: id, feed: feed, session: session,
+            note: SessionDelivery.Note(title: title, body: (note["body"] as? String) ?? "", from: from,
+                                       account: note["account"] as? String, mac: note["mac"] as? String,
+                                       project: note["project"] as? String,
+                                       fromSession: note["fromSession"] as? String,
+                                       reply: reply, scanWarning: note["scanWarning"] as? String)))
     }
 
     // JSONSerialization hands back NSNumber for both 1 and true, so a bare

@@ -152,6 +152,11 @@ struct NudgeEvent: Identifiable, Equatable {
     // The service extension that posted it, for source `extension`.
     let extensionID: String?
     let feedAction: FeedAction?
+    // The session an extension's event is about, by its `event:session`
+    // handle: where ⏎ passes its note on, for one granted session:deliver.
+    // The row names the session itself, so what it says is the app's, not
+    // the extension's. Never persisted, like the action it goes with.
+    let feedSession: String?
 
     var isFeed: Bool { source != .agent }
 
@@ -183,6 +188,7 @@ struct NudgeEvent: Identifiable, Equatable {
          members: [FeedMember] = [],
          extensionID: String? = nil,
          feedAction: FeedAction? = nil,
+         feedSession: String? = nil,
          snoozedUntil: Date? = nil,
          id: UUID = UUID()) {
         self.id = id
@@ -223,6 +229,7 @@ struct NudgeEvent: Identifiable, Equatable {
         self.members = members
         self.extensionID = extensionID
         self.feedAction = feedAction
+        self.feedSession = feedSession
         self.snoozedUntil = snoozedUntil
     }
 
@@ -243,12 +250,12 @@ struct NudgeEvent: Identifiable, Equatable {
                      timestamp: Date = Date(), isRead: Bool = false,
                      members: [FeedMember] = [], name: String? = nil,
                      extensionID: String? = nil, action: FeedAction? = nil,
-                     id: UUID = UUID()) -> NudgeEvent {
+                     session: String? = nil, id: UUID = UUID()) -> NudgeEvent {
         NudgeEvent(agent: name ?? source.label, kind: .other, title: title, message: message,
                    timestamp: timestamp, source: source, tag: tag, severity: severity,
                    url: url, repo: repo, pr: pr, key: key, isRead: isRead,
                    members: Array(members.prefix(EventStore.maxMembers)),
-                   extensionID: extensionID, feedAction: action, id: id)
+                   extensionID: extensionID, feedAction: action, feedSession: session, id: id)
     }
 
     // Whole-struct copy with the snoozedUntil overridden. EventStore uses
@@ -292,6 +299,7 @@ struct NudgeEvent: Identifiable, Equatable {
             url: url, repo: repo, pr: pr, key: key,
             isRead: isRead, members: members,
             extensionID: extensionID, feedAction: feedAction,
+            feedSession: feedSession,
             snoozedUntil: snoozedUntil,
             id: id  // preserve identity across snooze cycles
         )
@@ -400,6 +408,7 @@ final class EventStore: ObservableObject {
                 && existing.key == event.key
                 && existing.extensionID == event.extensionID
                 && existing.feedAction == event.feedAction
+                && existing.feedSession == event.feedSession
         }) {
             return
         }

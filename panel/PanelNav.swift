@@ -3124,6 +3124,7 @@ extension ExtensionCapability {
         case .feed:           return "Post to the event feed"
         case .mcp:            return "Offer tools and events to AI agents"
         case .eventSettings:  return "Know when a setting changes"
+        case .sessionDeliver: return "Write notes you pass on into your agent sessions"
         }
     }
 
@@ -3139,6 +3140,7 @@ extension ExtensionCapability {
         case .feed:           return "posting to the event feed"
         case .mcp:            return "offering tools and events to AI agents"
         case .eventSettings:  return "knowing when a setting changes"
+        case .sessionDeliver: return "writing notes you pass on into your agent sessions"
         }
     }
 }
