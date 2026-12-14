@@ -64,6 +64,8 @@ struct ExtensionDocument: Equatable {
         let subtitle: String?
         let value: String?
         let footnote: String?
+        // Shown on hover only, so it may run longer than the drawn fields.
+        let tooltip: String?
         let track: Track?
         // Plural, because one row can want more than one decoration: a marker
         // fixed at the end of the track and something riding the fill are two
@@ -152,6 +154,7 @@ struct ExtensionDocument: Equatable {
                        subtitle: clamp(row.subtitle),
                        value: clamp(row.value),
                        footnote: clamp(row.footnote),
+                       tooltip: clamp(row.tooltip, to: maxTooltipLength),
                        track: row.track.flatMap { track in
                            track.fill.map {
                                Track(fill: clampFraction($0),
@@ -202,10 +205,11 @@ struct ExtensionDocument: Equatable {
     // value it doesn't have — which is the natural thing for a shell script to
     // do — would otherwise get a rendered element reserving space for nothing,
     // so one row sits indented past its neighbours for no visible reason.
-    private static func clamp(_ text: String?) -> String? {
+    private static func clamp(_ text: String?, to limit: Int = maxTextLength) -> String? {
         guard let text else { return nil }
         let trimmed = text.trimmingCharacters(in: .whitespacesAndNewlines)
-        return trimmed.isEmpty ? nil : clamp(text)
+        guard !trimmed.isEmpty else { return nil }
+        return text.count <= limit ? text : String(text.prefix(limit))
     }
 
     private static func clampFraction(_ value: Double) -> Double {
@@ -228,6 +232,7 @@ struct ExtensionDocument: Equatable {
     static let maxRows = 500
     static let maxActions = 16
     static let maxTextLength = 256
+    static let maxTooltipLength = 1024
     static let maxSpriteFrames = 32
     static let maxSpriteRows = 24
     static let maxSpriteColumns = 64
@@ -316,6 +321,7 @@ struct ExtensionDocument: Equatable {
             let subtitle: String?
             let value: String?
             let footnote: String?
+            let tooltip: String?
             let track: Track?
             let ornament: Ornament?
             let ornaments: [Ornament]?

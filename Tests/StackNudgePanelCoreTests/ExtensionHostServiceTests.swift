@@ -459,7 +459,8 @@ final class ExtensionHostServiceTests: XCTestCase {
             {"id":"away","name":"Away","version":"1","schema":2,"mode":"service",
              "surfaces":["settings"],"glance":true,
              "config":[{"key":"STACKNUDGE_EXT_AWAY_PHONE","type":"dynamic"},
-                       {"key":"STACKNUDGE_EXT_AWAY_IDLE","type":"number","options":[10,30]}]}
+                       {"key":"STACKNUDGE_EXT_AWAY_IDLE","type":"number","options":[10,30]},
+                       {"key":"STACKNUDGE_EXT_AWAY_CALS","type":"dynamic","multiple":true}]}
             """.utf8)) else { fatalError("fixture manifest didn't parse") }
         return m
     }
@@ -503,6 +504,19 @@ final class ExtensionHostServiceTests: XCTestCase {
         // Dropped with the extension.
         host.load(.init(installed: []))
         XCTAssertEqual(host.choices, [:])
+    }
+
+    // A multiple key stores its values joined with a comma, so a choices
+    // message offering a value with one is refused whole.
+    func testChoicesForAMultipleKeyWithACommaAreRefusedWhole() {
+        tiers = ["away": .service]
+        let host = host()
+        host.load(.init(installed: [settingsOnly()]))
+        spawner.last.ready()
+        spawner.last.say(#"{"type":"choices","key":"STACKNUDGE_EXT_AWAY_CALS","options":[{"value":"Work","label":"Work"},{"value":"a,b","label":"a,b"}]}"#)
+        XCTAssertEqual(host.choices, [:])
+        spawner.last.say(#"{"type":"choices","key":"STACKNUDGE_EXT_AWAY_CALS","options":[{"value":"Work","label":"Work"}]}"#)
+        XCTAssertEqual(host.choices["away"]?["STACKNUDGE_EXT_AWAY_CALS"]?.map(\.value), ["Work"])
     }
 
     func testQuittingStopsEveryServiceAndStartsNothingAfter() {

@@ -1368,6 +1368,9 @@ final class PanelNav: ObservableObject {
         var value: String
     }
     @Published private(set) var extensionPick: ExtensionPick?
+    // The checklist of a multiple key while it is open. Like a pick, it is
+    // written once, when it settles.
+    @Published private(set) var extensionChecklist: ExtensionChecklist?
     // Told after an extension's value is saved, so the host can pass it on.
     var onExtensionConfigChanged: (String) -> Void = { _ in }
     // The page's Update and Remove rows, and ⌘⌫ on the list.
@@ -2850,6 +2853,7 @@ final class PanelNav: ObservableObject {
     // the saved one (or the default the manifest names), by its label.
     func extensionValueLabel(_ id: String, _ key: String) -> String {
         guard let declared = extensionConfigKey(id, key) else { return "" }
+        if declared.multiple { return multipleValueLabel(id, declared) }
         let value: String
         if let pick = extensionPick, pick.id == id, pick.key == key { value = pick.value }
         else { value = extensionConfigValues[key] ?? declared.defaultValue ?? Self.unsetValue }
@@ -2869,6 +2873,22 @@ final class PanelNav: ObservableObject {
         }
     }
 
+    // The selected labels of a multiple key, live while its checklist is open.
+    // Each value is named by its label in the declared or last offered list,
+    // and shown raw only when it isn't in it (a saved value not on offer).
+    private func multipleValueLabel(_ id: String, _ declared: ExtensionManifest.ConfigKey) -> String {
+        let values: [String]
+        if let list = extensionChecklist, list.id == id, list.key == declared.key {
+            values = list.options.map(\.value).filter(list.checked.contains)
+        } else {
+            values = ExtensionConfigValue.split(currentExtensionValue(declared))
+        }
+        let options = declared.kind.options(offered: extensionChoices[id]?[declared.key] ?? [], saved: nil)
+        let labels = values.map { value in options.first { $0.value == value }?.label ?? value }
+        let unset = declared.placeholder.flatMap { $0.isEmpty ? nil : $0 } ?? "Not set"
+        return ExtensionConfigValue.summary(of: labels, unset: unset)
+    }
+
     private func currentExtensionValue(_ declared: ExtensionManifest.ConfigKey) -> String {
         extensionConfigValues[declared.key] ?? declared.defaultValue ?? Self.unsetValue
     }
@@ -2876,10 +2896,47 @@ final class PanelNav: ObservableObject {
     private func beginExtensionPick() {
         guard case .extensionSetting(let id, let key)? = selectedRow,
               let declared = extensionConfigKey(id, key), declared.kind.isPicker else { return }
+        if declared.multiple {
+            let saved = ExtensionConfigValue.split(currentExtensionValue(declared))
+            let options = declared.checklistOptions(offered: extensionChoices[id]?[key] ?? [], saved: saved)
+            extensionChecklist = ExtensionChecklist(id: id, key: key, options: options, saved: saved)
+            return
+        }
         extensionPick = ExtensionPick(id: id, key: key, value: currentExtensionValue(declared))
     }
 
+    func moveChecklistHighlight(_ delta: Int) {
+        extensionChecklist?.move(delta)
+    }
+
+    func setChecklistHighlight(_ index: Int) {
+        guard let list = extensionChecklist, list.options.indices.contains(index) else { return }
+        extensionChecklist?.highlighted = index
+    }
+
+    func toggleChecklistOption() {
+        extensionChecklist?.toggle()
+    }
+
+    // Writes what the checklist ticked when it closes, if that differs from
+    // what the key holds. Nothing ticked removes the key.
+    private func settleExtensionChecklist() {
+        guard let list = extensionChecklist else { return }
+        extensionChecklist = nil
+        guard let declared = extensionConfigKey(list.id, list.key) else { return }
+        let held = ExtensionConfigValue.split(currentExtensionValue(declared))
+        guard list.checked != Set(held) else { return }
+        let value = list.value
+        let offered = extensionChoices[list.id]?[list.key] ?? []
+        let saved = ExtensionConfigValue.split(extensionConfigValues[list.key])
+        guard value != nil || extensionConfigValues[list.key] != nil else { return }
+        guard declared.acceptsSelection(ExtensionConfigValue.split(value), offered: offered,
+                                        saved: saved) else { return }
+        saveExtensionValue(list.id, list.key, value)
+    }
+
     private func stepExtensionPick(_ id: String, _ key: String, forward: Bool) {
+        // A checklist has no value to step; ←/→ do nothing while it is open.
         guard var pick = extensionPick, pick.id == id, pick.key == key,
               let declared = extensionConfigKey(id, key) else { return }
         let list = extensionPickerOptions(id, declared).map(\.value)
@@ -2898,6 +2955,7 @@ final class PanelNav: ObservableObject {
     // Settling where it started writes nothing, so opening a picker and
     // closing it again doesn't make the extension reconfigure.
     private func settleExtensionPick() {
+        settleExtensionChecklist()
         guard let pick = extensionPick else { return }
         extensionPick = nil
         guard let declared = extensionConfigKey(pick.id, pick.key),
@@ -3116,6 +3174,7 @@ extension ExtensionCapability {
     var plainWords: String {
         switch self {
         case .bluetooth:      return "Bluetooth"
+        case .calendar:       return "Read your calendar"
         case .signalPresence: return "Lock the Mac when you're away"
         case .eventIdle:      return "Know how long the Mac has been idle"
         case .eventPanel:     return "Know when the panel opens"
@@ -3131,6 +3190,7 @@ extension ExtensionCapability {
     var askingWords: String {
         switch self {
         case .bluetooth:      return "Bluetooth"
+        case .calendar:       return "reading your calendar"
         case .signalPresence: return "locking the Mac when you're away"
         case .eventIdle:      return "knowing how long the Mac has been idle"
         case .eventPanel:     return "knowing when the panel opens"

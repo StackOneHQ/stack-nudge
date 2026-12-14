@@ -149,8 +149,8 @@ final class ExtensionSettingsPageTests: XCTestCase {
     // Away installed, its page open through the real way in: the Extensions
     // list's row, then ⏎.
     private func nav(saved: [String: String] = [:], holder: String? = nil,
-                     available: String? = nil) -> PanelNav {
-        guard let m = manifest(typed) else { fatalError("fixture manifest didn't parse") }
+                     available: String? = nil, config: String? = nil) -> PanelNav {
+        guard let m = manifest(config ?? typed) else { fatalError("fixture manifest didn't parse") }
         let nav = PanelNav()
         nav.persistExtensionValue = { [unowned self] key, value in self.written.append((key, value)) }
         nav.onExtensionConfigChanged = { [unowned self] id in self.changed.append(id) }
@@ -612,6 +612,216 @@ final class ExtensionSettingsPageTests: XCTestCase {
                                                       backTo: "Extensions", editingText: true).map(\.label), ["Save"])
     }
 
+    // MARK: - Multiple keys
+
+    private let multiple = #"""
+        "config":[
+          {"key":"STACKNUDGE_EXT_CAL","type":"dynamic","multiple":true,"label":"Calendars"},
+          {"key":"STACKNUDGE_EXT_TAGS","type":"choice","multiple":true,"default":"a,b",
+           "options":[{"value":"a","label":"Alpha"},{"value":"b","label":"Beta"},{"value":"c","label":"Gamma"}]}]
+        """#
+    private let cal = "STACKNUDGE_EXT_CAL"
+    private let tags = "STACKNUDGE_EXT_TAGS"
+
+    private func offer(_ nav: PanelNav, _ values: [String]) {
+        nav.extensionChoices = ["away": [cal: values.map { ConfigOption(value: $0, label: $0.uppercased()) }]]
+    }
+
+    func testMultipleParsesOnChoiceAndDynamicOnly() {
+        guard let m = manifest(multiple) else { return }
+        XCTAssertEqual(m.config.map(\.multiple), [true, true])
+        XCTAssertEqual(m.config[1].defaultValue, "a,b")
+        func config(_ entry: String) -> String? { refusal(#""config":["# + entry + "]") }
+        for type in ["text", "toggle"] {
+            XCTAssertEqual(config(#"{"key":"STACKNUDGE_EXT_A","type":"\#(type)","multiple":true}"#),
+                           #"config key "STACKNUDGE_EXT_A" is type "\#(type)", which can't be multiple"#)
+        }
+        XCTAssertNotNil(config(#"{"key":"STACKNUDGE_EXT_A","type":"number","options":[1,2],"multiple":true}"#))
+        XCTAssertNotNil(config(#"{"key":"STACKNUDGE_EXT_A","multiple":true}"#), "an untyped key is text")
+        XCTAssertNil(config(#"{"key":"STACKNUDGE_EXT_A","type":"toggle","multiple":false}"#))
+        XCTAssertNotNil(config(#"{"key":"STACKNUDGE_EXT_A","type":"dynamic","multiple":"yes"}"#))
+    }
+
+    func testAMultipleOptionValueCannotContainAComma() {
+        XCTAssertNotNil(refusal(#""config":[{"key":"STACKNUDGE_EXT_A","type":"choice","multiple":true,"options":[{"value":"a,b","label":"x"}]}]"#))
+        XCTAssertNil(refusal(#""config":[{"key":"STACKNUDGE_EXT_A","type":"choice","options":[{"value":"a,b","label":"x"}]}]"#),
+                     "a single choice may")
+    }
+
+    func testAMultipleDefaultMustBeASubsetOfItsOptions() {
+        func config(_ def: String) -> String? {
+            refusal(#""config":[{"key":"STACKNUDGE_EXT_A","type":"choice","multiple":true,"default":"\#(def)","options":[{"value":"a","label":"A"},{"value":"b","label":"B"}]}]"#)
+        }
+        XCTAssertNil(config("a"))
+        XCTAssertNil(config("b,a"))
+        XCTAssertNotNil(config("a,z"))
+        XCTAssertNotNil(config(","))
+    }
+
+    func testAMultipleKeyRoundTripsThroughTheIndex() throws {
+        guard let m = manifest(multiple) else { return }
+        let data = try JSONEncoder().encode(m.config)
+        let back = try JSONDecoder().decode([ExtensionManifest.ConfigKey].self, from: data)
+        XCTAssertEqual(back.map(\.multiple), [true, true])
+    }
+
+    func testSplitAndJoinKeepOptionOrder() {
+        XCTAssertEqual(ExtensionConfigValue.split("Work, Team,,Work"), ["Work", "Team"])
+        XCTAssertEqual(ExtensionConfigValue.split(nil), [])
+        XCTAssertEqual(ExtensionConfigValue.join(["c", "a"], order: ["a", "b", "c"]), "a,c")
+        XCTAssertEqual(ExtensionConfigValue.join(["gone", "a"], order: ["a", "b"]), "a,gone",
+                       "values not on offer keep their place after the offered ones")
+        XCTAssertNil(ExtensionConfigValue.join([], order: ["a"]))
+        XCTAssertEqual(ExtensionConfigValue.summary(of: [], unset: "All"), "All")
+        XCTAssertEqual(ExtensionConfigValue.summary(of: ["Work", "Team"], unset: ""), "Work, Team")
+        XCTAssertEqual(ExtensionConfigValue.summary(of: ["a", "b", "c", "d"], unset: ""), "a, b +2")
+    }
+
+    func testTheChecklistMovesAndTogglesTheHighlightedOption() {
+        var list = ExtensionChecklist(id: "away", key: cal,
+                                      options: ["a", "b", "c"].map { ConfigOption(value: $0, label: $0) },
+                                      saved: ["c"])
+        list.move(-1)
+        XCTAssertEqual(list.highlighted, 2, "wraps")
+        list.toggle()
+        XCTAssertNil(list.value)
+        list.move(1)
+        list.toggle()
+        list.move(2)
+        list.toggle()
+        XCTAssertEqual(list.value, "a,c")
+    }
+
+    func testAChecklistWritesOnceWhenItClosesJoinedInOptionOrder() {
+        let nav = nav(config: multiple)
+        offer(nav, ["w", "t", "p"])
+        select(nav, cal)
+        XCTAssertTrue(nav.selectedRowIsPicker)
+        XCTAssertEqual(nav.extensionValueLabel("away", cal), "Not set")
+        nav.activate()
+        XCTAssertTrue(nav.pickingValue)
+        XCTAssertNotNil(nav.extensionChecklist)
+        nav.moveChecklistHighlight(2)
+        nav.toggleChecklistOption()
+        nav.moveChecklistHighlight(-2)
+        nav.toggleChecklistOption()
+        XCTAssertEqual(nav.extensionValueLabel("away", cal), "W, P")
+        nav.cycleForward()
+        XCTAssertTrue(written.isEmpty, "nothing is written while it is open, and arrows do nothing")
+        nav.activate()
+        XCTAssertNil(nav.extensionChecklist)
+        XCTAssertEqual(written.map(\.0), [cal])
+        XCTAssertEqual(written.map(\.1), ["w,p"])
+        XCTAssertEqual(changed, ["away"])
+        XCTAssertEqual(nav.extensionConfigValues[cal], "w,p")
+    }
+
+    // The row names picks by the last offered labels (a calendar's name, not
+    // its UUID); a saved value that isn't on offer stays raw.
+    func testAMultipleDynamicRowUsesOfferedLabelsAndRawValuesForTheRest() {
+        let nav = nav(saved: [cal: "u1,u2,gone,u3"], config: multiple)
+        nav.extensionChoices = ["away": [cal: [
+            ConfigOption(value: "u1", label: "Work · Google"),
+            ConfigOption(value: "u2", label: "Team · iCloud"),
+            ConfigOption(value: "u3", label: "Home"),
+        ]]]
+        XCTAssertEqual(nav.extensionValueLabel("away", cal), "Work · Google, Team · iCloud +2")
+        nav.extensionConfigValues[cal] = "gone,u2"
+        XCTAssertEqual(nav.extensionValueLabel("away", cal), "gone, Team · iCloud")
+        select(nav, cal)
+        nav.activate()
+        XCTAssertEqual(nav.extensionChecklist?.options.map(\.label), ["Work · Google", "Team · iCloud", "Home", "gone"])
+        XCTAssertEqual(nav.extensionValueLabel("away", cal), "Team · iCloud, gone")
+    }
+
+    func testClosingAChecklistUnchangedWritesNothing() {
+        let nav = nav(saved: [cal: "p, w"], config: multiple)
+        offer(nav, ["w", "t", "p"])
+        select(nav, cal)
+        nav.activate()
+        nav.toggleChecklistOption()
+        nav.toggleChecklistOption()
+        nav.activate()
+        XCTAssertTrue(written.isEmpty)
+        XCTAssertTrue(changed.isEmpty)
+    }
+
+    func testUntickingEverythingUnsetsTheKey() {
+        let nav = nav(saved: [cal: "w"], config: multiple)
+        offer(nav, ["w", "t"])
+        select(nav, cal)
+        nav.activate()
+        nav.toggleChecklistOption()
+        nav.activate()
+        XCTAssertEqual(written.count, 1)
+        XCTAssertNil(written[0].1)
+        XCTAssertNil(nav.extensionConfigValues[cal])
+    }
+
+    func testASavedValueNotOfferedIsShownCheckedAndCanBeUnticked() {
+        let nav = nav(saved: [cal: "gone,w"], config: multiple)
+        offer(nav, ["w", "t"])
+        select(nav, cal)
+        nav.activate()
+        let list = nav.extensionChecklist
+        XCTAssertEqual(list?.options.map(\.value), ["w", "t", "gone"])
+        XCTAssertEqual(list?.checked, ["gone", "w"])
+        nav.moveChecklistHighlight(2)
+        nav.toggleChecklistOption()
+        nav.activate()
+        XCTAssertEqual(written.map(\.1), ["w"])
+    }
+
+    func testMovingOffAChecklistRowSettlesItAndADefaultCountsAsSelected() {
+        let nav = nav(config: multiple)
+        select(nav, tags)
+        XCTAssertEqual(nav.extensionValueLabel("away", tags), "Alpha, Beta")
+        nav.activate()
+        nav.moveChecklistHighlight(2)
+        nav.toggleChecklistOption()
+        XCTAssertEqual(nav.extensionValueLabel("away", tags), "Alpha, Beta +1")
+        nav.pickingValue = false
+        XCTAssertEqual(written.map(\.1), ["a,b,c"])
+    }
+
+    func testAMultipleKeyShownAsPlaceholderWhenUnset() {
+        guard let m = manifest(#""config":[{"key":"STACKNUDGE_EXT_CAL","type":"dynamic","multiple":true,"placeholder":"All"}]"#)
+        else { return }
+        let nav = PanelNav()
+        nav.extensionSettingsPages = [ExtensionSettingsPage(id: "away", name: "Away", keys: m.config)]
+        XCTAssertEqual(nav.extensionValueLabel("away", cal), "All")
+    }
+
+    func testChecklistKeyActions() {
+        func action(_ code: UInt16, _ modifiers: NSEvent.ModifierFlags = [], checklist: Bool = true,
+                    isRepeat: Bool = false) -> PanelController.SettingsDetailKeyAction? {
+            PanelController.settingsDetailKeyAction(keyCode: code, modifiers: modifiers, picking: true,
+                                                    checklist: checklist, isRepeat: isRepeat)
+        }
+        XCTAssertEqual(action(126), .moveHighlight(-1))
+        XCTAssertEqual(action(125), .moveHighlight(1))
+        XCTAssertEqual(action(49), .toggleOption)
+        XCTAssertEqual(action(36), .settle)
+        XCTAssertEqual(action(123), .settle)
+        XCTAssertEqual(action(124), .step(1), "steps nothing: the checklist has no value")
+        XCTAssertEqual(action(48), .moveRow(1), "Tab leaves the row, settling it")
+        XCTAssertEqual(action(49, isRepeat: true), .ignoreRepeat)
+        XCTAssertEqual(action(36, isRepeat: true), .ignoreRepeat)
+        XCTAssertEqual(action(125, isRepeat: true), .moveHighlight(1), "moving repeats")
+        XCTAssertEqual(action(126, checklist: false), .moveRow(-1), "a single picker's ↑ still moves the row")
+        XCTAssertNil(action(49, .command))
+    }
+
+    func testTheChecklistFooterKeepsItsHintsAndDimsWhatDoesNotApply() {
+        let some = SettingsView.checklistFooterHints(optionCount: 3)
+        let none = SettingsView.checklistFooterHints(optionCount: 0)
+        XCTAssertEqual(some.map(\.label), ["Toggle", "Move", "Done"])
+        XCTAssertEqual(none.map(\.label), some.map(\.label))
+        XCTAssertEqual(some.map(\.dimmed), [false, false, false])
+        XCTAssertEqual(none.map(\.dimmed), [true, true, false])
+        XCTAssertEqual(SettingsView.checklistFooterHints(optionCount: 1).map(\.dimmed), [false, true, false])
+    }
+
     // MARK: - The list's status
 
     func testTheListStatusPrecedence() {
@@ -637,6 +847,7 @@ final class ExtensionSettingsPageTests: XCTestCase {
 
     func testCapabilitiesReadInPlainWords() {
         XCTAssertEqual(ExtensionCapability.bluetooth.plainWords, "Bluetooth")
+        XCTAssertEqual(ExtensionCapability.calendar.plainWords, "Read your calendar")
         XCTAssertEqual(ExtensionCapability.signalPresence.plainWords, "Lock the Mac when you're away")
         for capability in ExtensionCapability.allCases {
             XCTAssertFalse(capability.plainWords.contains(":"), "\(capability) reads as a key")

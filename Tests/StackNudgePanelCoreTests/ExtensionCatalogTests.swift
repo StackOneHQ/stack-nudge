@@ -884,6 +884,10 @@ final class ExtensionCatalogTests: XCTestCase {
         XCTAssertEqual(ExtensionCatalog.confirmationText(for: tiered("service",
                                                                      capabilities: ["bluetooth", "event:idle"])),
                        "Runs in the background. Asks for: knowing how long the Mac has been idle. " + again)
+        XCTAssertEqual(ExtensionCatalog.confirmationText(for: tiered("trusted", capabilities: ["calendar"])),
+                       "Runs in the background. Asks for: reading your calendar. " + again)
+        XCTAssertEqual(ExtensionCatalog.confirmationText(for: tiered("service", capabilities: ["calendar"])),
+                       "Runs in the background. " + again)
         // A view extension is granted nothing and doesn't run in the background.
         XCTAssertEqual(ExtensionCatalog.confirmationText(for: tiered("trusted", capabilities: ["bluetooth"],
                                                                      mode: "view")), again)

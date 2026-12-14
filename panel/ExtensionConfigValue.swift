@@ -67,4 +67,88 @@ enum ExtensionConfigValue {
             ConfigFile.remove(key: key)
         }
     }
+
+    // A multiple key's saved value is its selected option values joined with
+    // this, so an option value can't contain it.
+    static let separator = ","
+
+    // The values in a stored multiple value, trimmed so a hand-edited
+    // "Work, Team" reads as two. Empty parts are dropped; repeats are not
+    // kept.
+    static func split(_ stored: String?) -> [String] {
+        var seen = Set<String>()
+        return (stored ?? "").components(separatedBy: separator)
+            .map { $0.trimmingCharacters(in: .whitespaces) }
+            .filter { !$0.isEmpty && seen.insert($0).inserted }
+    }
+
+    // The selection as stored: in the order of `order`, then any selected
+    // value it doesn't list. Nil when nothing is selected, which unsets the
+    // key.
+    static func join(_ selected: Set<String>, order: [String]) -> String? {
+        let ordered = order.filter(selected.contains)
+        let extras = selected.subtracting(order).sorted()
+        let all = ordered + extras
+        return all.isEmpty ? nil : all.joined(separator: separator)
+    }
+
+    // What a multiple key's row shows: the first two labels, then how many
+    // more. `unset` stands for nothing selected.
+    static func summary(of labels: [String], unset: String) -> String {
+        guard !labels.isEmpty else { return unset }
+        let shown = labels.prefix(2).joined(separator: ", ")
+        return labels.count > 2 ? "\(shown) +\(labels.count - 2)" : shown
+    }
+}
+
+// A multiple key's checklist while it is open: what is on offer, what is
+// ticked and which option Space would toggle. A value type so the keys that
+// drive it are testable without a page.
+struct ExtensionChecklist: Equatable {
+    let id: String
+    let key: String
+    let options: [ConfigOption]
+    var checked: Set<String>
+    var highlighted = 0
+
+    init(id: String, key: String, options: [ConfigOption], saved: [String]) {
+        self.id = id
+        self.key = key
+        self.options = options
+        self.checked = Set(saved)
+    }
+
+    // Wraps, as the row selection does.
+    mutating func move(_ delta: Int) {
+        guard !options.isEmpty else { return }
+        highlighted = (highlighted + delta + options.count) % options.count
+    }
+
+    mutating func toggle() {
+        guard options.indices.contains(highlighted) else { return }
+        let value = options[highlighted].value
+        if !checked.insert(value).inserted { checked.remove(value) }
+    }
+
+    var value: String? {
+        ExtensionConfigValue.join(checked, order: options.map(\.value))
+    }
+}
+
+extension ExtensionManifest.ConfigKey {
+
+    // What a multiple key's checklist offers: the declared or offered values
+    // in their order, then saved values that aren't on offer, so what's set is
+    // always shown and can be unticked.
+    func checklistOptions(offered: [ConfigOption], saved: [String]) -> [ConfigOption] {
+        let listed = kind.options(offered: kind == .dynamic ? offered : [], saved: nil)
+        let extras = saved.filter { value in !listed.contains { $0.value == value } }
+        return listed + extras.map { ConfigOption(value: $0, label: $0) }
+    }
+
+    // Whether a selection may be saved: every value on offer or already saved.
+    func acceptsSelection(_ values: [String], offered: [ConfigOption], saved: [String]) -> Bool {
+        let allowed = Set(checklistOptions(offered: offered, saved: saved).map(\.value))
+        return values.allSatisfy(allowed.contains)
+    }
 }

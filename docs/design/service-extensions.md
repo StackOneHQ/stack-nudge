@@ -82,7 +82,7 @@ What the bump touches:
 - `mode`: `"view"` (the default, today's behaviour) or `"service"`.
 - `capabilities`: what the extension asks the app for. The app can only
   *enforce* what passes through it (signals, events, feed events), and it refuses
-  those unless declared and granted. Hardware capabilities such as `bluetooth` are
+  those unless declared and granted. Hardware capabilities such as `bluetooth` and `calendar` are
   declarations for review and for the install prompt, not a gate: a child process
   inherits the app's TCC access whether it declared it or not (docs/extensions.md,
   Trust). See [Privilege tiers](#privilege-tiers).
@@ -178,7 +178,8 @@ no capability. Additive: an extension that predates it skips the type.
 - `choices` offers the values a `dynamic` config key may take right now, for its
   Settings picker (see [Where an extension appears](#where-an-extension-appears)).
   Kept only for a key the manifest declared as `dynamic`; at most 64 options,
-  each storable in the config file. Additive: no protocol bump, since unknown
+  each storable in the config file, and none containing a comma when the key is
+  `"multiple": true` (the whole message is refused otherwise). Additive: no protocol bump, since unknown
   types are already ignored.
 
 Limits: a `document` line up to 8 MB, any other line up to 64 KB, and at most 20
@@ -250,7 +251,7 @@ decides which it **asks for**.
 |---|---|---|
 | **view** | any curated extension | today's view mode only |
 | **service** | curated extensions flagged `service` in the index | service mode, `event:idle`, `event:panel`, `feed` |
-| **trusted** | first-party extensions flagged `trusted` in the index | also `signal:*`, `event:session`, `event:nudge`, and hardware capabilities (`bluetooth`) |
+| **trusted** | first-party extensions flagged `trusted` in the index | also `signal:*`, `event:session`, `event:nudge`, and hardware capabilities (`bluetooth`, `calendar`) |
 
 The tier comes from the **index**, not the manifest, so an extension can't
 promote itself. The host records the tier at install, in a host-owned file under
@@ -264,7 +265,7 @@ capabilities (the tier itself isn't shown). Installing one that asks for more th
 for and needs confirming.
 
 Hardware capabilities need the app's Info.plist to carry the usage string, as
-`NSBluetoothAlwaysUsageDescription` does on the prototype branch. We add those
+`NSBluetoothAlwaysUsageDescription` and `NSCalendarsFullAccessUsageDescription` do. We add those
 one at a time, deliberately, and the app asks for the permission only when the
 first extension holding that capability starts.
 
@@ -410,8 +411,9 @@ manifest field:
   asks for, from the index entry's `mode` and `capabilities`; installing
   refuses a package whose manifest differs from that entry. Config keys gain an
   optional `type` (`text`, `toggle`,
-  `choice`, `number` with an optional `unit: "seconds"`, `dynamic`), checked at
-  parse time and again on save. The status is a readout above the rows rather
+  `choice`, `number` with an optional `unit: "seconds"`, `dynamic`, and
+  `"multiple": true` on `choice` and `dynamic`, which stores the selection
+  joined with `,`), checked at parse time and again on save. The status is a readout above the rows rather
   than a selectable row, like About's version. A picker writes only when it
   settles, so a service hears one `config` per change. The page of whichever
   extension holds `presence` also carries the app's own "Lock screen when away"

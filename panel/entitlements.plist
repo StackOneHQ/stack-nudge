@@ -52,5 +52,12 @@
     -->
     <key>com.apple.security.automation.apple-events</key>
     <true/>
+
+    <!--
+        Calendar access. Hardened runtime refuses it without this entitlement.
+        The app reads nothing itself; only an extension holding `calendar` asks.
+    -->
+    <key>com.apple.security.personal-information.calendars</key>
+    <true/>
 </dict>
 </plist>

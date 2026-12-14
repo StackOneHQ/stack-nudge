@@ -117,9 +117,9 @@ and each type is drawn there as the matching control.
 |---|---|---|
 | `text` (default) | anything the config file can hold, as today | a row whose `⏎` turns it into a field: `⏎` saves, `Esc` (or `⌫` when empty) puts it back |
 | `toggle` | `"true"` or `"false"` | an on/off row: `Space` or `⏎` flips it |
-| `choice` | one of `options: [{"value": "…", "label": "…"}]` | a picker |
+| `choice` | one of `options: [{"value": "…", "label": "…"}]`, or several with `"multiple": true` | a picker, or a checklist |
 | `number` | one of `options: [15, 30, 60]`, with an optional `"unit": "seconds"` | a picker, labelled "15 s", "2 min" with the unit |
-| `dynamic` | one of the values your running service offers (a `choices` message, below) | a picker over what you last offered, plus the saved value |
+| `dynamic` | one of the values your running service offers (a `choices` message, below), or several with `"multiple": true` | a picker over what you last offered, plus the saved value, or a checklist |
 
 An optional `default` (`30`, `true`, or a string) is what the row shows while
 the key is unset; your extension still decides what an unset key means.
@@ -133,6 +133,20 @@ other control character, no surrounding spaces, and at most 256 characters,
 with at most 64 options. The same rule is applied to a manifest's options, to a
 `choices` message, when a value is saved, and by the config writer itself. An unknown `type` or `unit`, missing or repeated options, or a
 `default` that isn't one of the options is refused with the key named.
+
+`"multiple": true` is allowed on `choice` and `dynamic` only; on any other type the
+manifest is refused with the key named. The saved value is the selected option
+values joined with `,` in option order (for `dynamic`, the order of your last
+list; saved values you no longer offer follow the offered ones), and it reaches
+your extension as that string, both as the environment variable and as a
+`settings` event value. Nothing selected removes the key. So an option value of a
+multiple key can't contain a comma: the manifest is refused, and a `choices`
+message with one is refused whole. A `default` is a comma-joined subset of the
+options. The row shows the selected labels (`Work, Team +2` past two) or, when
+nothing is selected, the key's `placeholder` if it has one and "Not set" if not.
+`⏎` or `Space` opens a checklist under the row: `↑` / `↓` move, `Space` ticks the
+highlighted option, `⏎` or `←` close it. It writes once, when it closes. Values
+saved but not on offer stay in the list, ticked, so they can be unticked.
 
 `dynamic` is for a service extension: it sends what may be picked as
 
@@ -268,6 +282,10 @@ guaranteed to be drawn. Everything else degrades.
 
 Row ids must be unique; duplicates are dropped. A row missing `id` or `title` is
 dropped **on its own**, without costing the rest of the list.
+
+`tooltip` is text shown when the pointer rests on the row, and nowhere else. It
+may run to 1024 characters, where the drawn fields stop at 256, so it suits a
+longer description. Hosts that predate the field ignore it.
 
 ### `track`
 
@@ -485,7 +503,7 @@ adding a catalogue to that list is a change to the app.
 A tier is how far the app trusts an extension: `view`, `service` or `trusted`.
 The manifest says what an extension asks for; the tier says what it can have.
 A service extension needs at least `service`, and `trusted` adds signals and
-hardware capabilities such as `bluetooth`. The full table is in the design
+hardware capabilities such as `bluetooth` and `calendar`. The full table is in the design
 note, under "Privilege tiers".
 
 The tier is the reviewers' call, not the extension's, so it lives outside the
@@ -498,7 +516,7 @@ package, in the catalogue's `extensions/tiers.json`:
 Anything not listed is `view`. Validation refuses a `tiers.json` naming an
 extension that doesn't exist or a tier that isn't one of the three, and an
 extension asking for something its tier can't grant: a service at `view`, or
-`bluetooth` at `service`.
+`bluetooth` or `calendar` at `service`.
 
 The packager folds it into each index entry as `"tier"`. Hosts that predate
 tiers ignore the field. A newer host records it in
@@ -588,7 +606,7 @@ list. Top to bottom it shows:
   load, say), the row sits on the Extensions list instead, so the toggle
   exists whenever something can lock the screen;
 - read-only lines saying what it was **allowed** (its granted capabilities, in
-  plain words: "Bluetooth", "Lock the Mac when you're away") and, when it also
+  plain words: "Bluetooth", "Read your calendar", "Lock the Mac when you're away") and, when it also
   has a tab, "Also a tab · ⌘3";
 - **Update to x.y**, only when there is one, and **Remove**. Remove takes `⌘⌫`
   (not `⏎`, since it has no confirmation), which also removes from the
@@ -748,7 +766,7 @@ reviewer should check that are easy to miss:
 | stdout | 8 MB, 12 s |
 | rows | 500 |
 | actions | 16 per list |
-| text fields | 256 characters |
+| text fields | 256 characters (a row `tooltip`, 1024) |
 | sprite | 32 frames × 24 rows × 64 columns, 30 fps |
 | ornaments | 4 per row |
 | tab label | 16 characters |

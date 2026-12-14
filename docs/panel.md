@@ -174,7 +174,7 @@ An extension that asks for a Settings page gets one under Extensions. A pending 
 | `→` / `⏎` / `Tab` in the sidebar | Open it |
 | `↑ ↓` / `Tab` / `⇧Tab` | Move between rows |
 | `⌘↑` / `⌘↓` | Previous / next category |
-| `Space` / `⏎` | Activate (toggles flip, action rows fire, hotkey row records a new combo, an extension's text setting opens its field). On a value row (sound, voice, duration, threshold, an extension's picker) it starts picking. |
+| `Space` / `⏎` | Activate (toggles flip, action rows fire, hotkey row records a new combo, an extension's text setting opens its field). On a value row (sound, voice, duration, threshold, an extension's picker) it starts picking. On an extension's multi-select it opens a checklist: `↑` / `↓` move, `Space` ticks, `⏎` or `←` close and save. |
 | `←` / `→` while picking | Step through the values (sounds and voices preview as you go) |
 | `Space` / `⏎` while picking | Settle on the value. Moving to another row settles it too. |
 | `→` / `⏎` on an Extensions or Integrations row | Open that extension's or integration's page (or the browser, from Browse extensions) |

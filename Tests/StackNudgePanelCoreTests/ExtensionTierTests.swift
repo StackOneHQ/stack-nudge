@@ -34,6 +34,16 @@ final class ExtensionTierTests: XCTestCase {
                        ExtensionCapability.allCases)
     }
 
+    // Reading the calendar is a hardware capability: trusted only.
+    func testOnlyATrustedExtensionIsGrantedTheCalendar() {
+        let manifest = service(["calendar", "event:idle"])
+        XCTAssertEqual(ExtensionTier.grants(for: manifest, tier: .trusted), [.calendar, .eventIdle])
+        XCTAssertEqual(ExtensionTier.grants(for: manifest, tier: .service), [.eventIdle])
+        XCTAssertEqual(ExtensionTier.grants(for: manifest, tier: .view), [])
+        XCTAssertFalse(ExtensionTier.service.allows(.calendar))
+        XCTAssertTrue(ExtensionTier.trusted.allows(.calendar))
+    }
+
     // A tier is a ceiling, not a gift: nothing undeclared is granted.
     func testNothingUndeclaredIsGranted() {
         XCTAssertEqual(ExtensionTier.grants(for: service(["event:idle"]), tier: .trusted), [.eventIdle])

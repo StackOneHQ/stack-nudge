@@ -362,6 +362,24 @@ final class ExtensionDocumentTests: XCTestCase {
     // Truncated rather than refused: an over-long title is a formatting slip,
     // and every field is line-limited on screen anyway. The cap is about what
     // gets parsed and held.
+    // A tooltip only shows on hover, so it gets a longer cap than the drawn
+    // fields: an event's description is worth reading past 256 characters.
+    func testTooltipHasItsOwnLongerCap() {
+        let long = String(repeating: "x", count: ExtensionDocument.maxTooltipLength + 50)
+        let mid = String(repeating: "y", count: ExtensionDocument.maxTextLength + 50)
+        let json = """
+            {"schema":1,"rows":[{"id":"a","title":"A","tooltip":"\(long)"},
+                                {"id":"b","title":"B","tooltip":"\(mid)"},
+                                {"id":"c","title":"C","tooltip":"  "},
+                                {"id":"d","title":"D"}]}
+            """
+        guard let d = document(json), d.rows.count == 4 else { return XCTFail("rows") }
+        XCTAssertEqual(d.rows[0].tooltip?.count, ExtensionDocument.maxTooltipLength)
+        XCTAssertEqual(d.rows[1].tooltip?.count, ExtensionDocument.maxTextLength + 50)
+        XCTAssertNil(d.rows[2].tooltip)
+        XCTAssertNil(d.rows[3].tooltip)
+    }
+
     func testOverlongTextIsTruncatedNotRejected() {
         let long = String(repeating: "x", count: ExtensionDocument.maxTextLength + 400)
         let json = """
