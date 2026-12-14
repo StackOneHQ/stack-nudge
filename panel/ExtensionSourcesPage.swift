@@ -1,6 +1,6 @@
 import SwiftUI
 
-// Settings → Extensions → Other catalogues: the repositories
+// Settings → Extensions → Other catalogues: the repositories and folders
 // STACKNUDGE_EXTENSIONS_SOURCES names, added and removed without opening the
 // config file, each with when it was last read and what it may grant.
 //
@@ -15,7 +15,7 @@ final class ExtensionSources: ObservableObject {
         let entry: String
         let source: ExtensionSource?
         let isBuiltIn: Bool
-        // An entry naming a repository an earlier one already does, which the
+        // An entry naming a catalogue an earlier one already does, which the
         // fetch skips. Shown, so a repeat added by hand can be taken out.
         let repeatsEarlier: Bool
         let index: Int
@@ -61,7 +61,7 @@ final class ExtensionSources: ObservableObject {
                           repeatsEarlier: false, index: 0)
         return [builtIn] + ExtensionSource.entries(value).enumerated().map { offset, entry in
             let source = ExtensionSource(slug: entry)
-            let repeats = source.map { source in seen.contains { $0.sameRepository(as: source) } } ?? false
+            let repeats = source.map { source in seen.contains { $0.sameSource(as: source) } } ?? false
             if let source, !repeats { seen.append(source) }
             return Row(entry: entry, source: source, isBuiltIn: false, repeatsEarlier: repeats, index: offset + 1)
         }
@@ -133,16 +133,16 @@ final class ExtensionSources: ObservableObject {
     enum Tone: Equatable { case normal, warning }
 
     // A row's status line. The time is the reason the page exists: a
-    // repository that stopped answering looks the same as one that never
+    // catalogue that stopped answering looks the same as one that never
     // listed anything until you can see when it last did.
     //
-    // `updates` is how many installed extensions from this repository have a
-    // newer version in it, said after the count so a repository with news
+    // `updates` is how many installed extensions from this catalogue have a
+    // newer version in it, said after the count so a catalogue with news
     // reads differently from one without.
     static func status(of row: Row, sync: ExtensionCatalog.SourceSync?, loading: Bool,
                        now: Date, updates: Int = 0) -> (text: String, tone: Tone) {
         guard let source = row.source else {
-            return ("Not owner/repo, so it's skipped", .warning)
+            return ("Not owner/repo or a folder, so it's skipped", .warning)
         }
         if !row.isBuiltIn, source.isBuiltIn {
             return ("Always read, so this entry does nothing", .normal)
@@ -165,7 +165,7 @@ final class ExtensionSources: ObservableObject {
         return ("Synced \(ago(synced, now: now)) · \(listed)\(pending)", .normal)
     }
 
-    // How many of `installed` came from this row's repository and have an
+    // How many of `installed` came from this row's catalogue and have an
     // update there. An installed row's source is nil for the app's own.
     static func updates(for row: Row, installed: [ExtensionRow]) -> Int {
         guard let source = row.source, !row.repeatsEarlier else { return 0 }
@@ -177,7 +177,7 @@ final class ExtensionSources: ObservableObject {
         now.timeIntervalSince(date) < 60 ? "just now" : RelativeTime.string(date, style: .full, relativeTo: now)
     }
 
-    // What the repository's index may grant, from the list compiled into the
+    // What the catalogue's index may grant, from the list compiled into the
     // app (ExtensionSource.ceiling), never from anything on this page.
     static func ceilingText(of row: Row) -> String? {
         guard let source = row.source, !row.repeatsEarlier, row.isBuiltIn || !source.isBuiltIn else { return nil }
@@ -189,8 +189,8 @@ final class ExtensionSources: ObservableObject {
         let count = rows(value: value).filter { !$0.isBuiltIn }.count
         switch count {
         case 0:  return "None"
-        case 1:  return "1 repo"
-        default: return "\(count) repos"
+        case 1:  return "1 catalogue"
+        default: return "\(count) catalogues"
         }
     }
 }
@@ -199,7 +199,7 @@ struct ExtensionSourcesView: View {
 
     @ObservedObject var model: ExtensionSources
     @ObservedObject var catalog: ExtensionCatalog
-    // For each repository's update count.
+    // For each catalogue's update count.
     let installed: [ExtensionRow]
     let onBack: () -> Void
     @Environment(\.editingText) private var editingText
@@ -212,7 +212,7 @@ struct ExtensionSourcesView: View {
             ScrollViewReader { proxy in
                 ScrollView {
                     VStack(alignment: .leading, spacing: 12) {
-                        Text("Repositories whose latest release has an extensions index. Their extensions show in the browser labelled with the repository. A private one is read with your GitHub sign-in, or the gh CLI's.")
+                        Text("Repositories whose latest release has an extensions index, as owner/repo, and folders on this Mac holding what scripts/package-extensions.sh package writes, as a path starting with / or ~/. Their extensions show in the browser labelled with where they came from. A private repository is read with your GitHub sign-in, or the gh CLI's. A folder can only grant view.")
                             .font(.caption)
                             .foregroundStyle(.secondary)
                             .fixedSize(horizontal: false, vertical: true)
@@ -227,7 +227,7 @@ struct ExtensionSourcesView: View {
                                     .onTapGesture { model.selection = offset }
                             }
                         }
-                        Text("Removing a repository keeps what you installed from it, but each of those drops to view on the next full sync.")
+                        Text("Removing a catalogue keeps what you installed from it, but each of those drops to view on the next full sync.")
                             .font(.caption2)
                             .foregroundStyle(.tertiary)
                             .fixedSize(horizontal: false, vertical: true)
@@ -287,7 +287,7 @@ struct ExtensionSourcesView: View {
 
     private var field: some View {
         VStack(alignment: .leading, spacing: 4) {
-            TextField("Add a repository, owner/repo", text: $model.draft)
+            TextField("Add owner/repo or a folder", text: $model.draft)
                 .textFieldStyle(.plain)
                 .font(.callout)
                 .focused($fieldFocused)

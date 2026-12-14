@@ -54,8 +54,8 @@ enum ExtensionTier: String, Comparable, CaseIterable {
 // reviewed for it. Anything missing from the file is `view`, which is also
 // what an extension put on disk by hand gets.
 //
-// Which source that was is kept beside it, in .sources.json (id -> owner/repo,
-// only for extensions from an extra source; none means the app's own). Another
+// Which source that was is kept beside it, in .sources.json (id -> owner/repo
+// or a folder's path, only for extensions from an extra source; none means the app's own). Another
 // source listing the same id says nothing about the copy on disk, so it
 // neither vouches for that copy's tier nor offers it an update.
 //
@@ -106,7 +106,7 @@ enum ExtensionTiers {
     }
 
     // The extra source each extension came from. An entry that isn't a valid
-    // id and owner/repo is dropped, which reads as the app's own: an extra
+    // id and owner/repo or folder is dropped, which reads as the app's own: an extra
     // source's listing then no longer matches it, so the failure mode is
     // again fewer privileges.
     static func readSources(path: String = ExtensionTiers.sourcesPath,
@@ -185,7 +185,8 @@ enum ExtensionTiers {
     // Nothing goes up: the installed copy may be an older version than the one
     // the index now vouches for.
     //
-    // `unavailable` is the extra sources that didn't answer, as owner/repo.
+    // `unavailable` is the extra sources that didn't answer, as owner/repo or
+    // a folder's path.
     // An extension from one of those is missing from the index because its
     // source was out of reach, not because it was withdrawn, so it keeps its
     // tier until its source answers. Nothing else waits on them: one

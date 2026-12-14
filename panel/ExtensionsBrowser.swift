@@ -29,15 +29,16 @@ final class ExtensionCatalog: ObservableObject {
     // Catalogue.listings.
     private(set) var listings: [ExtensionInstaller.IndexEntry] = []
     // What the last fetch couldn't use: extra sources that didn't answer, and
-    // entries in the sources setting that aren't owner/repo. Said on the page,
-    // so a missing internal extension has a reason next to it.
+    // entries in the sources setting that are neither owner/repo nor a
+    // folder. Said on the page, so a missing internal extension has a reason
+    // next to it.
     @Published private(set) var unavailableSources: [String: String] = [:]
     @Published private(set) var ignoredSources: [String] = []
 
     // When each catalogue was last read and what it gave, for the Other
     // catalogues page: the app's own and every extra one, keyed by
-    // syncKey(owner/repo). Only this run's. Nothing is kept across a restart,
-    // and Settings loads the catalogue on arrival, so a repository with no
+    // syncKey(slug). Only this run's. Nothing is kept across a restart,
+    // and Settings loads the catalogue on arrival, so a catalogue with no
     // record simply hasn't been asked yet.
     struct SourceSync: Equatable {
         var attempted: Date
@@ -47,8 +48,12 @@ final class ExtensionCatalog: ObservableObject {
     }
     @Published private(set) var sourceSyncs: [String: SourceSync] = [:]
 
+    // Lowercased because GitHub names are. Two folders whose paths differ
+    // only in case share a key, and on a Mac's default disk they are the same
+    // folder anyway.
     static func syncKey(_ slug: String) -> String { slug.lowercased() }
-    // The extra source each installed extension came from, id -> owner/repo.
+    // The extra source each installed extension came from, id -> owner/repo
+    // or a folder's path.
     // Read again whenever the catalogue loads or an install or removal lands,
     // so the rows can tell a copy from another source apart from an update.
     @Published private(set) var installedFrom: [String: String] = [:]
@@ -596,8 +601,8 @@ struct ExtensionRow: Equatable, Identifiable {
     let refusedReason: String?
     let requires: [String]
     let config: [ExtensionManifest.ConfigKey]
-    // The extra source it comes from, as owner/repo: the one that lists it,
-    // or for an installed one the one it was installed from. nil for the app's
+    // The extra source it comes from, as owner/repo or a folder's path: the
+    // one that lists it, or for an installed one the one it was installed from. nil for the app's
     // own catalogue and for anything neither lists nor recorded.
     var source: String? = nil
 
@@ -1043,9 +1048,11 @@ struct ExtensionsView: View {
     // One line per extra source that couldn't be used. The rest of the
     // catalogue still loaded, so these sit above it rather than replacing it.
     private var sourceNotes: [String] {
-        catalog.unavailableSources.keys.sorted().map { "\($0): \(catalog.unavailableSources[$0] ?? "")" }
+        catalog.unavailableSources.keys.sorted().map {
+            "\(ExtensionSource.label($0)): \(catalog.unavailableSources[$0] ?? "")"
+        }
             + catalog.ignoredSources.map {
-                "Skipped \u{201C}\($0)\u{201D} in \(ExtensionSource.configKey): it isn't owner/repo."
+                "Skipped \u{201C}\($0)\u{201D} in \(ExtensionSource.configKey): it isn't owner/repo or a folder."
             }
     }
 
@@ -1079,7 +1086,8 @@ struct ExtensionsView: View {
                         // Which catalogue offers it, when it isn't the app's
                         // own: an internal extension should look like one.
                         if let source = row.source {
-                            Text(source).font(.caption2).foregroundStyle(.tertiary).lineLimit(1)
+                            Text(ExtensionSource.label(source)).font(.caption2).foregroundStyle(.tertiary)
+                                .lineLimit(1).truncationMode(.head)
                         }
                     }
                     let line = row.refusedReason ?? row.description

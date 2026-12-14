@@ -27,7 +27,7 @@ final class ExtensionSourceTests: XCTestCase {
     // Both halves go into an API path, so anything GitHub wouldn't accept as a
     // name is refused rather than escaped.
     func testASlugThatIsNotOwnerAndRepoIsRefused() {
-        for bad in ["", "StackOneHQ", "a/b/c", "/repo", "owner/", "own_er/repo", "-owner/repo",
+        for bad in ["", "StackOneHQ", "a/b/c", "owner/", "own_er/repo", "-owner/repo",
                     "owner/..", "owner/.", "owner/re po", "owner/repo?x=1", "owner/repo#x"] {
             XCTAssertNil(ExtensionSource(slug: bad), bad)
         }

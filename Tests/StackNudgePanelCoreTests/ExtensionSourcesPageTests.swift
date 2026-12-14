@@ -134,8 +134,8 @@ final class ExtensionSourcesPageTests: XCTestCase {
 
     func testTheSettingsRowCountsRepositories() {
         XCTAssertEqual(ExtensionSources.settingsValue(nil), "None")
-        XCTAssertEqual(ExtensionSources.settingsValue(internalSlug), "1 repo")
-        XCTAssertEqual(ExtensionSources.settingsValue("\(internalSlug), a/b"), "2 repos")
+        XCTAssertEqual(ExtensionSources.settingsValue(internalSlug), "1 catalogue")
+        XCTAssertEqual(ExtensionSources.settingsValue("\(internalSlug), a/b"), "2 catalogues")
     }
 
     // MARK: - What a row says
@@ -204,7 +204,7 @@ final class ExtensionSourcesPageTests: XCTestCase {
 
     func testEntriesTheFetchSkipsSayWhy() {
         let bad = ExtensionSources.status(of: row("bad entry"), sync: nil, loading: false, now: now)
-        XCTAssertEqual(bad.text, "Not owner/repo, so it's skipped")
+        XCTAssertEqual(bad.text, "Not owner/repo or a folder, so it's skipped")
         XCTAssertEqual(bad.tone, .warning)
         XCTAssertEqual(ExtensionSources.status(of: row("stackonehq/stack-nudge-extensions-marketplace"), sync: nil, loading: false,
                                                now: now).text,

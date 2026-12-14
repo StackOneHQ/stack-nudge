@@ -453,7 +453,8 @@ Other catalogues**, which writes it to `~/.stack-nudge/config`:
 STACKNUDGE_EXTENSIONS_SOURCES=StackOneHQ/stack-nudge-internal-marketplace
 ```
 
-Comma separated, as `owner/repo`. The page also says when each one last synced
+Comma separated, as `owner/repo`, or a folder on this Mac (see
+[A catalogue in a folder](#a-catalogue-in-a-folder)). The page also says when each one last synced
 and why one couldn't be read. The app's own catalogue is always read first,
 and an id it lists can't be taken by another source: the first source to list
 an id keeps it. Once installed, an extension belongs to the source it came
@@ -466,7 +467,7 @@ the rest still load.
 A private repository is read with a GitHub token: the one stack-nudge holds from
 its own GitHub sign-in, then the `gh` CLI's (`gh auth token`), then none, which
 is enough for a public one. Tokens are only read when the setting names a
-source. Packages come through the API rather than the browser link, the token
+repository. Packages come through the API rather than the browser link, the token
 is only ever sent to that repository's own release assets on `api.github.com`,
 and it's dropped when GitHub redirects the download to its storage host.
 Installing checks everything it checks for the app's own catalogue.
@@ -479,6 +480,48 @@ StackOneHQ repositories included: who owns a repository says nothing about who
 can publish its releases. If the setting could raise that, anything able to
 write your config could add a repository that grants itself `trusted`, so
 adding a catalogue to that list is a change to the app.
+
+### A catalogue in a folder
+
+A source can also be a folder on this Mac, written as a path starting with `/`
+or `~/`. It's for trying an extension before raising it as a pull request, or for
+keeping a set of your own that never gets published. The folder holds what a
+release would publish, which is what `package` writes in a catalogue's checkout
+(the marketplace, the internal marketplace, or anything made from the template):
+
+```
+scripts/package-extensions.sh package          # writes dist/extensions
+```
+
+```
+STACKNUDGE_EXTENSIONS_SOURCES=StackOneHQ/stack-nudge-internal-marketplace,~/stackone/stack-nudge-internal-marketplace/dist/extensions
+```
+
+Point it at the packaged folder, not at the checkout or its `extensions/`. The
+app never packages anything itself, so everything `package` refuses (symlinks, a
+bad `run` path, a manifest that doesn't parse) stays refused, and a folder with
+no `extensions-index.json` says so rather than listing nothing.
+
+It's read as a release is, by file name: only plain files directly in the folder
+count, and a symlink is skipped. Installing checks everything it checks for a
+download, the `.sha256` sidecar included, then copies the extension into
+`~/.stack-nudge/extensions/<id>/` like any other. It runs from there, not from
+the folder or the checkout.
+
+A folder's extensions are held to `view`, always. Anything running as you can
+write to the folder, so nothing vouches for its index's tiers. To try a higher
+tier, set `STACKNUDGE_EXTENSIONS_LOCAL_TIERS=true` (see [Tiers](#tiers)) and
+write the tier by hand.
+
+Nothing watches the folder. Package again with a higher version and the browser
+offers the update the next time it loads the catalogue (`⌘R` there). A change
+that keeps the version needs the extension removed and installed again.
+
+Ids go to the first source that lists them, as for any other source. The app's
+own catalogue is always first, so to try a change to one of its extensions, give
+your copy another id. Among the other catalogues the setting's order decides, so
+list the folder before `StackOneHQ/stack-nudge-internal-marketplace` to try a
+change to one of its extensions, and remove the copy installed from there first.
 
 ### Tiers
 
