@@ -146,4 +146,53 @@ final class EventStoreTests: XCTestCase {
         XCTAssertEqual(store.selectedEvent?.id, event.id)
         XCTAssertEqual(store.selectedEvent?.message, "selected")
     }
+
+    // MARK: - Fold each session
+
+    private func notice(_ message: String, session: String, kind: NudgeKind = .stop,
+                        fifo: String? = nil, question: Bool = false) -> NudgeEvent {
+        NudgeEvent(agent: "claude-code", kind: kind, title: "Claude Code", message: message,
+                   fifoPath: fifo, claudeSessionID: session, asksQuestion: question)
+    }
+
+    func test_fold_isOffByDefault() {
+        let store = EventStore()
+        store.append(notice("one", session: "a"))
+        store.append(notice("two", session: "a"))
+        XCTAssertEqual(store.events.map(\.message), ["two", "one"])
+    }
+
+    func test_fold_keepsTheNewestNoticeAndTheEarlierOnesAsMembers() {
+        let store = EventStore()
+        store.foldsAgentSessions = true
+        store.append(notice("one", session: "a"))
+        store.append(notice("two", session: "a"))
+        store.append(notice("three", session: "a"))
+        XCTAssertEqual(store.events.count, 1)
+        XCTAssertEqual(store.events[0].message, "three")
+        XCTAssertEqual(store.events[0].members.map(\.message), ["three", "two", "one"])
+        XCTAssertEqual(store.pendingCount, 1)
+    }
+
+    func test_fold_keepsSessionsApart() {
+        let store = EventStore()
+        store.foldsAgentSessions = true
+        store.append(notice("one", session: "a"))
+        store.append(notice("two", session: "b"))
+        XCTAssertEqual(store.events.map(\.message), ["two", "one"])
+    }
+
+    // ⏎ answers one prompt, so a prompt must never hide inside a folded row.
+    func test_fold_leavesPromptsAndQuestionsOnTheirOwnRows() {
+        let store = EventStore()
+        store.foldsAgentSessions = true
+        store.append(notice("done", session: "a"))
+        store.append(notice("Bash(ls)", session: "a", kind: .permission, fifo: "/tmp/f1"))
+        store.append(notice("Which one?", session: "a", question: true))
+        store.append(notice("done again", session: "a"))
+        XCTAssertEqual(store.events.map(\.message), ["done again", "Which one?", "Bash(ls)"])
+        XCTAssertEqual(store.events[0].members.map(\.message), ["done again", "done"])
+        XCTAssertTrue(store.events[1].members.isEmpty)
+        XCTAssertTrue(store.events[2].members.isEmpty)
+    }
 }

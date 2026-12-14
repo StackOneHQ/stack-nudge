@@ -160,7 +160,7 @@ Reachable from the tab strip, `Cmd+,`, or the last `Cmd`-number. A sidebar of ca
 | **Extensions** | What's installed, then **Browse extensions** (see [Extensions](#extensions)) |
 | **MCP** | **Set up for…**, whose page has a card each for Claude Code, Claude Desktop and Codex: `⏎` copies what adds stack-nudge to it, and a tick shows once its config has it. Then MCP clients can change settings. See [the local MCP server](design/local-mcp.md) |
 | **Panel** | Hotkey, Pin panel, Keep open when empty, Launch at login, Name from tab titles |
-| **Events** | History per session, Event history, Clear event history |
+| **Events** | History per session, Fold each session (one row per agent session; permission prompts and questions keep their own rows), Event history, Clear event history |
 | **Actions** | Edit phrases, Check permissions, Open config file, View release notes, Update channel (Stable or Nightly, see [Nightly builds](setup.md#nightly-builds)), Check for updates, Uninstall, Quit |
 | **About** | The version and hook-script status, and a link to this repo |
 
