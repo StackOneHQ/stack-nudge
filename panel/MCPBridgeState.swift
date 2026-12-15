@@ -54,7 +54,12 @@ struct MCPBridgeState {
             pending.removeAll { MCPProtocol.sameID($0, params["requestId"]) }
         }
         let uri = params["uri"] as? String
-        if method == "resources/unsubscribe", let uri { subscriptions.remove(uri) }
+        if method == "resources/unsubscribe", let uri {
+            // Also one still waiting on the app, so its late answer can't
+            // subscribe the client again.
+            subscriptions.remove(uri)
+            pendingSubscribes.removeAll { $0.uri == uri }
+        }
         guard isConnected else {
             // A subscribe taken while the app is away is kept for it, so the
             // client that started before the app still hears its updates.

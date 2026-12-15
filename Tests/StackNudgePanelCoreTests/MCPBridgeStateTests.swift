@@ -113,6 +113,20 @@ final class MCPBridgeStateTests: XCTestCase {
         XCTAssertFalse(actual.contains("resources/subscribe"))
     }
 
+    func testAnUnsubscribeBeforeTheAppAnswersTheSubscribeWins() {
+        var state = handshaken()
+        _ = state.fromClient(line(["jsonrpc": "2.0", "id": 1, "method": "resources/subscribe",
+                                   "params": ["uri": MCPSession.settingsURI]]))
+        _ = state.fromClient(line(["jsonrpc": "2.0", "id": 2, "method": "resources/unsubscribe",
+                                   "params": ["uri": MCPSession.settingsURI]]))
+        _ = state.fromApp(line(["jsonrpc": "2.0", "id": 1, "result": [:] as [String: Any]]))
+        _ = state.disconnected()
+
+        let actual = state.connected(hello: hello).toApp.map(parse).compactMap { $0["method"] as? String }
+
+        XCTAssertFalse(actual.contains("resources/subscribe"))
+    }
+
     func testASubscribeTakenWhileTheAppIsAwayIsSentWhenItOpens() {
         var state = MCPBridgeState()
         _ = state.fromClient(line(initialize))
