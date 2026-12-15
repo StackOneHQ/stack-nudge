@@ -116,6 +116,60 @@ final class ClaudeCliQuotaProbeTests: XCTestCase {
         }
     }
 
+    // Claude Code 2.1.346 put a progress segment between "used" and "resets".
+    // The old pattern missed both of these lines and matched only the Fable one,
+    // a bucket we don't map, so the read came back .ok with nothing in it.
+    func testParseResultTextProgressSegment() {
+        let text = """
+        You are currently using your subscription to power your Claude Code usage
+
+        Current session: 10% used · 21m of 5h · resets Dec 15 at 4:30pm (Europe/London)
+        Current week (all models): 33% used · day 3 of 7 · resets Dec 20 at 12am (Europe/London)
+        Current week (Fable): 0% used · resets Dec 20 at 12am (Europe/London)
+        """
+        let now = ISO8601DateFormatter().date(from: "2026-12-15T12:00:00Z")!
+        guard case .ok(let snap) = ClaudeCliQuotaProbe.parseResultText(text) else {
+            return XCTFail("Expected .ok")
+        }
+        XCTAssertEqual(snap.fiveHour?.utilization, 10)
+        XCTAssertEqual(snap.sevenDay?.utilization, 33)
+        XCTAssertEqual(snap.fiveHour?.windowLength, QuotaWindow.fiveHours)
+        XCTAssertEqual(snap.sevenDay?.windowLength, QuotaWindow.sevenDays)
+
+        let session = ClaudeCliQuotaProbe.parseTierLine(
+            "Current session: 10% used · 21m of 5h · resets Dec 15 at 4:30pm (Europe/London)", now: now)
+        XCTAssertEqual(session?.tier.resetsAt,
+                       ISO8601DateFormatter().date(from: "2026-12-15T16:30:00Z"))
+    }
+
+    func testTierResetsFindsTheSegmentWherever() {
+        XCTAssertEqual(ClaudeCliQuotaProbe.tierResets("resets Jul 4 at 3am (UTC)"), "Jul 4 at 3am (UTC)")
+        XCTAssertEqual(ClaudeCliQuotaProbe.tierResets("day 3 of 7 · resets Dec 20 at 12am (UTC)"),
+                       "Dec 20 at 12am (UTC)")
+        XCTAssertEqual(ClaudeCliQuotaProbe.tierResets("resets Dec 20 at 12am (UTC) · on pace"),
+                       "Dec 20 at 12am (UTC)")
+        XCTAssertNil(ClaudeCliQuotaProbe.tierResets("21m of 5h"))
+    }
+
+    // A segment with no reset still leaves the percentage readable.
+    func testParseTierLineProgressWithoutReset() {
+        let parsed = ClaudeCliQuotaProbe.parseTierLine("Current week (all models): 0% used · day 3 of 7")
+        XCTAssertEqual(parsed?.tier.utilization, 0)
+        XCTAssertNil(parsed?.tier.resetsAt)
+    }
+
+    // Only buckets we don't map: no numbers, so a soft-fail, which lets fetch()
+    // fall back to Claude Code's cache instead of reporting an empty snapshot.
+    func testParseResultTextSoftFailWhenOnlyUnmappedBuckets() {
+        let text = """
+        Current week (Fable): 0% used · resets Dec 20 at 12am (Europe/London)
+        Current month (experimental): 50% used · resets Aug 1 at 12am (UTC)
+        """
+        guard case .softFail = ClaudeCliQuotaProbe.parseResultText(text) else {
+            return XCTFail("Expected .softFail")
+        }
+    }
+
     // MARK: - parseEnvelope
 
     func testParseEnvelopeUnwrapsResultField() {

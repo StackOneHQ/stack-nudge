@@ -2571,7 +2571,7 @@ final class PanelController: NSObject, NSApplicationDelegate, PanelKeyDelegate,
         // Claude quota comes from the `claude` CLI (`claude --print /usage`),
         // which reads its own keychain, or from Claude Code's cache of the same
         // answer in ~/.claude.json — our process never touches the keychain or
-        // hits Anthropic's API directly. A soft-fail (no bucket lines, and no
+        // hits Anthropic's API directly. A soft-fail (no bucket line we map, and no
         // newer reading in the cache) holds the prior snapshot; a hard-fail (no
         // `claude` on PATH, spawn/timeout, or unparseable envelope) surfaces an
         // error in the Usage tab. A login switch drops the held snapshot first.
