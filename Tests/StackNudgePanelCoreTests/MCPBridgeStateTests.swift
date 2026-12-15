@@ -210,18 +210,27 @@ final class MCPBridgeReconnectTests: XCTestCase {
         }
     }
 
-    // An app that accepts one bridge and never reads from it.
-    private func listen(at path: String) -> Int32 {
-        let fd = socket(AF_UNIX, SOCK_STREAM, 0)
+    // An app that accepts one bridge and never reads from it. Darwin's names
+    // are spelled out because XCTestCase, an NSObject, has its own bind.
+    // accept gives up after a few seconds, so a bridge that never connects
+    // fails the test rather than hanging the run.
+    private func listen(at path: String) throws -> Int32 {
+        let fd = Darwin.socket(AF_UNIX, SOCK_STREAM, 0)
+        XCTAssertGreaterThanOrEqual(fd, 0)
         var addr = sockaddr_un()
         addr.sun_family = sa_family_t(AF_UNIX)
         withUnsafeMutableBytes(of: &addr.sun_path) { dst in
             path.utf8CString.withUnsafeBytes { src in _ = memcpy(dst.baseAddress, src.baseAddress, src.count) }
         }
-        _ = withUnsafePointer(to: &addr) {
-            $0.withMemoryRebound(to: sockaddr.self, capacity: 1) { bind(fd, $0, socklen_t(MemoryLayout<sockaddr_un>.size)) }
+        let bound = withUnsafePointer(to: &addr) {
+            $0.withMemoryRebound(to: sockaddr.self, capacity: 1) {
+                Darwin.bind(fd, $0, socklen_t(MemoryLayout<sockaddr_un>.size))
+            }
         }
-        Darwin.listen(fd, 1)
+        XCTAssertEqual(bound, 0)
+        XCTAssertEqual(Darwin.listen(fd, 1), 0)
+        var timeout = timeval(tv_sec: 5, tv_usec: 0)
+        setsockopt(fd, SOL_SOCKET, SO_RCVTIMEO, &timeout, socklen_t(MemoryLayout<timeval>.size))
         return fd
     }
 
@@ -229,7 +238,7 @@ final class MCPBridgeReconnectTests: XCTestCase {
     // everything the app writes, though its own writes to the app are stuck.
     func testAWriteTheAppWontReadDoesntStopItsAnswers() throws {
         let path = "/tmp/sn-mcp-\(UUID().uuidString.prefix(8)).sock"
-        let listener = listen(at: path)
+        let listener = try listen(at: path)
         defer { close(listener); unlink(path) }
         let clientIn = Pipe()
         let clientOut = Pipe()
@@ -240,7 +249,12 @@ final class MCPBridgeReconnectTests: XCTestCase {
             close(clientOut.write)
         }.start()
         let output = Output(fd: clientOut.read)
-        let app = accept(listener, nil, nil)
+        let app = Darwin.accept(listener, nil, nil)
+        XCTAssertGreaterThanOrEqual(app, 0, "the bridge never connected")
+        guard app >= 0 else {
+            close(clientIn.write)
+            return
+        }
         defer { close(app) }
         let padding = String(repeating: "x", count: 64 * 1024)
         let lines = 40
