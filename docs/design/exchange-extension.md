@@ -58,9 +58,10 @@ and puts it into `extensions/<id>/` before packaging. Validation refuses a
 Mach-O file committed under `extensions/`, so a binary can only come from the
 workflow, and the workflow only runs on what was merged.
 
-Toolchains are pinned: Go by `go.mod`'s `toolchain` line, libtailscale by
-`go.sum`, Xcode by the workflow. The index entry gains a `build` object with the
-commit and each binary's CDHash, and the release notes list both. Anyone can
+Versions are pinned: libtailscale by its `require` line in `go.mod`, checked
+against `go.sum`, and Go and Xcode by exact versions in the workflow. The index
+entry gains a `build` object with the commit, the Go and Xcode versions and
+each binary's CDHash, and the release notes list them. Anyone can
 check an installed binary with `codesign -dvvv` against the release. Builds
 aren't reproducible byte for byte, so the CDHash is what ties a binary to a
 release, and the release to its commit.
@@ -81,9 +82,10 @@ Twice, refusing with a reason in Settings → Extensions like any other refusal:
    architectures, and a requirement of Apple's anchor, a Developer ID
    Application leaf, and the app's own team ID. The app reads its team from its
    own signature, so no ID is written into the code.
-2. **Before every start**, the same check on `run` if it's a Mach-O file, so a
-   binary changed on disk after install is refused rather than run. It hashes
-   the file, which is a few tens of milliseconds for a binary this size, once
+2. **Before every start**, the same check on every Mach-O file the install
+   found, by path, so a binary changed on disk after install is refused rather
+   than run, whether `run` is the binary or a script that starts it. It hashes
+   each file, which is a few tens of milliseconds for a binary this size, once
    per start.
 
 Reasons read as "Its binary isn't signed by StackOne", "Binaries only install
@@ -116,7 +118,17 @@ The one new thing the app does on an extension's behalf: write a note into a
 running agent session, which starts a turn with it. It's the most sensitive
 grant there is, since a note is text from another Mac that an agent then acts
 on. So the app keeps everything that decides whether a note goes in and what it
-says around it, and the extension never sees a session's socket.
+says around it, and the protocol never gives the extension a session's socket.
+
+That's a protocol boundary, not a sandbox. A service runs as the user, so a
+trusted extension could read `~/.claude/sessions` and write to a socket
+itself, as could any other process of the user's, which is also why the
+socket check below doesn't try to stop a process of the user's standing in for
+Claude. What the grant gives is a path where a well-behaved extension never
+needs to: the app decides, frames and audits each note. Review and the trusted
+tier are what keep an extension on that path, as they are for any binary it
+runs. For the same reason the note isn't checked against the row the user
+pressed on, since an extension that wanted to mislead could skip the app.
 
 ### How a session takes a note
 
@@ -169,7 +181,9 @@ In this order, each with a reason the extension can show:
 - no `session:deliver` grant, or a request that's malformed
 - `feed` isn't this extension's event, doesn't name this `session`, or its
   action wasn't sent by the user in the last two minutes; each sent action
-  allows one delivery, and a restart forgets them
+  allows one delivery, and a restart forgets them. The press is kept against
+  Claude Code's own session id as well as the handle, since the handle is the
+  pid and a new session can reuse it
 - the session has ended, isn't Claude Code, or has no checked socket
 - a title over 256 characters, a body over 16 KB, another field over 256, a
   reply key that isn't 16 to 64 of `A-Z a-z 0-9`, or a reply `tool` that isn't
