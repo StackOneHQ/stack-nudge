@@ -532,10 +532,12 @@ extensions, and remove the copy installed from there first.
 
 A tier is how far the app trusts an extension: `view`, `service` or `trusted`.
 The manifest says what an extension asks for; the tier says what it can have.
-A service extension needs at least `service`, and `trusted` adds signals and
-hardware capabilities such as `bluetooth` and `localnetwork` (Bonjour and
-connections to other Macs on the network, under the `_stacknudge._tcp` type the
-app declares). The full table is in the design
+A service extension needs at least `service`, and `trusted` adds signals,
+`session:deliver`, and the hardware capabilities `bluetooth` and `localnetwork`
+(Bonjour and connections to other Macs on the network, under the
+`_stacknudge._tcp` type the app declares). Those two are declarations for
+review and the install prompt, not gates: an extension's process runs on the
+app's macOS permissions whether it declared them or not. The full table is in the design
 note, under "Privilege tiers".
 
 The tier is the reviewers' call, not the extension's, so it lives outside the
@@ -710,7 +712,9 @@ whenever a setting changes, from Settings or an MCP client.
 ## Passing notes into agent sessions
 
 A `trusted` extension with `session:deliver` can have the app write a note into
-a running Claude Code session, which starts a turn with it. The user always
+a running Claude Code session, which starts a turn with it. It needs `feed` for
+the row the user presses and `event:session` for the sessions' handles as
+well. The user always
 asks for it: the extension posts a feed event that names the session, by the
 handle `event:session` gave it, with an action.
 

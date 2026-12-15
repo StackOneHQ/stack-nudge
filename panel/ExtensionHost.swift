@@ -757,8 +757,8 @@ final class ExtensionHost: ObservableObject {
             }
             guard let object = try? JSONSerialization.jsonObject(with: data) as? [String: Any] else { return }
             onMCPEvent?(ExtensionMCP.toolName(id, name), object, eventID)
-        case .deliver(let request):
-            deliver(request, from: id)
+        case .deliver(let request, let generation):
+            deliver(request, generation: generation, from: id)
         case .degraded(let why):
             log(id, "degraded \u{2014} \(why)")
         case .problem(let why):
@@ -865,11 +865,11 @@ final class ExtensionHost: ObservableObject {
     // event for this very session, the session is a live Claude Code session
     // with a checked socket, the note fits, and the session isn't being
     // flooded. Then the app frames the note and writes it in.
-    private func deliver(_ request: SessionDelivery.Request, from id: String) {
+    private func deliver(_ request: SessionDelivery.Request, generation: Int, from id: String) {
         guard let service = running[id] else { return }
         let refuse = { [weak self] (why: String) in
             self?.log(id, "delivery \(request.id) refused \u{2014} \(why)")
-            service.supervisor.answerDelivery(id: request.id, refusal: why)
+            service.supervisor.answerDelivery(id: request.id, refusal: why, generation: generation)
         }
         let target = deliveryTarget(request.session)
         if let why = deliveryGate.takePress(extensionID: id, feed: request.feed, session: request.session,
@@ -891,15 +891,17 @@ final class ExtensionHost: ObservableObject {
         }
         if let why = deliveryGate.admit(session: request.session, at: now()) { return refuse(why) }
         let name = service.manifest.name
-        let text = SessionDelivery.frame(request.note, extensionName: name, replyTool: replyTool)
+        guard let fence = SessionDelivery.randomHex(6) else { return refuse("Couldn't make the note's fence.") }
+        let text = SessionDelivery.frame(request.note, extensionName: name, replyTool: replyTool, fence: fence)
         passNote(text, socket, target.pid) { [weak self] failure in
             guard let self else { return }
             self.onDelivery(DeliveryRecord(extensionID: id, extensionName: name, session: target.label,
                                            title: request.note.title, failure: failure))
             self.log(id, "delivery \(request.id) into \(target.handle) \(failure.map { "failed \u{2014} \($0)" } ?? "went in")")
-            // Answered only to the process that asked.
+            // Answered only to the process that asked: the token for this
+            // run of the extension, the generation for this process within it.
             guard self.running[id]?.token == service.token else { return }
-            service.supervisor.answerDelivery(id: request.id, refusal: failure)
+            service.supervisor.answerDelivery(id: request.id, refusal: failure, generation: generation)
         }
     }
 

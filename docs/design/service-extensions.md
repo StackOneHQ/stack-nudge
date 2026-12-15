@@ -200,7 +200,7 @@ no capability. Additive: an extension that predates it skips the type.
   minute. The app frames the note, so the agent reads it as a teammate's and
   not the user's, and the extension never sees the socket. Each one that
   reaches the socket leaves a line in Events. See
-  [exchange-extension.md](exchange-extension.md), "session:deliver".
+  [extensions.md](../extensions.md#passing-notes-into-agent-sessions).
 
 Limits: a `document` line up to 8 MB, any other line up to 64 KB, and at most 20
 messages a second on average. Past

@@ -306,6 +306,26 @@ final class ServiceSupervisorTests: XCTestCase {
         XCTAssertEqual(s.state, .broken(.unresponsive("stopped answering pings (no pong within 10 s)")))
     }
 
+    // A note's write can finish after the process that asked for it has been
+    // replaced, and the new one may have its own request with the same id.
+    func testADeliveryIsAnsweredOnlyToTheProcessThatAskedForIt() {
+        let s = running(granted: [.sessionDeliver])
+        let ask = #"{"type":"deliver","id":"d-1","feed":"note-1","session":"claude-42","note":{"title":"T","body":"B","from":"Sam"}}"#
+        spawner.last.say(ask)
+        guard case .deliver(_, let first)? = events.last else { return XCTFail("\(events)") }
+        s.answerDelivery(id: "d-1", refusal: nil, generation: first)
+        XCTAssertEqual(spawner.last.types.last, "delivered")
+
+        spawner.last.say(ask)
+        guard case .deliver(_, let asked)? = events.last else { return XCTFail("\(events)") }
+        spawner.last.exit()
+        clock.advance(1)
+        spawner.last.ready()
+        XCTAssertEqual(s.state, .running)
+        s.answerDelivery(id: "d-1", refusal: nil, generation: asked)
+        XCTAssertFalse(spawner.last.types.contains("delivered"), "the new process never asked")
+    }
+
     func testAnsweredPingsKeepItRunning() {
         let s = running()
         for _ in 0..<5 {

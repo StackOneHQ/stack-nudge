@@ -659,8 +659,8 @@ enum ConfigKind: Equatable {
 }
 
 // What an extension may ask the app for. The app can only enforce what passes
-// through it (signals, events and feed events) and refuses those unless they
-// were granted. `bluetooth` and `localnetwork` are declarations for review and
+// through it (signals, events, feed events, MCP and notes into sessions) and
+// refuses those unless they were granted. `bluetooth` and `localnetwork` are declarations for review and
 // the install prompt, not gates: a child process inherits the app's TCC access
 // whether it declared it or not.
 enum ExtensionCapability: String, CaseIterable, Equatable {
