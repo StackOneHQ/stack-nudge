@@ -4,6 +4,13 @@ All notable changes to stack-nudge are documented in this file.
 
 The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html). Pre-1.0, breaking changes bump the **minor** version.
 
+## [2.14.0](https://github.com/StackOneHQ/stack-nudge/compare/v2.13.3...v2.14.0) (2026-12-15)
+
+
+### Features
+
+* **extensions:** a catalogue can be a folder on this Mac ([#320](https://github.com/StackOneHQ/stack-nudge/issues/320)) ([58bd18a](https://github.com/StackOneHQ/stack-nudge/commit/58bd18ac9d6fccca9c7381d8c98f90beccfc39d9))
+
 ## [2.13.3](https://github.com/StackOneHQ/stack-nudge/compare/v2.13.2...v2.13.3) (2026-12-06)
 
 
