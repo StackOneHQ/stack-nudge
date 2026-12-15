@@ -170,7 +170,7 @@ final class SessionDeliveryTests: XCTestCase {
     // MARK: - The app's side
 
     private func session(_ pid: Int, agent: String = "claude", socket: String? = "/tmp/cc-socks/42.sock",
-                         status: SessionStatus = .active, name: String? = nil, instance: String? = nil) -> Session {
+                         status: SessionStatus = .active, name: String? = nil, instance: String? = "5f0c") -> Session {
         Session(id: pid, pid: pid, agent: agent, projectPath: "/src/api", projectName: "api",
                 terminalPID: nil, terminalApp: nil, elapsed: nil, customName: name, status: status,
                 claudeSessionID: instance, messagingSocket: socket)
@@ -178,7 +178,8 @@ final class SessionDeliveryTests: XCTestCase {
 
     func testAHandleNamesARunningSessionInTheAppsOwnWords() {
         let sessions = [session(42, name: "Schema work", instance: "5f0c"), session(43, status: .finished(at: Date())),
-                        session(44, agent: "codex", name: "Codex work"), session(45, socket: nil, name: "Old CLI")]
+                        session(44, agent: "codex", name: "Codex work"), session(45, socket: nil, name: "Old CLI"),
+                        session(46, socket: "/tmp/cc-socks/46.sock", name: "No id", instance: nil)]
         XCTAssertEqual(SessionDelivery.target("claude-42", in: sessions),
                        DeliveryTarget(handle: "claude-42", pid: 42, agent: "claude", label: "Schema work",
                                       socket: "/tmp/cc-socks/42.sock", instance: "5f0c", ended: false))
@@ -187,6 +188,7 @@ final class SessionDeliveryTests: XCTestCase {
         XCTAssertEqual(SessionDelivery.rowLabel("claude-99", in: sessions), "into an ended session")
         XCTAssertEqual(SessionDelivery.rowLabel("codex-44", in: sessions), "Codex work can't take notes")
         XCTAssertEqual(SessionDelivery.rowLabel("claude-45", in: sessions), "Old CLI can't take notes")
+        XCTAssertEqual(SessionDelivery.rowLabel("claude-46", in: sessions), "No id can't take notes")
         XCTAssertNil(SessionDelivery.target("codex-42", in: sessions))
     }
 
@@ -309,8 +311,9 @@ final class SessionDeliveryTests: XCTestCase {
 
     func testTheSessionHasToBeALiveClaudeSessionWithASocket() {
         let host = host(sessions: [session(42, status: .finished(at: Date())), session(43, agent: "codex"),
-                                   session(44, socket: nil)])
-        for (id, handle) in [("d-1", "claude-42"), ("d-2", "codex-43"), ("d-3", "claude-44"), ("d-4", "claude-45")] {
+                                   session(44, socket: nil), session(46, socket: "/tmp/cc-socks/46.sock", instance: nil)])
+        for (id, handle) in [("d-1", "claude-42"), ("d-2", "codex-43"), ("d-3", "claude-44"), ("d-4", "claude-45"),
+                             ("d-5", "claude-46")] {
             press(host, session: handle)
             deliver(id, session: handle)
         }
@@ -319,6 +322,7 @@ final class SessionDeliveryTests: XCTestCase {
             "refused d-2: Only Claude Code sessions can take notes.",
             "refused d-3: That session can't take notes.",
             "refused d-4: That session has ended.",
+            "refused d-5: That session can't take notes.",
         ])
         XCTAssertTrue(passed.isEmpty)
     }

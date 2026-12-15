@@ -247,7 +247,9 @@ enum SessionDelivery {
     // ⏎ would pass the note, in the app's words, or that it can't.
     static func rowLabel(_ handle: String, in sessions: [Session]) -> String {
         guard let target = target(handle, in: sessions), !target.ended else { return "into an ended session" }
-        guard target.agent == "claude", target.socket != nil else { return "\(target.label) can't take notes" }
+        guard target.agent == "claude", target.socket != nil, target.instance != nil else {
+            return "\(target.label) can't take notes"
+        }
         return "into \(target.label)"
     }
 
@@ -286,6 +288,8 @@ struct DeliveryGate {
     // The user pressed ⏎ on an extension's feed event that names a session.
     // Each press allows one delivery, into that session and not a later one
     // that has its pid: `instance` is the session's own id (DeliveryTarget).
+    // A session without one can't be told from a later one, so the host
+    // refuses it before the write.
     mutating func pressed(extensionID: String, feed: String, session: String, instance: String?,
                           at now: TimeInterval) {
         presses.removeAll { now - $0.at > Self.window }

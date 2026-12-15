@@ -880,7 +880,7 @@ final class ExtensionHost: ObservableObject {
             return refuse("That session has ended.")
         }
         guard target.agent == "claude" else { return refuse("Only Claude Code sessions can take notes.") }
-        guard let socket = target.socket else { return refuse("That session can't take notes.") }
+        guard let socket = target.socket, target.instance != nil else { return refuse("That session can't take notes.") }
         if let why = SessionDelivery.problem(with: request.note) { return refuse(why) }
         var replyTool: String?
         if let reply = request.note.reply {
