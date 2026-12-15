@@ -1,8 +1,14 @@
 # The direct exchange as an extension
 
-Status: proposed. `session:deliver` is built on `feat/session-deliver`; the rest
-isn't. The direct exchange runs today only on the `feat/direct-exchange-poc`
-branch, built into the app. This note covers the
+Status: partly built. `session:deliver` and `localnetwork` are on
+`feat/session-deliver`. The extension is on the internal marketplace's
+`feat/exchange-extension`: the branch's codec, store, engine, transport and
+key, over Bonjour or an address set by hand, with no tailnet and no scanner.
+Macs pair from its tab by comparing a code (Pairing, below), as many as the
+store holds. Until the release workflow signs binaries it compiles itself on
+first start, as Away does, and makes its key from `run`. The binary checks
+below aren't built. Two Macs have paired, sent a note and had a reply back
+through it. This note covers the
 three things the app needs before it can move into a service extension in
 StackOneHQ/stack-nudge-internal-marketplace: running a signed binary from a
 catalogue, writing a note into an agent session (`session:deliver`), and the
@@ -222,6 +228,27 @@ signed handover from the app's key could come later if more Macs are paired by
 then. The trust seal works as it does on the branch, sealed with the
 extension's key instead of the app's, and only the extension can raise it.
 
+## Pairing
+
+On the branch a Mac pairs by pasting the other's card, and pairing a second
+Mac unpairs the first. The extension pairs from its tab instead, with any
+number of Macs up to the store's limit.
+
+Each Mac advertises its exchange name in the Bonjour TXT record, and the tab
+lists the Macs it can see. The user presses `⏎` on the other Mac's row on
+both Macs; until then each refuses the other's certificate. The Mac with the
+smaller node id dials, as it does for the exchange itself, on the same port
+and its own connection. Over the mTLS connection the dialler commits to a
+random number (its SHA-256), the listener sends its number, and the dialler
+reveals its own. Both Macs show a six-digit code from SHA-256 over both
+certificates and both numbers, and pin each other once the user has pressed
+`⏎` on "Codes match" on both. The commit stops either side choosing its
+number after seeing the other's, so a Mac in the middle can't steer the two
+codes to match. A pairing nobody finishes ends after two minutes.
+
+The card stays as the fallback for a Mac Bonjour can't see, such as across a
+VPN. Unpairing is on the tab, one Mac at a time.
+
 ## What moves where
 
 | On the branch | In the extension | In the app |
@@ -234,6 +261,7 @@ extension's key instead of the app's, and only the extension can raise it.
 | `SessionRoster` | from `event:session` | |
 | `exchange-send`, `exchange-roster`, `exchange-reply` | MCP tools | |
 | `PeerExchangeView` | documents on its tab, feed events | |
+| pairing by card | by code on its tab, the card as a fallback | |
 | `ClaudeSessionInbox` framing and socket write | | `session:deliver` |
 | `SocketClaim` | | the sidecar check above |
 | `NSLocalNetworkUsageDescription`, Bonjour type | | Info.plist, `localnetwork` |
@@ -247,7 +275,7 @@ extension's key instead of the app's, and only the extension can raise it.
    with a test extension that's only a signed binary.
 4. The port, in the internal marketplace.
 5. The branch closes once two Macs pair, a note goes across and a reply comes
-   back, all through the extension.
+   back, all through the extension. Done over Bonjour; the tailnet is next.
 
 ## Open questions
 
