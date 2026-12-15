@@ -519,7 +519,8 @@ that keeps the version needs the extension removed and installed again.
 
 Ids go to the first source that lists them, as for any other source. The app's
 own catalogue is always first, so to try a change to one of its extensions, give
-your copy another id. Among the other catalogues the setting's order decides, so
+your copy another id, or copy its directory into `~/.stack-nudge/extensions/<id>`
+by hand. Among the other catalogues the setting's order decides, so
 list the folder before `StackOneHQ/stack-nudge-internal-marketplace` to try a
 change to one of its extensions, and remove the copy installed from there first.
 
