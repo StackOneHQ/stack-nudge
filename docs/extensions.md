@@ -484,7 +484,7 @@ adding a catalogue to that list is a change to the app.
 ### A catalogue in a folder
 
 A source can also be a folder on this Mac, written as a path starting with `/`
-or `~/`. It's for trying an extension before raising it as a pull request, or for
+or `~/`, with no comma in it (the setting is comma separated). It's for trying an extension before raising it as a pull request, or for
 keeping a set of your own that never gets published. The folder holds what a
 release would publish, which is what `package` writes in a catalogue's checkout
 (the marketplace, the internal marketplace, or anything made from the template):
@@ -494,7 +494,7 @@ scripts/package-extensions.sh package          # writes dist/extensions
 ```
 
 ```
-STACKNUDGE_EXTENSIONS_SOURCES=StackOneHQ/stack-nudge-internal-marketplace,~/stackone/stack-nudge-internal-marketplace/dist/extensions
+STACKNUDGE_EXTENSIONS_SOURCES=~/stackone/stack-nudge-internal-marketplace/dist/extensions,StackOneHQ/stack-nudge-internal-marketplace
 ```
 
 Point it at the packaged folder, not at the checkout or its `extensions/`. The

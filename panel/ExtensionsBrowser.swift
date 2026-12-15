@@ -48,10 +48,12 @@ final class ExtensionCatalog: ObservableObject {
     }
     @Published private(set) var sourceSyncs: [String: SourceSync] = [:]
 
-    // Lowercased because GitHub names are. Two folders whose paths differ
-    // only in case share a key, and on a Mac's default disk they are the same
-    // folder anyway.
-    static func syncKey(_ slug: String) -> String { slug.lowercased() }
+    // A repository's lowercased, because GitHub compares names without case.
+    // A folder's as it is: on a case-sensitive volume two paths that differ
+    // only in case are two folders.
+    static func syncKey(_ slug: String) -> String {
+        ExtensionSource(slug: slug)?.folder != nil ? slug : slug.lowercased()
+    }
     // The extra source each installed extension came from, id -> owner/repo
     // or a folder's path.
     // Read again whenever the catalogue loads or an install or removal lands,
@@ -1085,9 +1087,13 @@ struct ExtensionsView: View {
                         Text(row.name).font(.subheadline).lineLimit(1)
                         // Which catalogue offers it, when it isn't the app's
                         // own: an internal extension should look like one.
+                        // A folder's path is cut from the front, keeping
+                        // the end that tells two folders apart; owner/repo
+                        // from the back, keeping the owner.
                         if let source = row.source {
                             Text(ExtensionSource.label(source)).font(.caption2).foregroundStyle(.tertiary)
-                                .lineLimit(1).truncationMode(.head)
+                                .lineLimit(1)
+                                .truncationMode(ExtensionSource(slug: source)?.folder != nil ? .head : .tail)
                         }
                     }
                     let line = row.refusedReason ?? row.description

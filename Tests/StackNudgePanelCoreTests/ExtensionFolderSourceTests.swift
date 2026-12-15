@@ -69,7 +69,7 @@ final class ExtensionFolderSourceTests: XCTestCase {
 
     // Only the user's own home is expanded, and the setting is one line.
     func testAnythingElseIsNotAFolder() {
-        for bad in ["~someone/x", "relative/path/x", "/a/b\nKEY=x", "/a\u{0}b"] {
+        for bad in ["~someone/x", "relative/path/x", "/a/b\nKEY=x", "/a\u{0}b", "/Users/me/Notes, 2026/dist"] {
             XCTAssertNil(ExtensionSource(slug: bad)?.folder, bad.debugDescription)
         }
     }
@@ -92,6 +92,17 @@ final class ExtensionFolderSourceTests: XCTestCase {
         let home = fileManager.homeDirectoryForCurrentUser.path
         XCTAssertEqual(ExtensionSource.adding("~/dist/", to: "a/b"), .success("a/b,\(home)/dist"))
         XCTAssertEqual(ExtensionSource.adding("~/dist", to: "\(home)/dist"), .failure(.alreadyAdded))
+    }
+
+    // Saved, a comma would split one folder into two entries.
+    func testAFolderWithACommaIsNotAdded() {
+        XCTAssertEqual(ExtensionSource.adding("/Users/me/Notes, 2026/dist", to: nil), .failure(.notOwnerRepo))
+    }
+
+    // GitHub names compare without case, paths on a case-sensitive volume don't.
+    func testAFoldersSyncKeyKeepsItsCase() {
+        XCTAssertEqual(ExtensionCatalog.syncKey("/Users/me/Dist"), "/Users/me/Dist")
+        XCTAssertEqual(ExtensionCatalog.syncKey("StackOneHQ/Repo"), "stackonehq/repo")
     }
 
     func testAFolderIsLabelledFromHome() {
@@ -190,6 +201,27 @@ final class ExtensionFolderSourceTests: XCTestCase {
 
         XCTAssertEqual(actual, .success("derby"))
         XCTAssertTrue(fileManager.fileExists(atPath: "\(root)/derby/manifest.json"))
+    }
+
+    // The index and the package agree, and the sidecar beside them doesn't:
+    // the sidecar is the one that counts.
+    func testAPackageThatDoesNotMatchTheFoldersSidecarIsNotInstalled() {
+        let payload = Data("a plausible tarball".utf8)
+        let hash = ExtensionInstaller.sha256Hex(payload)
+        let other = ExtensionInstaller.sha256Hex(Data("something else".utf8))
+        write("extension-derby-1.0.0.tar.gz", payload)
+        write("extension-derby-1.0.0.tar.gz.sha256", Data("\(other)  extension-derby-1.0.0.tar.gz\n".utf8))
+        let target = ExtensionInstaller.IndexEntry(id: "derby", name: "Derby", version: "1.0.0", description: "",
+                                                   asset: "extension-derby-1.0.0.tar.gz", sha256: hash,
+                                                   requires: [], config: [])
+
+        let actual = ExtensionInstaller.install(target, from: ExtensionInstaller.folderSources(folder),
+                                                into: folder + "/installed",
+                                                listArchive: { _ in XCTFail("listed before verifying"); return nil },
+                                                extract: { _, _ in XCTFail("extracted before verifying"); return false })
+
+        XCTAssertEqual(actual, .failure(.checksumMismatch(expected: other, actual: hash)))
+        XCTAssertFalse(fileManager.fileExists(atPath: folder + "/installed/derby"))
     }
 
     func testAPackageTheFolderDoesNotHoldIsNotInstalled() {

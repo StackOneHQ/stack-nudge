@@ -150,11 +150,13 @@ struct ExtensionSource: Equatable, Hashable {
     // A folder as the setting may write it, made absolute. ~ is the home
     // directory and nobody else's (~someone/ isn't expanded, so it is
     // refused with every other path that doesn't start with /). A line break
-    // or other control character is refused: the setting is one line of the
-    // config file.
+    // or other control character is refused, since the setting is one line of
+    // the config file, and so is a comma, which the setting splits entries on:
+    // saved, it would come back as two entries.
     static func folderPath(_ text: String,
                            home: String = FileManager.default.homeDirectoryForCurrentUser.path) -> String? {
-        guard !text.unicodeScalars.contains(where: { CharacterSet.controlCharacters.contains($0) })
+        guard !text.contains(","),
+              !text.unicodeScalars.contains(where: { CharacterSet.controlCharacters.contains($0) })
         else { return nil }
         let expanded = text == "~" ? home : text.hasPrefix("~/") ? home + text.dropFirst() : text
         guard expanded.hasPrefix("/") else { return nil }
@@ -197,7 +199,8 @@ struct ExtensionSource: Equatable, Hashable {
             switch self {
             case .notOwnerRepo:
                 return "That isn't a repository or a folder. Write a repository as owner/repo, like "
-                    + "StackOneHQ/stack-nudge-internal-marketplace, and a folder as a path starting with / or ~/."
+                    + "StackOneHQ/stack-nudge-internal-marketplace, and a folder as a path starting with / or ~/, "
+                    + "with no comma in it."
             case .builtIn:      return "\(ExtensionSource.builtIn.slug) is always read. It doesn't need adding."
             case .alreadyAdded: return "That catalogue is already in the list."
             }
