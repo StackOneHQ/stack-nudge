@@ -52,7 +52,7 @@ enum PanelMode: Hashable {
     // The extension browser. Absent from orderedTabs like .phrases: it is a
     // sub-page of Settings, not a tab.
     case extensions
-    // Settings → Extensions → Other catalogues: the extra repositories the
+    // Settings → Extensions → Other catalogues: the extra repositories and folders the
     // browser reads. Another sub-page of Settings.
     case extensionSources
     // Confirmation step after the user clicks the "Update available" row.

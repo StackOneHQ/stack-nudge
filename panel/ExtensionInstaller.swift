@@ -47,9 +47,10 @@ enum ExtensionInstaller {
         // "view" or "service", as the manifest says; nil from an older index.
         var mode: String? = nil
         // Which source listed it: nil for the app's own catalogue, otherwise the
-        // extra source's owner/repo. The host stamps it after parsing and the
-        // index can't carry it (it is not in CodingKeys), so one source's index
-        // can't claim an entry belongs to another.
+        // extra source's slug (owner/repo, or a folder's path). The host stamps
+        // it after parsing and the index can't carry it (it is not in
+        // CodingKeys), so one source's index can't claim an entry belongs to
+        // another.
         var source: String? = nil
 
         private enum CodingKeys: String, CodingKey {
@@ -76,6 +77,8 @@ enum ExtensionInstaller {
         case downloadFailed(String)
         case catalogueUnavailable
         case sourceUnavailable(String, signedIn: Bool)
+        case folderUnreadable(String)
+        case folderHasNoIndex(String)
         case installedFromElsewhere(String)
         case extractFailed(String)
         case installFailed(String)
@@ -112,6 +115,12 @@ enum ExtensionInstaller {
                         + "GitHub account can see it."
                     : "couldn't read its latest release. If it's private, sign in to "
                         + "GitHub in Settings or with the gh CLI."
+            case .folderUnreadable:
+                // Shown after the folder's path, like sourceUnavailable.
+                return "couldn't read the folder. Check that it's there."
+            case .folderHasNoIndex:
+                return "there's no \(indexAssetName) in it. Name the folder that "
+                    + "scripts/package-extensions.sh package writes to, dist/extensions by default."
             case .installedFromElsewhere:
                 // Not naming where it came from: a copy put there by hand, or
                 // under STACKNUDGE_EXTENSIONS_LOCAL_TIERS, came from no
@@ -309,9 +318,10 @@ enum ExtensionInstaller {
     }
 
     struct Sources {
-        // Asset name -> download URL, from the release JSON. The installer never
-        // builds a URL itself, so a hostile index cannot point the fetch
-        // anywhere the release doesn't already publish.
+        // Asset name -> download URL, from the release JSON, or for a folder
+        // from listing it. The installer never builds a URL from the index,
+        // so a hostile index cannot point the fetch anywhere the release or
+        // the folder doesn't already hold.
         let assets: [String: URL]
         let fetch: (URL) -> Data?
     }
@@ -527,10 +537,11 @@ enum ExtensionInstaller {
     }
 
     static func isAssetAPIURL(_ url: URL, of source: ExtensionSource) -> Bool {
-        guard url.host?.lowercased() == "api.github.com", url.port == nil, url.query == nil,
+        guard let owner = source.owner, let repo = source.repo,
+              url.host?.lowercased() == "api.github.com", url.port == nil, url.query == nil,
               url.user == nil
         else { return false }
-        let prefix = "/repos/\(source.owner)/\(source.repo)/releases/assets/".lowercased()
+        let prefix = "/repos/\(owner)/\(repo)/releases/assets/".lowercased()
         let path = url.path.lowercased()
         guard path.hasPrefix(prefix) else { return false }
         let id = path.dropFirst(prefix.count)
@@ -565,12 +576,12 @@ enum ExtensionInstaller {
         // extension's tier is re-checked against: the listing from the source
         // it was installed from, which need not be the one `entries` kept.
         var listings: [IndexEntry]
-        // Extra sources that failed, owner/repo -> why. The app's own failing
+        // Extra sources that failed, slug -> why. The app's own failing
         // fails the whole fetch, as it always has.
         var unavailable: [String: String] = [:]
-        // Entries in the sources setting that aren't owner/repo.
+        // Entries in the sources setting that are neither owner/repo nor a folder.
         var ignored: [String] = []
-        // Extra sources whose release was read, owner/repo in the setting's
+        // Extra sources whose release or folder was read, slugs in the setting's
         // order: what the Other catalogues page counts as synced, an empty
         // index included.
         var read: [String] = []
@@ -628,7 +639,7 @@ enum ExtensionInstaller {
         case .failure(let failure): return .failure(failure)
         }
         let configured = ExtensionSource.configured(config)
-        let tokens = configured.sources.isEmpty ? [] : githubTokens()
+        let tokens = readsGitHub(configured.sources) ? githubTokens() : []
         let extra = configured.sources.map { source in
             (source: source, result: sourceCatalogue(source, tokens: tokens))
         }
@@ -637,13 +648,21 @@ enum ExtensionInstaller {
         return .success(merged)
     }
 
-    // Where to download an entry from: its own source's release, never
-    // another's, since the entry's asset names mean something only there.
+    // Whether any extra source is a repository. Only a repository needs a
+    // token, and reading one can ask for the keychain, so a config naming
+    // only folders reads none.
+    static func readsGitHub(_ sources: [ExtensionSource]) -> Bool {
+        sources.contains { $0.folder == nil }
+    }
+
+    // Where to download an entry from: its own source's release or folder,
+    // never another's, since the entry's asset names mean something only there.
     static func releaseSources(for entry: IndexEntry) -> Sources {
         guard let slug = entry.source else { return releaseSources() }
         guard let source = ExtensionSource(slug: slug) else {
             return Sources(assets: [:], fetch: { _ in nil })
         }
+        if let folder = source.folder { return folderSources(folder) }
         let tokens = githubTokens()
         guard let (release, token) = sourceReleaseJSON(source, tokens: tokens) else {
             return Sources(assets: [:], fetch: { _ in nil })
@@ -659,6 +678,7 @@ enum ExtensionInstaller {
     // MARK: - Extra sources
 
     static func sourceCatalogue(_ source: ExtensionSource, tokens: [String]) -> Result<[IndexEntry], Failure> {
+        if let folder = source.folder { return folderCatalogue(folder) }
         guard let (release, token) = sourceReleaseJSON(source, tokens: tokens) else {
             return .failure(.sourceUnavailable(source.slug, signedIn: !tokens.isEmpty))
         }
@@ -667,7 +687,8 @@ enum ExtensionInstaller {
     }
 
     static func sourceReleaseURL(_ source: ExtensionSource) -> URL? {
-        URL(string: "https://api.github.com/repos/\(source.owner)/\(source.repo)/releases/latest")
+        guard let owner = source.owner, let repo = source.repo else { return nil }
+        return URL(string: "https://api.github.com/repos/\(owner)/\(repo)/releases/latest")
     }
 
     // The source's latest release, and the token that read it, which is the
@@ -686,7 +707,7 @@ enum ExtensionInstaller {
 
     // The tokens a private source can be read with: the one stack-nudge's own
     // GitHub sign-in holds, then the gh CLI's, without repeats. Read only when
-    // the config names an extra source, so a Mac without one never touches
+    // the config names an extra repository, so a Mac without one never touches
     // either.
     static func githubTokens(signIn: () -> String? = GitHubAuth.token,
                              gh: () -> String? = ghToken) -> [String] {
@@ -706,6 +727,56 @@ enum ExtensionInstaller {
         return output
     }
 
+    // MARK: - Folders
+
+    // A folder holds what a release publishes, so it is read as one: its
+    // files stand in for the release's assets, by name, and the install that
+    // follows checks everything it checks for a download. Only regular files
+    // directly in the folder count. A symlink is skipped rather than
+    // followed, so an index can't name a file that lives anywhere else.
+    static func folderAssets(_ folder: String, fileManager: FileManager = .default) -> [String: URL]? {
+        guard let names = try? fileManager.contentsOfDirectory(atPath: folder) else { return nil }
+        var assets: [String: URL] = [:]
+        for name in names {
+            let path = (folder as NSString).appendingPathComponent(name)
+            guard isRegularFile(path, fileManager: fileManager) else { continue }
+            assets[name] = URL(fileURLWithPath: path)
+        }
+        return assets
+    }
+
+    // Asked again at read time, since the folder can change between listing
+    // it and reading from it.
+    static func folderGET(_ url: URL, fileManager: FileManager = .default) -> Data? {
+        guard url.isFileURL, isRegularFile(url.path, fileManager: fileManager) else { return nil }
+        return fileManager.contents(atPath: url.path)
+    }
+
+    // attributesOfItem doesn't follow a symlink, so one reads as a symlink.
+    private static func isRegularFile(_ path: String, fileManager: FileManager) -> Bool {
+        (try? fileManager.attributesOfItem(atPath: path))?[.type] as? FileAttributeType == .typeRegular
+    }
+
+    // Unlike a release, a folder without an index is a mistake rather than an
+    // empty catalogue: it is most likely the checkout rather than what was
+    // packaged from it, and saying so is more use than listing nothing.
+    static func folderCatalogue(_ folder: String, fileManager: FileManager = .default)
+        -> Result<[IndexEntry], Failure> {
+        guard let assets = folderAssets(folder, fileManager: fileManager) else {
+            return .failure(.folderUnreadable(folder))
+        }
+        guard let indexURL = assets[indexAssetName] else { return .failure(.folderHasNoIndex(folder)) }
+        guard let data = folderGET(indexURL, fileManager: fileManager) else {
+            return .failure(.downloadFailed(indexAssetName))
+        }
+        return parseIndex(data)
+    }
+
+    static func folderSources(_ folder: String, fileManager: FileManager = .default) -> Sources {
+        Sources(assets: folderAssets(folder, fileManager: fileManager) ?? [:],
+                fetch: { folderGET($0, fileManager: fileManager) })
+    }
+
     // The anonymous GitHub API is rate-limited per IP — sixty an hour, shared
     // with everything else on the machine — so a 403 here is ordinary rather
     // than exceptional, and it has nothing to do with the release being absent.
@@ -722,8 +793,7 @@ enum ExtensionInstaller {
     }
 
     // The app's own catalogue's latest release, as the gh CLI names it.
-    static let builtInGHPath =
-        "repos/\(ExtensionSource.builtIn.owner)/\(ExtensionSource.builtIn.repo)/releases/latest"
+    static let builtInGHPath = "repos/\(ExtensionSource.builtIn.slug)/releases/latest"
 
     static func ghAPI(_ path: String) -> Data? {
         guard let gh = ProcessOutput.gh() else { return nil }
