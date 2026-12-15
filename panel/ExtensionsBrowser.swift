@@ -50,7 +50,9 @@ final class ExtensionCatalog: ObservableObject {
 
     // A repository's lowercased, because GitHub compares names without case.
     // A folder's as it is: on a case-sensitive volume two paths that differ
-    // only in case are two folders.
+    // only in case are two folders. On the default case-insensitive one they
+    // are one folder with two keys, which only splits its sync record; both
+    // are held to view either way.
     static func syncKey(_ slug: String) -> String {
         ExtensionSource(slug: slug)?.folder != nil ? slug : slug.lowercased()
     }

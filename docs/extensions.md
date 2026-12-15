@@ -484,8 +484,9 @@ adding a catalogue to that list is a change to the app.
 ### A catalogue in a folder
 
 A source can also be a folder on this Mac, written as a path starting with `/`
-or `~/`, with no comma in it (the setting is comma separated). It's for trying an extension before raising it as a pull request, or for
-keeping a set of your own that never gets published. The folder holds what a
+or `~/`, with no comma in it (the setting is comma separated). It's for trying
+an extension before raising it as a pull request, or for keeping a set of your
+own that never gets published. The folder holds what a
 release would publish, which is what `package` writes in a catalogue's checkout
 (the marketplace, the internal marketplace, or anything made from the template):
 
@@ -519,10 +520,13 @@ that keeps the version needs the extension removed and installed again.
 
 Ids go to the first source that lists them, as for any other source. The app's
 own catalogue is always first, so to try a change to one of its extensions, give
-your copy another id, or copy its directory into `~/.stack-nudge/extensions/<id>`
-by hand. Among the other catalogues the setting's order decides, so
-list the folder before `StackOneHQ/stack-nudge-internal-marketplace` to try a
-change to one of its extensions, and remove the copy installed from there first.
+your copy another id, or remove the installed one (`⌘⌫` in the browser) and then
+copy its directory into `~/.stack-nudge/extensions/<id>` by hand. Remove it first:
+a tier is recorded per id, so a copy put over an installed extension runs at that
+extension's tier, unreviewed. Removed first, the copy starts at `view`. Among the
+other catalogues the setting's order decides, so list the folder before
+`StackOneHQ/stack-nudge-internal-marketplace` to try a change to one of its
+extensions, and remove the copy installed from there first.
 
 ### Tiers
 
