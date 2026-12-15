@@ -210,6 +210,64 @@ final class MCPBridgeReconnectTests: XCTestCase {
         }
     }
 
+    // An app that accepts one bridge and never reads from it.
+    private func listen(at path: String) -> Int32 {
+        let fd = socket(AF_UNIX, SOCK_STREAM, 0)
+        var addr = sockaddr_un()
+        addr.sun_family = sa_family_t(AF_UNIX)
+        withUnsafeMutableBytes(of: &addr.sun_path) { dst in
+            path.utf8CString.withUnsafeBytes { src in _ = memcpy(dst.baseAddress, src.baseAddress, src.count) }
+        }
+        _ = withUnsafePointer(to: &addr) {
+            $0.withMemoryRebound(to: sockaddr.self, capacity: 1) { bind(fd, $0, socklen_t(MemoryLayout<sockaddr_un>.size)) }
+        }
+        Darwin.listen(fd, 1)
+        return fd
+    }
+
+    // The app stops reading while it writes back: the bridge still passes on
+    // everything the app writes, though its own writes to the app are stuck.
+    func testAWriteTheAppWontReadDoesntStopItsAnswers() throws {
+        let path = "/tmp/sn-mcp-\(UUID().uuidString.prefix(8)).sock"
+        let listener = listen(at: path)
+        defer { close(listener); unlink(path) }
+        let clientIn = Pipe()
+        let clientOut = Pipe()
+        Thread {
+            _ = MCPBridge.run(socketPath: path, input: clientIn.read, output: clientOut.write,
+                              hello: ["type": "hello", "parentPid": 1])
+            close(clientIn.read)
+            close(clientOut.write)
+        }.start()
+        let output = Output(fd: clientOut.read)
+        let app = accept(listener, nil, nil)
+        defer { close(app) }
+        let padding = String(repeating: "x", count: 64 * 1024)
+        let lines = 40
+
+        // Well past what a socket buffers in either direction.
+        Thread { [self] in
+            for index in 0..<lines {
+                send(["jsonrpc": "2.0", "id": index, "method": "tools/call", "params": ["pad": padding]], to: clientIn.write)
+            }
+        }.start()
+        Thread.sleep(forTimeInterval: 0.5)
+        Thread { [self] in
+            for index in 0..<lines {
+                send(["jsonrpc": "2.0", "method": "notifications/message", "params": ["n": index, "pad": padding]], to: app)
+            }
+        }.start()
+
+        var actual = 0
+        while output.next(where: { $0["method"] as? String == "notifications/message" }) != nil {
+            actual += 1
+            if actual == lines { break }
+        }
+
+        XCTAssertEqual(actual, lines)
+        close(clientIn.write)
+    }
+
     func testTheBridgeOutlivesAnAppRestart() throws {
         let path = "/tmp/sn-mcp-\(UUID().uuidString.prefix(8)).sock"
         let first = MCPServer(socketPath: path, context: MCPSessionTests.FakeContext())

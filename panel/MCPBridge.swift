@@ -83,12 +83,19 @@ enum MCPBridge {
         private let socketPath: String
         private let output: Int32
         private let hello: [String: Any]
-        // Guards state and socket, and orders writes to the app: a replay
-        // finishes before the client's next line goes to the new connection.
+        // Guards state, socket and connection. Never held across a write, so
+        // reading the app's answers never waits on a write to the app.
         private let lock = NSLock()
+        // Held for every write to the app and for closing its socket: a replay
+        // finishes before the client's next line goes to the new connection,
+        // and a socket isn't closed (and its number reused) under a write.
+        private let appWriteLock = NSLock()
         private let outputLock = NSLock()
         private var state = MCPBridgeState()
         private var socket: Int32 = -1
+        // Counts connections, so a line meant for one that has since closed
+        // isn't written to the next.
+        private var connection = 0
         private var clientGone = false
 
         init(socketPath: String, output: Int32, hello: [String: Any]) {
@@ -100,19 +107,24 @@ enum MCPBridge {
         @discardableResult
         func tryConnect() -> Bool {
             guard let fd = MCPBridge.connect(to: socketPath) else { return false }
+            appWriteLock.lock()
             lock.lock()
             let lines = state.connected(hello: hello)
-            let replayed = lines.toApp.allSatisfy { MCPBridge.writeAll(fd, $0) }
-            if replayed { socket = fd }
+            socket = fd
+            connection += 1
             lock.unlock()
-            guard replayed else {
-                Darwin.close(fd)
+            let replayed = lines.toApp.allSatisfy { MCPBridge.writeAll(fd, $0) }
+            if !replayed {
                 lock.lock()
+                socket = -1
                 let failed = state.disconnected()
                 lock.unlock()
+                Darwin.close(fd)
+                appWriteLock.unlock()
                 failed.forEach(toClient)
                 return false
             }
+            appWriteLock.unlock()
             lines.toClient.forEach(toClient)
             return true
         }
@@ -143,7 +155,9 @@ enum MCPBridge {
                 socket = -1
                 let failed = state.disconnected()
                 lock.unlock()
+                appWriteLock.lock()
                 Darwin.close(fd)
+                appWriteLock.unlock()
                 failed.forEach(toClient)
                 // A connection the app closed without a word backs off like a
                 // refused one, so a socket that accepts and drops can't spin.
@@ -162,13 +176,23 @@ enum MCPBridge {
                 line.append(0x0A)
                 lock.lock()
                 let action = state.fromClient(line)
-                if case .forward(let data) = action, socket >= 0 {
-                    // A failed write needs nothing here: the app's side reads
-                    // the close and answers what's still open.
-                    MCPBridge.writeAll(socket, data)
-                }
+                let target = (fd: socket, connection: connection)
                 lock.unlock()
-                if case .answer(let reply) = action { toClient(reply) }
+                switch action {
+                case .forward(let data) where target.fd >= 0:
+                    appWriteLock.lock()
+                    lock.lock()
+                    let stillOpen = socket == target.fd && connection == target.connection
+                    lock.unlock()
+                    // A failed write, or a connection gone since the decision,
+                    // needs nothing here: the drop answers what's still open.
+                    if stillOpen { MCPBridge.writeAll(target.fd, data) }
+                    appWriteLock.unlock()
+                case .answer(let reply):
+                    toClient(reply)
+                default:
+                    break
+                }
             }
         }
 

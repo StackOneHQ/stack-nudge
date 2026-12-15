@@ -101,6 +101,8 @@ blocking the main thread that sends it change notifications.
   stack-nudge isn't running, rather than failing the client's startup. It
   doesn't launch the app, but connects once the app opens, as after a restart.
   A `resources/subscribe` it takes meanwhile is kept and sent to the app then.
+  The client stays on the protocol revision the bridge's `initialize` gave it
+  until it restarts, even if the app would have agreed a newer one.
 - **The app restarts.** The bridge lasts as long as its client, not as long as
   the app. When the app's end closes (an update, a quit, a crash), the bridge
   answers each request the app took with it with an error, answers new ones as
@@ -112,7 +114,10 @@ blocking the main thread that sends it change notifications.
   `notifications/initialized`, and sends the client `notifications/tools/list_changed` and
   `notifications/resources/list_changed` so it fetches both lists again. A
   2026-07-28 client has no handshake to replay: its open
-  `subscriptions/listen` gets the error, and it listens again.
+  `subscriptions/listen` gets the error, and it listens again. A
+  `resources/subscribe` the app hadn't answered when it went away gets the
+  error too and isn't replayed, as for any request caught by the drop: the
+  client was told it may not have run, and subscribes again if it wants it.
 - **Both protocol revisions.** Claude Code, Codex and Claude Desktop still speak
   2025-11-25 with `initialize`, so the server answers both that and
   `server/discover`, and both `resources/subscribe` and `subscriptions/listen`.
