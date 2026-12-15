@@ -100,15 +100,16 @@ blocking the main thread that sends it change notifications.
   `initialize` itself with no tools and an `instructions` string saying
   stack-nudge isn't running, rather than failing the client's startup. It
   doesn't launch the app, but connects once the app opens, as after a restart.
+  A `resources/subscribe` it takes meanwhile is kept and sent to the app then.
 - **The app restarts.** The bridge lasts as long as its client, not as long as
   the app. When the app's end closes (an update, a quit, a crash), the bridge
   answers each request the app took with it with an error, answers new ones as
   above, and tries the socket again, from a quarter of a second up to every 5
   seconds. The app keeps a client's session on its connection, so a new app
   process knows nothing of it: on reconnecting, the bridge sends the hello
-  again, replays the client's `initialize`, `notifications/initialized` and
-  `resources/subscribe` under ids of its own, keeps the answers to those, and
-  sends the client `notifications/tools/list_changed` and
+  again, replays the client's `initialize` and `resources/subscribe` under ids
+  of its own and keeps the answers to those, replays
+  `notifications/initialized`, and sends the client `notifications/tools/list_changed` and
   `notifications/resources/list_changed` so it fetches both lists again. A
   2026-07-28 client has no handshake to replay: its open
   `subscriptions/listen` gets the error, and it listens again.

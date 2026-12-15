@@ -30,8 +30,12 @@ struct MCPBridgeState {
     // The client's initialize, as sent: replayed with a bridge id.
     private var initialize: [String: Any]?
     private var initialized = false
-    // resources/subscribe URIs, from a client on the older revision.
+    // resources/subscribe URIs, from a client on the older revision: ones
+    // the app accepted, or ones taken while it was away.
     private var subscriptions: Set<String> = []
+    // Subscribes the app hasn't answered yet, by request id: kept only if it
+    // accepts them, so one it refused isn't replayed on every reconnect.
+    private var pendingSubscribes: [(id: Any, uri: String)] = []
     // The app's requests still unanswered: on a drop, each is answered here.
     private var pending: [Any] = []
     private var replayIDs: Set<String> = []
@@ -49,15 +53,23 @@ struct MCPBridgeState {
         if method == "notifications/cancelled" {
             pending.removeAll { MCPProtocol.sameID($0, params["requestId"]) }
         }
+        let uri = params["uri"] as? String
+        if method == "resources/unsubscribe", let uri { subscriptions.remove(uri) }
         guard isConnected else {
+            // A subscribe taken while the app is away is kept for it, so the
+            // client that started before the app still hears its updates.
+            if method == "resources/subscribe", let uri, let id {
+                subscriptions.insert(uri)
+                return MCPProtocol.encode(MCPProtocol.response(id: id, result: [:])).map(FromClient.answer) ?? .drop
+            }
+            if method == "resources/unsubscribe", let id {
+                return MCPProtocol.encode(MCPProtocol.response(id: id, result: [:])).map(FromClient.answer) ?? .drop
+            }
             guard let reply = MCPBridge.notRunningReply(to: message), let data = MCPProtocol.encode(reply)
             else { return .drop }
             return .answer(data)
         }
-        if let uri = params["uri"] as? String {
-            if method == "resources/subscribe" { subscriptions.insert(uri) }
-            if method == "resources/unsubscribe" { subscriptions.remove(uri) }
-        }
+        if method == "resources/subscribe", let uri, let id { pendingSubscribes.append((id, uri)) }
         if let id, method != nil { pending.append(id) }
         return .forward(line)
     }
@@ -71,6 +83,10 @@ struct MCPBridgeState {
         else { return line }
         if let replayID = id as? String, replayIDs.remove(replayID) != nil { return nil }
         pending.removeAll { MCPProtocol.sameID($0, id) }
+        if let index = pendingSubscribes.firstIndex(where: { MCPProtocol.sameID($0.id, id) }) {
+            if message["result"] != nil { subscriptions.insert(pendingSubscribes[index].uri) }
+            pendingSubscribes.remove(at: index)
+        }
         return line
     }
 
@@ -105,6 +121,7 @@ struct MCPBridgeState {
         isConnected = false
         let dropped = pending
         pending.removeAll()
+        pendingSubscribes.removeAll()
         replayIDs.removeAll()
         return dropped.compactMap {
             MCPProtocol.encode(MCPProtocol.error(id: $0, code: MCPProtocol.internalError, message: Self.droppedRequest))

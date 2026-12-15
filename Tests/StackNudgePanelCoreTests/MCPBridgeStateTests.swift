@@ -36,6 +36,8 @@ final class MCPBridgeStateTests: XCTestCase {
                                    "params": ["uri": MCPSession.settingsURI]]))
         _ = state.fromClient(line(["jsonrpc": "2.0", "id": 2, "method": "resources/subscribe",
                                    "params": ["uri": MCPSession.sessionsURI]]))
+        _ = state.fromApp(line(["jsonrpc": "2.0", "id": 1, "result": [:] as [String: Any]]))
+        _ = state.fromApp(line(["jsonrpc": "2.0", "id": 2, "result": [:] as [String: Any]]))
         _ = state.fromClient(line(["jsonrpc": "2.0", "id": 3, "method": "resources/unsubscribe",
                                    "params": ["uri": MCPSession.sessionsURI]]))
         _ = state.disconnected()
@@ -99,6 +101,31 @@ final class MCPBridgeStateTests: XCTestCase {
         guard case .drop = note else { return XCTFail("expected a drop, got \(note)") }
     }
 
+    func testASubscribeTheAppRefusesIsNotReplayed() {
+        var state = handshaken()
+        _ = state.fromClient(line(["jsonrpc": "2.0", "id": 1, "method": "resources/subscribe",
+                                   "params": ["uri": "stacknudge://nope"]]))
+        _ = state.fromApp(line(MCPProtocol.error(id: 1, code: MCPProtocol.invalidParams, message: "Unknown resource")))
+        _ = state.disconnected()
+
+        let actual = state.connected(hello: hello).toApp.map(parse).compactMap { $0["method"] as? String }
+
+        XCTAssertFalse(actual.contains("resources/subscribe"))
+    }
+
+    func testASubscribeTakenWhileTheAppIsAwayIsSentWhenItOpens() {
+        var state = MCPBridgeState()
+        _ = state.fromClient(line(initialize))
+        let answered = state.fromClient(line(["jsonrpc": "2.0", "id": 1, "method": "resources/subscribe",
+                                              "params": ["uri": MCPSession.settingsURI]]))
+
+        let actual = state.connected(hello: hello).toApp.map(parse).filter { $0["method"] as? String == "resources/subscribe" }
+
+        guard case .answer(let reply) = answered else { return XCTFail("expected an answer, got \(answered)") }
+        XCTAssertNotNil(parse(reply)["result"])
+        XCTAssertEqual(actual.compactMap { ($0["params"] as? [String: Any])?["uri"] as? String }, [MCPSession.settingsURI])
+    }
+
     // The app was closed when the client started: the bridge shook hands
     // itself, and the app hears the same handshake when it opens.
     func testAHandshakeTheBridgeAnsweredIsReplayedWhenTheAppOpens() {
@@ -154,6 +181,7 @@ final class MCPBridgeReconnectTests: XCTestCase {
                     lock.unlock()
                     arrived.signal()
                 }
+                close(fd)
             }.start()
         }
 
@@ -177,6 +205,9 @@ final class MCPBridgeReconnectTests: XCTestCase {
         let bridge = Thread {
             _ = MCPBridge.run(socketPath: path, input: clientIn.read, output: clientOut.write,
                               hello: ["type": "hello", "claudeSessionId": "s-1", "parentPid": 1])
+            // The client closed: its output closes too, so the reader ends.
+            close(clientIn.read)
+            close(clientOut.write)
         }
         bridge.start()
         defer { close(clientIn.write) }
