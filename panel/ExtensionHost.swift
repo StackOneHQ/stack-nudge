@@ -850,7 +850,10 @@ final class ExtensionHost: ObservableObject {
     @discardableResult
     func performFeedAction(_ action: FeedAction, key: String, session: String? = nil, on id: String) -> Bool {
         guard canPerformFeedAction(for: id), let service = running[id] else { return false }
-        if let session { deliveryGate.pressed(extensionID: id, feed: key, session: session, at: now()) }
+        if let session {
+            deliveryGate.pressed(extensionID: id, feed: key, session: session,
+                                 instance: deliveryTarget(session)?.instance, at: now())
+        }
         service.supervisor.perform(feedAction: action.id, key: key)
         return true
     }
@@ -868,11 +871,12 @@ final class ExtensionHost: ObservableObject {
             self?.log(id, "delivery \(request.id) refused \u{2014} \(why)")
             service.supervisor.answerDelivery(id: request.id, refusal: why)
         }
-        if let why = deliveryGate.takePress(extensionID: id, feed: request.feed,
-                                            session: request.session, at: now()) {
+        let target = deliveryTarget(request.session)
+        if let why = deliveryGate.takePress(extensionID: id, feed: request.feed, session: request.session,
+                                            instance: target?.instance, at: now()) {
             return refuse(why)
         }
-        guard let target = deliveryTarget(request.session), !target.ended else {
+        guard let target, !target.ended else {
             return refuse("That session has ended.")
         }
         guard target.agent == "claude" else { return refuse("Only Claude Code sessions can take notes.") }
@@ -1026,6 +1030,9 @@ struct DeliveryTarget: Equatable {
     let label: String
     // Checked when the session was polled, and again before the write.
     let socket: String?
+    // Claude Code's own id for the session. A press is kept against it as well
+    // as the handle, since a handle is only the pid, and a pid can be reused.
+    let instance: String?
     let ended: Bool
 }
 

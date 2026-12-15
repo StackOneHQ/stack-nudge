@@ -87,26 +87,30 @@ final class SessionDeliveryTests: XCTestCase {
 
     func testEachPressAllowsOneDeliveryIntoTheSessionItNamedForTwoMinutes() {
         var gate = DeliveryGate()
-        XCTAssertNotNil(gate.takePress(extensionID: "exchange", feed: "note-1", session: "claude-7", at: 0))
-        gate.pressed(extensionID: "exchange", feed: "note-1", session: "claude-7", at: 0)
-        XCTAssertNotNil(gate.takePress(extensionID: "exchange", feed: "note-1", session: "claude-8", at: 1),
+        XCTAssertNotNil(gate.takePress(extensionID: "exchange", feed: "note-1", session: "claude-7", instance: "s1", at: 0))
+        gate.pressed(extensionID: "exchange", feed: "note-1", session: "claude-7", instance: "s1", at: 0)
+        XCTAssertNotNil(gate.takePress(extensionID: "exchange", feed: "note-1", session: "claude-8", instance: "s1", at: 1),
                         "not into another session")
-        XCTAssertNotNil(gate.takePress(extensionID: "other", feed: "note-1", session: "claude-7", at: 1),
+        XCTAssertNotNil(gate.takePress(extensionID: "other", feed: "note-1", session: "claude-7", instance: "s1", at: 1),
                         "not for another extension")
-        XCTAssertNotNil(gate.takePress(extensionID: "exchange", feed: "note-2", session: "claude-7", at: 1),
+        XCTAssertNotNil(gate.takePress(extensionID: "exchange", feed: "note-2", session: "claude-7", instance: "s1", at: 1),
                         "not for another event")
-        XCTAssertNil(gate.takePress(extensionID: "exchange", feed: "note-1", session: "claude-7", at: 1))
-        XCTAssertNotNil(gate.takePress(extensionID: "exchange", feed: "note-1", session: "claude-7", at: 2),
+        XCTAssertNil(gate.takePress(extensionID: "exchange", feed: "note-1", session: "claude-7", instance: "s1", at: 1))
+        XCTAssertNotNil(gate.takePress(extensionID: "exchange", feed: "note-1", session: "claude-7", instance: "s1", at: 2),
                         "spent")
 
-        gate.pressed(extensionID: "exchange", feed: "note-1", session: "claude-7", at: 10)
-        XCTAssertNotNil(gate.takePress(extensionID: "exchange", feed: "note-1", session: "claude-7", at: 131),
+        gate.pressed(extensionID: "exchange", feed: "note-1", session: "claude-7", instance: "s1", at: 10)
+        XCTAssertNotNil(gate.takePress(extensionID: "exchange", feed: "note-1", session: "claude-7", instance: "s1", at: 131),
                         "too long ago")
 
-        gate.pressed(extensionID: "exchange", feed: "note-1", session: "claude-7", at: 200)
+        gate.pressed(extensionID: "exchange", feed: "note-1", session: "claude-7", instance: "s1", at: 200)
         gate.forget(extensionID: "exchange")
-        XCTAssertNotNil(gate.takePress(extensionID: "exchange", feed: "note-1", session: "claude-7", at: 201),
+        XCTAssertNotNil(gate.takePress(extensionID: "exchange", feed: "note-1", session: "claude-7", instance: "s1", at: 201),
                         "a restarted process never saw the press")
+
+        gate.pressed(extensionID: "exchange", feed: "note-1", session: "claude-7", instance: "s1", at: 300)
+        XCTAssertNotNil(gate.takePress(extensionID: "exchange", feed: "note-1", session: "claude-7", instance: "s2", at: 301),
+                        "not into a new session that has the old one's pid")
     }
 
     func testOneSessionTakesSixNotesAMinute() {
@@ -120,17 +124,17 @@ final class SessionDeliveryTests: XCTestCase {
     // MARK: - The app's side
 
     private func session(_ pid: Int, agent: String = "claude", socket: String? = "/tmp/cc-socks/42.sock",
-                         status: SessionStatus = .active, name: String? = nil) -> Session {
+                         status: SessionStatus = .active, name: String? = nil, instance: String? = nil) -> Session {
         Session(id: pid, pid: pid, agent: agent, projectPath: "/src/api", projectName: "api",
                 terminalPID: nil, terminalApp: nil, elapsed: nil, customName: name, status: status,
-                messagingSocket: socket)
+                claudeSessionID: instance, messagingSocket: socket)
     }
 
     func testAHandleNamesARunningSessionInTheAppsOwnWords() {
-        let sessions = [session(42, name: "Schema work"), session(43, status: .finished(at: Date()))]
+        let sessions = [session(42, name: "Schema work", instance: "5f0c"), session(43, status: .finished(at: Date()))]
         XCTAssertEqual(SessionDelivery.target("claude-42", in: sessions),
                        DeliveryTarget(handle: "claude-42", pid: 42, agent: "claude", label: "Schema work",
-                                      socket: "/tmp/cc-socks/42.sock", ended: false))
+                                      socket: "/tmp/cc-socks/42.sock", instance: "5f0c", ended: false))
         XCTAssertEqual(SessionDelivery.rowLabel("claude-42", in: sessions), "into Schema work")
         XCTAssertEqual(SessionDelivery.rowLabel("claude-43", in: sessions), "into an ended session")
         XCTAssertEqual(SessionDelivery.rowLabel("claude-99", in: sessions), "into an ended session")

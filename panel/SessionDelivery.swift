@@ -232,7 +232,8 @@ enum SessionDelivery {
         guard let session = sessions.first(where: { "\($0.agent)-\($0.pid)" == handle }) else { return nil }
         return DeliveryTarget(handle: handle, pid: session.pid, agent: session.agent,
                               label: SessionLabel.displayName(for: session, fallback: session.agent),
-                              socket: session.messagingSocket, ended: session.status != .active)
+                              socket: session.messagingSocket, instance: session.claudeSessionID,
+                              ended: session.status != .active)
     }
 
     // What a feed row that names a session shows in its session chip: where
@@ -267,6 +268,7 @@ struct DeliveryGate {
         let extensionID: String
         let feed: String
         let session: String
+        let instance: String?
         let at: TimeInterval
     }
 
@@ -274,18 +276,21 @@ struct DeliveryGate {
     private var deliveries: [String: [TimeInterval]] = [:]
 
     // The user pressed ⏎ on an extension's feed event that names a session.
-    // Each press allows one delivery.
-    mutating func pressed(extensionID: String, feed: String, session: String, at now: TimeInterval) {
+    // Each press allows one delivery, into that session and not a later one
+    // that has its pid: `instance` is the session's own id (DeliveryTarget).
+    mutating func pressed(extensionID: String, feed: String, session: String, instance: String?,
+                          at now: TimeInterval) {
         presses.removeAll { now - $0.at > Self.window }
-        presses.append(Press(extensionID: extensionID, feed: feed, session: session, at: now))
+        presses.append(Press(extensionID: extensionID, feed: feed, session: session, instance: instance, at: now))
     }
 
     // The refusal for a delivery the user didn't ask for, or nil, spending the
     // press when there is one. Checked before anything about the session.
-    mutating func takePress(extensionID: String, feed: String, session: String, at now: TimeInterval) -> String? {
+    mutating func takePress(extensionID: String, feed: String, session: String, instance: String?,
+                            at now: TimeInterval) -> String? {
         presses.removeAll { now - $0.at > Self.window }
         guard let index = presses.firstIndex(where: {
-            $0.extensionID == extensionID && $0.feed == feed && $0.session == session
+            $0.extensionID == extensionID && $0.feed == feed && $0.session == session && $0.instance == instance
         }) else {
             return "That note wasn't passed on to that session in the last two minutes."
         }
