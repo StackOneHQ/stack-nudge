@@ -4,6 +4,13 @@ All notable changes to stack-nudge are documented in this file.
 
 The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html). Pre-1.0, breaking changes bump the **minor** version.
 
+## [2.14.1](https://github.com/StackOneHQ/stack-nudge/compare/v2.14.0...v2.14.1) (2026-12-15)
+
+
+### Bug Fixes
+
+* **usage:** read Claude usage lines with a progress segment ([#322](https://github.com/StackOneHQ/stack-nudge/issues/322)) ([32e632e](https://github.com/StackOneHQ/stack-nudge/commit/32e632e84b66caf5d1e2e2eba1610cf25b2fd586))
+
 ## [2.14.0](https://github.com/StackOneHQ/stack-nudge/compare/v2.13.3...v2.14.0) (2026-12-15)
 
 
