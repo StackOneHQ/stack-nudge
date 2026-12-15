@@ -36,10 +36,10 @@ struct QuotaSnapshot: Equatable {
     let planType: String?
 
     // Whether there is anything to draw. A snapshot can exist and still carry no
-    // tier: parseResultText returns .ok as soon as any "Current …" line parsed,
-    // including a bucket name we don't map yet, so "non-nil" is not the same
-    // question. Asked in two places that have to agree (which clients get a row,
-    // and whether an error replaces the bars or sits above them).
+    // tier: parseResultText soft-fails rather than return one, but the type
+    // doesn't stop anything else building one, so "non-nil" is not the same
+    // question. Asked in two places that have to agree (which clients get a
+    // row, and whether an error replaces the bars or sits above them).
     var hasTier: Bool {
         fiveHour != nil || sevenDay != nil || sevenDayOpus != nil || sevenDaySonnet != nil
     }

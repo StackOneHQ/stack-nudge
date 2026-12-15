@@ -29,9 +29,9 @@ final class QuotaSnapshotTests: XCTestCase {
         XCTAssertTrue(claude(sonnet: tier(0)).hasTier)
     }
 
-    // The shape parseResultText produces from a plan whose only bucket line is
-    // one we don't map yet ("Current month (experimental)"): .ok, a plan type,
-    // and not a single tier behind it.
+    // A snapshot with a plan type and not a single tier behind it. parseResultText
+    // used to produce this from a plan whose only bucket line is one we don't
+    // map yet; it soft-fails there now, but the type still allows it.
     func test_claude_snapshotWithNoRecognisedTier() {
         XCTAssertFalse(claude().hasTier)
     }

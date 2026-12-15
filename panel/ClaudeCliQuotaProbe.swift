@@ -11,12 +11,14 @@ import Foundation
 // Failure shapes:
 //   hardFail — `claude` not on PATH, spawn/timeout failure, or unparseable
 //              JSON envelope. PanelController falls back to the legacy probe.
-//   softFail — CLI ran fine but the server-side bucket lines are absent
-//              (rate-limited cold cache, or an account whose /usage never
-//              prints them). We back off without clearing the existing
+//   softFail — CLI ran fine but no bucket line we map parsed: the lines are
+//              absent (rate-limited cold cache, or an account whose /usage
+//              never prints them), or only name buckets we have no slot for,
+//              or are in a format this parser doesn't read. We back off without clearing the existing
 //              snapshot, 60s at first and doubling on each one in a row up to
 //              15 minutes (see softFailBackoff).
-//   ok      — at least one Current bucket line parsed.
+//   ok      — at least one bucket line we map parsed (session, all models,
+//              Opus only, Sonnet only).
 final class ClaudeCliQuotaProbe {
 
     // The account's config dir, or nil for the default login. Another dir is
@@ -359,7 +361,7 @@ final class ClaudeCliQuotaProbe {
 
     enum ParseResult {
         case ok(QuotaSnapshot)  // planType is filled in by the caller
-        case softFail           // bucket lines absent — CLI is rate-limited
+        case softFail           // no bucket line we map — rate-limited, or unread
         case hardFail           // envelope missing / unparseable
     }
 
@@ -378,13 +380,11 @@ final class ClaudeCliQuotaProbe {
         var sevenDay:   QuotaTier?
         var opus:       QuotaTier?
         var sonnet:     QuotaTier?
-        var foundAny = false
 
         for line in text.split(separator: "\n") {
             let s = String(line)
             guard s.hasPrefix("Current "),
                   let parsed = parseTierLine(s) else { continue }
-            foundAny = true
             switch parsed.name {
             case "session":              fiveHour = parsed.tier
             case "week (all models)":    sevenDay = parsed.tier
@@ -393,7 +393,14 @@ final class ClaudeCliQuotaProbe {
             default:                     continue
             }
         }
-        if !foundAny { return .softFail }
+        // Lines that parsed but name no window we map (a new bucket, or every
+        // line of a format this parser no longer reads but one) are no numbers
+        // too. Reported as .ok they replaced the snapshot with an empty one, so
+        // Claude dropped out of the Usage tab and the pill showed dashes, and
+        // the cache fallback, which only runs on a failure, never got a turn.
+        if [fiveHour, sevenDay, opus, sonnet].allSatisfy({ $0 == nil }) {
+            return .softFail
+        }
         return .ok(QuotaSnapshot(
             fiveHour:       fiveHour,
             sevenDay:       sevenDay,
@@ -404,8 +411,12 @@ final class ClaudeCliQuotaProbe {
 
     // "Current week (all models): 23% used · resets Jul 4 at 3am (Europe/London)"
     // "Current week (Sonnet only): 0% used"     ← no resets suffix on 0%
+    // "Current session: 10% used · 21m of 5h · resets Dec 15 at 4:30pm (Europe/London)"
+    //                               ↑ progress segment, Claude Code 2.1.346 on
+    // Everything after "used" is kept whole and searched for the "resets" segment
+    // in tierResets, so a segment Claude Code adds can't stop the line matching.
     private static let lineRegex = try! NSRegularExpression(
-        pattern: #"^Current (.+?): (\d+)% used(?: · resets (.+))?$"#)
+        pattern: #"^Current (.+?): (\d+)% used(?: · (.+))?$"#)
 
     // `now` is threaded through to parseResetsAt's plausibility window rather
     // than defaulted there, so a test can pin a line to the date it was written
@@ -420,12 +431,22 @@ final class ClaudeCliQuotaProbe {
         guard let pct = Double(ns.substring(with: m.range(at: 2))) else { return nil }
         let resetsAt: Date? = {
             let r = m.range(at: 3)
-            guard r.location != NSNotFound else { return nil }
-            return parseResetsAt(ns.substring(with: r), now: now)
+            guard r.location != NSNotFound,
+                  let resets = tierResets(ns.substring(with: r)) else { return nil }
+            return parseResetsAt(resets, now: now)
         }()
         return (name, QuotaTier(utilization: pct,
                                 resetsAt: resetsAt,
                                 windowLength: windowLength(forTier: name)))
+    }
+
+    // The reset time from what follows "N% used": the " · "-separated segment
+    // that starts with "resets", wherever it sits. Nil when there is none.
+    static func tierResets(_ tail: String) -> String? {
+        let prefix = "resets "
+        guard let segment = tail.components(separatedBy: " · ")
+                .first(where: { $0.hasPrefix(prefix) }) else { return nil }
+        return String(segment.dropFirst(prefix.count))
     }
 
     // The `/usage` text reports a reset time but never a window length, so it
