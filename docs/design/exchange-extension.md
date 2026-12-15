@@ -182,8 +182,9 @@ In this order, each with a reason the extension can show:
 - `feed` isn't this extension's event, doesn't name this `session`, or its
   action wasn't sent by the user in the last two minutes; each sent action
   allows one delivery, and a restart forgets them. The press is kept against
-  Claude Code's own session id as well as the handle, since the handle is the
-  pid and a new session can reuse it
+  Claude Code's own session id as well as the handle, since the handle is
+  built from the pid (`claude-48213`) and a new session can reuse it. A session
+  without an id is refused
 - the session has ended, isn't Claude Code, or has no checked socket
 - a title over 256 characters, a body over 16 KB, another field over 256, a
   reply key that isn't 16 to 64 of `A-Z a-z 0-9`, or a reply `tool` that isn't
