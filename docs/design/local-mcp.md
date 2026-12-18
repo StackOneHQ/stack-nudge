@@ -78,13 +78,13 @@ MCP clients launch local servers as child processes over stdio. Ours is the app
 binary in a bridge mode:
 
 ```
-claude mcp add stack-nudge -- ~/Applications/StackNudge.app/Contents/MacOS/stack-nudge --mcp
+claude mcp add --scope user stack-nudge -- ~/Applications/StackNudge.app/Contents/MacOS/stack-nudge --mcp
 ```
 
 The bridge does no MCP itself. It connects to the running app over
 `~/.stack-nudge/mcp.sock` (user-only, 0600, beside the hooks' `panel.sock`),
 sends a hello naming who launched it (below), then copies JSON-RPC lines both
-ways until either side closes. Everything else lives in the app, once: one
+ways until the client closes. Everything else lives in the app, once: one
 settings model, one event store, one place to audit.
 
 The socket is separate from `panel.sock` because that one reads each
@@ -99,7 +99,25 @@ blocking the main thread that sends it change notifications.
 - **The app isn't running.** The bridge answers `server/discover` and
   `initialize` itself with no tools and an `instructions` string saying
   stack-nudge isn't running, rather than failing the client's startup. It
-  doesn't launch the app.
+  doesn't launch the app, but connects once the app opens, as after a restart.
+  A `resources/subscribe` it takes meanwhile is kept and sent to the app then.
+  The client stays on the protocol revision the bridge's `initialize` gave it
+  until it restarts, even if the app would have agreed a newer one.
+- **The app restarts.** The bridge lasts as long as its client, not as long as
+  the app. When the app's end closes (an update, a quit, a crash), the bridge
+  answers each request the app took with it with an error, answers new ones as
+  above, and tries the socket again, from a quarter of a second up to every 5
+  seconds. The app keeps a client's session on its connection, so a new app
+  process knows nothing of it: on reconnecting, the bridge sends the hello
+  again, replays the client's `initialize` and `resources/subscribe` under ids
+  of its own and keeps the answers to those, replays
+  `notifications/initialized`, and sends the client `notifications/tools/list_changed` and
+  `notifications/resources/list_changed` so it fetches both lists again. A
+  2026-07-28 client has no handshake to replay: its open
+  `subscriptions/listen` gets the error, and it listens again. A
+  `resources/subscribe` the app hadn't answered when it went away gets the
+  error too and isn't replayed, as for any request caught by the drop: the
+  client was told it may not have run, and subscribes again if it wants it.
 - **Both protocol revisions.** Claude Code, Codex and Claude Desktop still speak
   2025-11-25 with `initialize`, so the server answers both that and
   `server/discover`, and both `resources/subscribe` and `subscriptions/listen`.
