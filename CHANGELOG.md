@@ -4,6 +4,13 @@ All notable changes to stack-nudge are documented in this file.
 
 The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html). Pre-1.0, breaking changes bump the **minor** version.
 
+## [2.14.2](https://github.com/StackOneHQ/stack-nudge/compare/v2.14.1...v2.14.2) (2026-12-18)
+
+
+### Bug Fixes
+
+* **mcp:** keep the bridge connected across an app restart ([#324](https://github.com/StackOneHQ/stack-nudge/issues/324)) ([3d43b58](https://github.com/StackOneHQ/stack-nudge/commit/3d43b5863a6ecf48c534ed3661bad78894e79aa0))
+
 ## [2.14.1](https://github.com/StackOneHQ/stack-nudge/compare/v2.14.0...v2.14.1) (2026-12-15)
 
 
