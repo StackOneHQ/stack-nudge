@@ -3116,6 +3116,7 @@ extension ExtensionCapability {
     var plainWords: String {
         switch self {
         case .bluetooth:      return "Bluetooth"
+        case .localnetwork:   return "Find and connect to Macs on your network"
         case .signalPresence: return "Lock the Mac when you're away"
         case .eventIdle:      return "Know how long the Mac has been idle"
         case .eventPanel:     return "Know when the panel opens"
@@ -3124,6 +3125,7 @@ extension ExtensionCapability {
         case .feed:           return "Post to the event feed"
         case .mcp:            return "Offer tools and events to AI agents"
         case .eventSettings:  return "Know when a setting changes"
+        case .sessionDeliver: return "Write notes you pass on into your agent sessions"
         }
     }
 
@@ -3131,6 +3133,7 @@ extension ExtensionCapability {
     var askingWords: String {
         switch self {
         case .bluetooth:      return "Bluetooth"
+        case .localnetwork:   return "finding and connecting to Macs on your network"
         case .signalPresence: return "locking the Mac when you're away"
         case .eventIdle:      return "knowing how long the Mac has been idle"
         case .eventPanel:     return "knowing when the panel opens"
@@ -3139,6 +3142,7 @@ extension ExtensionCapability {
         case .feed:           return "posting to the event feed"
         case .mcp:            return "offering tools and events to AI agents"
         case .eventSettings:  return "knowing when a setting changes"
+        case .sessionDeliver: return "writing notes you pass on into your agent sessions"
         }
     }
 }

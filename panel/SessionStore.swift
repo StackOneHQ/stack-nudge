@@ -45,6 +45,11 @@ struct Session: Identifiable, Equatable {
     var liveTitleSource: String?
     var liveStatus: String?           // "busy" | "idle" | other
     var lastActivityAt: Date?         // last-activity timestamp
+    // Claude's messaging socket, from its sidecar, kept only once
+    // SessionDelivery.checkedSocket has found it is this session's own and
+    // this user's. What `session:deliver` writes a note into; nil for every
+    // other agent.
+    var messagingSocket: String? = nil
 
     // A session whose process is alive but which hasn't done anything for a
     // day. These pile up when tabs are left open for weeks: still focusable,
@@ -69,6 +74,7 @@ private struct ClaudeSessionSidecar: Decodable {
     let nameSource: String?
     let status: String?
     let updatedAt: Double?
+    let messagingSocketPath: String?
 }
 
 // Polls for live agent processes (claude / gemini / codex / agy). Uses a
@@ -395,7 +401,8 @@ final class SessionStore: ObservableObject {
                 liveTitle:      sidecar?.name,
                 liveTitleSource: sidecar?.nameSource,
                 liveStatus:    sidecar?.status,
-                lastActivityAt: sidecar?.updatedAt.map { Date(timeIntervalSince1970: $0 / 1000) }
+                lastActivityAt: sidecar?.updatedAt.map { Date(timeIntervalSince1970: $0 / 1000) },
+                messagingSocket: SessionDelivery.checkedSocket(sidecar?.messagingSocketPath, pid: candidate.pid)
             ))
         }
         enrichAntigravity(&found)
@@ -687,7 +694,8 @@ private extension Session {
             liveTitle:      self.liveTitle,
             liveTitleSource: self.liveTitleSource,
             liveStatus:    self.liveStatus,
-            lastActivityAt: self.lastActivityAt
+            lastActivityAt: self.lastActivityAt,
+            messagingSocket: self.messagingSocket
         )
     }
 }
