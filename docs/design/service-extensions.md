@@ -439,5 +439,7 @@ manifest field:
   something Gatekeeper has seen. CI building and signing the binary into the
   release is still the alternative. Either way, do we allow compiled
   extensions from the public repo at all?
+  [exchange-extension.md](exchange-extension.md) proposes the CI route for
+  the internal marketplace, for the direct exchange's binary.
 - **Prompt and tool text.** Is `event:nudge` too much to hand any extension, even
   a trusted one, or should voice stay in core?
