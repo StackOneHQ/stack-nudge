@@ -104,6 +104,10 @@ final class ServiceSupervisor {
         case choices(key: String, options: [ConfigOption])
         case mcpResult(id: Int, result: Data, isError: Bool)
         case mcpEvent(name: String, data: Data, eventID: String?)
+        // A delivery the host has to decide on: granted and well formed. The
+        // host answers it with `answerDelivery`, passing back the generation
+        // of the process that asked.
+        case deliver(SessionDelivery.Request, generation: Int)
         // Something was dropped: too many messages, a line over its limit.
         // Sent once per process, since the point is to say it is happening,
         // not to forward the flood.
@@ -327,6 +331,16 @@ final class ServiceSupervisor {
         }
     }
 
+    // The host's answer to a `deliver`: nil when the note went in. Dropped
+    // when nothing is running, or when the process that asked has been
+    // replaced: a new one may reuse the id for a request of its own.
+    func answerDelivery(id: String, refusal: String?, generation: Int) {
+        perform { [weak self] in
+            guard let self, self.state == .running, self.generation == generation else { return }
+            self.send(refusal.map { .refused(id: id, reason: $0) } ?? .delivered(id: id))
+        }
+    }
+
     // MARK: - Spawning
 
     private func spawn() {
@@ -512,6 +526,20 @@ final class ServiceSupervisor {
         case .mcpEvent(let name, let data, let eventID):
             guard granted.contains(.mcp) else { return onEvent(.problem("mcp wasn't granted")) }
             onEvent(.mcpEvent(name: name, data: data, eventID: eventID))
+        case .deliver(let id, let request):
+            // Every deliver gets an answer, so an extension waiting on one
+            // never hangs: these two from here, the rest from the host.
+            guard granted.contains(.sessionDeliver) else {
+                onEvent(.problem("session:deliver wasn't granted"))
+                return send(.refused(id: id, reason: "It wasn't allowed to write into sessions."))
+            }
+            switch request {
+            case .success(let request):
+                onEvent(.deliver(request, generation: generation))
+            case .failure(let why):
+                onEvent(.problem(why.message))
+                send(.refused(id: id, reason: "The request was malformed: \(why.message)."))
+            }
         case .pong(let id):
             guard outstandingPing?.id == id else { return }
             pongTimer?.cancel()

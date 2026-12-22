@@ -695,7 +695,8 @@ struct PanelContentView: View {
     private func eventRow(_ event: NudgeEvent) -> some View {
         EventRow(event: event,
                  selected: store.selectedID == event.id,
-                 sessionLabel: SessionLabel.displayName(
+                 sessionLabel: event.feedSession.map { SessionDelivery.rowLabel($0, in: sessions.sessions) }
+                     ?? SessionLabel.displayName(
                      for: event,
                      in: sessions.sessions,
                      persistence: persistence,
@@ -6064,7 +6065,16 @@ final class PanelController: NSObject, NSApplicationDelegate, PanelKeyDelegate,
         extensions.onFeed = { [weak self] id, name, post in
             self?.store.append(.feed(source: .extension, tag: post.tag, severity: post.severity,
                                      title: post.title, message: post.message, url: post.url,
-                                     key: post.key, name: name, extensionID: id, action: post.action))
+                                     key: post.key, name: name, extensionID: id, action: post.action,
+                                     session: post.session))
+        }
+        // session:deliver: which session a handle is now, and a line in
+        // Events for every note that reached a session's socket.
+        extensions.deliveryTarget = { [weak self] handle in
+            self.flatMap { SessionDelivery.target(handle, in: $0.sessions.sessions) }
+        }
+        extensions.onDelivery = { [weak self] record in
+            self?.store.append(SessionDelivery.auditEvent(record))
         }
         extensions.onRetract = { [weak self] id, key in self?.store.retract(key: key, extensionID: id) }
         extensions.onFeedActionsLapsed = { [weak self] id in self?.store.dropActions(extensionID: id) }
@@ -6087,7 +6097,7 @@ final class PanelController: NSObject, NSApplicationDelegate, PanelKeyDelegate,
     // to, and then ⏎ does what it does on any feed event.
     private func sendFeedAction(_ event: NudgeEvent) -> Bool {
         guard let action = event.feedAction, let key = event.key, let id = event.extensionID,
-              extensions.performFeedAction(action, key: key, on: id) else { return false }
+              extensions.performFeedAction(action, key: key, session: event.feedSession, on: id) else { return false }
         store.actionSent(id: event.id)
         return true
     }

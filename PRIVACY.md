@@ -90,3 +90,8 @@ nothing about them leaves your Mac.
 
 No telemetry, no usage statistics, no device or install identifier, no prompt or
 response content, no transcripts, no file contents, no session or project names.
+
+That's stack-nudge itself. An extension you install sends what its own privacy
+section says, and some send these: Direct exchange sends the notes you pass on,
+and the names and projects of the sessions you share, to the Macs you pair it
+with.

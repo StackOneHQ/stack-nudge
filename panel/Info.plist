@@ -26,6 +26,12 @@
     <string>alert</string>
     <key>NSBluetoothAlwaysUsageDescription</key>
     <string>StackNudge listens for your phone's Bluetooth signal to tell when you've stepped away from your Mac, if you install the Away extension.</string>
+    <key>NSLocalNetworkUsageDescription</key>
+    <string>StackNudge finds other Macs running the Direct exchange extension, if you install it, and connects to the ones you pair with.</string>
+    <key>NSBonjourServices</key>
+    <array>
+        <string>_stacknudge._tcp</string>
+    </array>
     <key>NSAppleEventsUsageDescription</key>
     <string>StackNudge uses System Events to focus the correct window when you act on a notification.</string>
 </dict>
