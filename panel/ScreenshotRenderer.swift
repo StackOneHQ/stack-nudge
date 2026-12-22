@@ -543,7 +543,7 @@ enum ScreenshotRenderer {
                     r.repoRoot = path(repo)
                     r.branch = branch
                     r.ticket = ticket
-                    r.model = agent == "claude" ? "claude-sonnet-5-5" : "gpt-5.5-codex"
+                    r.model = agent == "claude" ? "claude-sonnet-5-5" : "gpt-6.2-sol"
                     r.contextTokens = tokens
                 }
                 nav.outcomeByBranch[PanelNav.outcomeKey(path(repo), branch)] = outcome
