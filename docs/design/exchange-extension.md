@@ -35,12 +35,18 @@ Most of what it needs from the app is there now:
 | `exchange.send` and `exchange.roster` for agents | the `mcp` capability |
 | its settings | typed config keys |
 
-What's missing is the binary, the delivery, and the key.
+What was missing was the binary, the delivery, and the key. The delivery has
+shipped. The binary and the key wait until the exchange needs a binary (below).
 
 ## Binary extensions
 
-The transport is Tailscale's `tsnet`, linked into the process as libtailscale,
-which is Go. Away compiles itself from source on first run
+Not built, and the first version doesn't need it: it reaches the tailnet
+through the Tailscale client already on the Mac in place of `tsnet`, so it's
+all Swift and compiles itself. This section is for when the exchange carries
+its own tailnet node, or the scanner's native modules (Open questions).
+
+With its own node, the transport is Tailscale's `tsnet`, linked into the
+process as libtailscale, which is Go. Away compiles itself from source on first run
 ([service-extensions.md](service-extensions.md), "Compiled extensions"), but
 that only works for Swift on a Mac with the Command Line Tools, and building
 libtailscale needs a Go toolchain and a few minutes. So the exchange ships as a
@@ -280,8 +286,13 @@ A link ends at the first of:
 
 - either session ending
 - either user pressing End link on its row, on either Mac. The app handles that
-  action itself and drops the grant before telling the extension, so an
-  extension that ignored it couldn't keep delivering
+  action itself and drops its grant before telling the extension, so that Mac's
+  extension can't keep delivering into its session. The extension then sends
+  the end to the other Mac over the pinned connection, and that Mac's extension
+  asks its app to drop the other grant (an `unlink` line) and refuses the link
+  key from then on. A peer whose extension never sends the end can still
+  message the session on the far side until that Mac's own limits below end
+  it, but not the session on the Mac where the user pressed
 - 30 minutes with no message either way, or 4 hours since it opened
 - either Mac unpairing, or the extension stopping, since a restart forgets
   grants as it forgets presses
@@ -309,7 +320,8 @@ because a binary compiled on each Mac has no stable code identity, so a
 Keychain item it owned wouldn't survive an update. A Developer ID binary keeps
 its designated requirement (team and identifier) across updates, so the
 extension can keep its own P-256 key in the Keychain, as the branch's
-`PeerIdentityStore` does for the app.
+`PeerIdentityStore` does for the app. Until there's a signed binary, `run`
+makes the key (Status, above).
 
 The two Macs paired on the branch pair again once rather than migrating. A
 signed handover from the app's key could come later if more Macs are paired by
