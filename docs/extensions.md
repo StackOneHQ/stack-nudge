@@ -264,8 +264,9 @@ the field ignore it.
 If you also have a tab, the same flag gives your Settings page a **Show in menu
 bar** switch, off by default. With it on, the same badge shows beside the menu bar
 icon under the same rules, so there is nothing to declare or send for it. Keep
-`badge.text` short: past 24 characters the menu bar drops your name, then
-`trailing`, then clips the text.
+`badge.text` short: past 24 characters in all, including the `+1` shown when
+another badge is waiting, the menu bar drops your name, then `trailing`, then
+clips the text.
 
 ### `rows`
 
