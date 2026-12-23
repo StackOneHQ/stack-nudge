@@ -15,7 +15,7 @@ final class MenuBarIconTests: XCTestCase {
                        MenuBarController.brandMarkImage(style: .color).size)
     }
 
-    // It isn't the pill's, so it stays usable whichever floating widget is on.
+    // The row's keys: ⏎ to start picking, arrows to change it.
     func testTheRowPicksAndSaves() {
         let nav = PanelNav()
         var saved: [MenuBarIconStyle] = []

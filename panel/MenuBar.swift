@@ -162,7 +162,8 @@ final class MenuBarController: NSObject, NSMenuDelegate {
         super.init()
 
         if let button = statusItem.button {
-            button.image = MenuBarController.brandMarkImage(style: panelController.nav.menuBarIcon)
+            // The default until refreshStatusBadge: the config isn't loaded yet.
+            button.image = MenuBarController.brandMarkImage()
         }
 
         let menu = NSMenu()

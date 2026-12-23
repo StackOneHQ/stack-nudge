@@ -1821,6 +1821,9 @@ final class PanelController: NSObject, NSApplicationDelegate, PanelKeyDelegate,
             MainActor.assumeIsolated { self?.companion?.noteArrival(event) }
         }
         nav.loadFromConfig()  // populate panelPinned + other live values up-front
+        // Now rather than on the next turn, so the icon never shows in the
+        // default colour first.
+        refreshStatusBadge()
         // After the config, so the server's first view of the settings is the
         // user's: started earlier, the load reads to its clients as every
         // non-default setting changing at once.
