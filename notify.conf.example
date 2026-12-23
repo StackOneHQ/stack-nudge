@@ -51,6 +51,12 @@
 # Default: 30
 #STACKNUDGE_MUTE_DURATION_MIN=30
 
+# The menu bar icon: color (brand green) or monochrome (white or black, to match
+# the icons around it). Also settable from Settings → Appearance → "Menu bar
+# icon".
+# Default: color
+#STACKNUDGE_MENU_BAR_ICON=monochrome
+
 # Pill widget accent color preset. Also settable from Settings → Widget →
 # "Accent color". Allowed: cyan, violet, mint, rose, system (system follows
 # the macOS accent and matches the banner color).

@@ -162,7 +162,7 @@ final class MenuBarController: NSObject, NSMenuDelegate {
         super.init()
 
         if let button = statusItem.button {
-            button.image = MenuBarController.brandMarkImage()
+            button.image = MenuBarController.brandMarkImage(style: panelController.nav.menuBarIcon)
         }
 
         let menu = NSMenu()
@@ -190,10 +190,12 @@ final class MenuBarController: NSObject, NSMenuDelegate {
     // and on Retina, and with no raster asset to ship. The source places the mark
     // in y∈[3.5, 12.4744] of a 16-unit box (the top-right / bottom-left corners are
     // the transparent cut-outs); we map that into the icon rect, flipping y for
-    // AppKit's bottom-left origin. Deliberately a *coloured* (non-template) icon —
+    // AppKit's bottom-left origin. By default a *coloured* (non-template) icon —
     // the brand green is the point — so it does not tint for light/dark; the
     // negative space is transparent and shows the menu bar through, reading on both.
-    static func brandMarkImage(height: CGFloat = 15) -> NSImage {
+    // `.monochrome` makes the same shape a template, so macOS tints it like the
+    // icons around it, whatever the wallpaper behind the menu bar.
+    static func brandMarkImage(height: CGFloat = 15, style: MenuBarIconStyle = .color) -> NSImage {
         let svgTop: CGFloat = 3.5, svgBottom: CGFloat = 12.4744
         let markSpan = svgBottom - svgTop
         let aspect = 16.0 / markSpan
@@ -250,7 +252,7 @@ final class MenuBarController: NSObject, NSMenuDelegate {
             bottomInner.fill()
             return true
         }
-        image.isTemplate = false
+        image.isTemplate = style == .monochrome
         return image
     }
 
@@ -413,7 +415,7 @@ final class MenuBarController: NSObject, NSMenuDelegate {
             button.image = img
             parts.append(PanelNav.muteRemainingLabel(until: muteUntil))
         } else {
-            button.image = MenuBarController.brandMarkImage()
+            button.image = MenuBarController.brandMarkImage(style: panelController?.nav.menuBarIcon ?? .color)
         }
 
         if pendingPrompts > 0 {

@@ -1705,6 +1705,12 @@ final class PanelController: NSObject, NSApplicationDelegate, PanelKeyDelegate,
             guard let self, self.panel.isVisible, !self.nav.compactMode else { return }
             self.positionPanel()
         }
+        // Hopped to the next turn because @Published fires before the value is
+        // set, and the redraw reads nav.
+        nav.$menuBarIcon
+            .receive(on: DispatchQueue.main)
+            .sink { [weak self] _ in self?.refreshStatusBadge() }
+            .store(in: &cancellables)
         let feed = GitHubFeedPoller(run: { [weak self] body in Self.githubGraphQL(body, useGH: self?.nav.githubUseGH ?? true) },
                                     deliver: { [weak self] events in events.forEach { self?.store.append($0) } },
                                     snapshot: { [weak self] snapshot, login in
