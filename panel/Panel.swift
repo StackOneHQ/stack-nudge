@@ -1503,7 +1503,8 @@ final class PanelController: NSObject, NSApplicationDelegate, PanelKeyDelegate,
         let pages = extensions.manifests.map { manifest in
             ExtensionSettingsPage(id: manifest.id, name: manifest.name, keys: manifest.config,
                                   allowed: extensions.granted(manifest.id).map(\.plainWords),
-                                  tab: manifest.hasTab ? tabLabel(forExtension: manifest.id) : nil)
+                                  tab: manifest.hasTab ? tabLabel(forExtension: manifest.id) : nil,
+                                  hasGlance: manifest.glance && manifest.hasTab)
         }
         nav.extensionConfigValues = Self.extensionConfigValues(ConfigFile.read(), pages: pages)
         if nav.extensionSettingsPages != pages { nav.extensionSettingsPages = pages }
@@ -1692,6 +1693,12 @@ final class PanelController: NSObject, NSApplicationDelegate, PanelKeyDelegate,
 
         startListener()
         menuBar = MenuBarController(panelController: self)
+        // Hopped to the next turn because @Published fires before the value is
+        // set, and refreshStatusBadge reads nav.
+        nav.$extensionGlances.combineLatest(nav.$menuBarExtensions)
+            .receive(on: DispatchQueue.main)
+            .sink { [weak self] _ in self?.refreshStatusBadge() }
+            .store(in: &cancellables)
         companion = CompanionController(
             store: store, sessions: sessions, nav: nav,
             onClick: { [weak self] in self?.toggle() },
@@ -4394,10 +4401,12 @@ final class PanelController: NSObject, NSApplicationDelegate, PanelKeyDelegate,
     }
 
     // Single owner of the status item's appearance: the mute countdown wins the
-    // icon when muted, and the pending-prompt count rides alongside either way.
+    // icon when muted, and the pending-prompt count and any extension badges
+    // ride alongside either way.
     private func refreshStatusBadge() {
         menuBar?.refreshStatusBadge(muteUntil: nav.muteUntil,
-                                    pendingPrompts: nav.pendingPromptCount)
+                                    pendingPrompts: nav.pendingPromptCount,
+                                    glances: nav.menuBarGlances)
     }
 
     // Snooze: mark the event, schedule a Timer to clear the snooze flag and
@@ -6454,6 +6463,20 @@ final class PanelController: NSObject, NSApplicationDelegate, PanelKeyDelegate,
                                 orderedTabs: nav.orderedTabs) {
             nav.mode = .settings
             if let category { nav.settingsCategory = category }
+        }
+        showPanel()
+    }
+
+    // An extension's badge in the menu bar menu: its tab. Expands the widget
+    // first, as its chip does (see PanelNav.openGlance).
+    func openExtensionTab(_ id: String) {
+        // Not from the setup or update screens, the same as Settings.
+        let canLeave = Self.canOpenSettings(mode: nav.mode,
+                                            permissionsReturnMode: nav.permissionsReturnMode,
+                                            orderedTabs: nav.orderedTabs)
+        if canLeave, nav.orderedTabs.contains(.extensionTab(id)) {
+            if nav.compactMode, !nav.compactExpanded { expandFromCompact() }
+            nav.mode = .extensionTab(id)
         }
         showPanel()
     }

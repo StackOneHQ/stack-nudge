@@ -57,6 +57,12 @@
 # Default: cyan
 #STACKNUDGE_THEME=violet
 
+# Extensions whose urgent badge also shows beside the menu bar icon, as comma
+# separated ids. Also settable from Settings → Extensions → the extension →
+# "Show in menu bar".
+# Default: none
+#STACKNUDGE_MENU_BAR_EXTENSIONS=pylon
+
 # What floats on the desktop: pill (the compact widget), companion (a character
 # that takes the pill's place; click it to open the panel beside it, drag it
 # anywhere, right-click for its menu) or off. Also settable in Settings →

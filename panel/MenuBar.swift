@@ -286,6 +286,7 @@ final class MenuBarController: NSObject, NSMenuDelegate {
     private func rebuildMenu(_ menu: NSMenu) {
         menu.removeAllItems()
         addPreviewBanner(to: menu)
+        addGlances(to: menu)
 
         let config = ConfigFile.read()
         let banner = ConfigFile.bool(config, "STACKNUDGE_BANNER", default: true)
@@ -363,6 +364,49 @@ final class MenuBarController: NSObject, NSMenuDelegate {
         menu.addItem(.separator())
     }
 
+    // MARK: - Extension badges
+
+    // The badges shown beside the icon, in full: there is only room for one
+    // there. Clicking one opens its tab.
+    private func addGlances(to menu: NSMenu) {
+        guard let glances = panelController?.nav.menuBarGlances, !glances.isEmpty else { return }
+        for glance in glances {
+            let item = NSMenuItem(title: CompactView.glanceDescription(glance),
+                                  action: #selector(openGlanceAction(_:)), keyEquivalent: "")
+            item.target = self
+            item.representedObject = glance.id
+            menu.addItem(item)
+        }
+        menu.addItem(.separator())
+    }
+
+    @objc private func openGlanceAction(_ sender: NSMenuItem) {
+        guard let id = sender.representedObject as? String else { return }
+        panelController?.openExtensionTab(id)
+    }
+
+    // Longest badge text drawn beside the icon. An extension's text can be any
+    // length, and macOS hides a status item that doesn't fit.
+    static let maxGlanceText = 32
+
+    // "Pylon 2 DUE · 14m +1": the widget's pick of the most severe, and how
+    // many more are behind it. Pure, so the wording is testable.
+    static func glanceTitle(_ glances: [ExtensionGlance]) -> String? {
+        guard let shown = CompactView.glanceToShow(glances) else { return nil }
+        var text = "\(shown.glance.label) \(shown.glance.text)"
+        if let trailing = shown.glance.trailing { text += " · \(trailing)" }
+        if text.count > maxGlanceText { text = String(text.prefix(maxGlanceText - 1)) + "…" }
+        return shown.more > 0 ? "\(text) +\(shown.more)" : text
+    }
+
+    static func tooltip(pendingPrompts: Int, glances: [ExtensionGlance]) -> String? {
+        var lines = glances.map(CompactView.glanceDescription)
+        if pendingPrompts > 0 {
+            lines.insert("\(pendingPrompts) prompt\(pendingPrompts == 1 ? "" : "s") waiting for you", at: 0)
+        }
+        return lines.isEmpty ? nil : lines.joined(separator: "\n")
+    }
+
     // MARK: - Timed mute
 
     // Read from the panel's transient nav.muteUntil. The menu rebuilds on
@@ -396,12 +440,14 @@ final class MenuBarController: NSObject, NSMenuDelegate {
         minutes % 60 == 0 ? "\(minutes / 60)h" : "\(minutes)m"
     }
 
-    // Sole owner of the status item's appearance. Two independent signals share
-    // it: the mute countdown takes the icon while muted, and the count of
+    // Sole owner of the status item's appearance. Three independent signals
+    // share it: the mute countdown takes the icon while muted, and the count of
     // permission prompts still blocking an agent rides alongside either way —
     // that count is the only trace left once a banner has expired into
-    // Notification Center, so it must survive a mute.
-    func refreshStatusBadge(muteUntil: Date?, pendingPrompts: Int) {
+    // Notification Center, so it must survive a mute. So do the badges of
+    // extensions switched on in Settings: they're something to look at, not a
+    // nudge.
+    func refreshStatusBadge(muteUntil: Date?, pendingPrompts: Int, glances: [ExtensionGlance] = []) {
         guard let button = statusItem.button else { return }
         let muted = muteUntil.map { $0 > Date() } ?? false
         var parts: [String] = []
@@ -420,10 +466,25 @@ final class MenuBarController: NSObject, NSMenuDelegate {
             parts.append("\(pendingPrompts)⏳")
         }
         button.imagePosition = .imageLeft
-        button.title = parts.isEmpty ? "" : " " + parts.joined(separator: " ")
-        button.toolTip = pendingPrompts > 0
-            ? "\(pendingPrompts) prompt\(pendingPrompts == 1 ? "" : "s") waiting for you"
-            : nil
+        let plain = parts.isEmpty ? "" : " " + parts.joined(separator: " ")
+        if let title = Self.glanceTitle(glances), let shown = CompactView.glanceToShow(glances) {
+            // An attributed title replaces the button's own colour and font, so
+            // the plain part has to name them.
+            let font = NSFont.menuBarFont(ofSize: 0)
+            let text = NSMutableAttributedString(
+                string: plain + " ", attributes: [.font: font, .foregroundColor: NSColor.labelColor])
+            let tint: NSColor = shown.glance.tone == .danger ? .systemRed : .systemOrange
+            text.append(NSAttributedString(string: title, attributes: [
+                .font: NSFont.monospacedDigitSystemFont(ofSize: font.pointSize, weight: .semibold),
+                .foregroundColor: shown.glance.stale ? tint.withAlphaComponent(0.5) : tint,
+            ]))
+            button.attributedTitle = text
+        } else {
+            // Clears the attributed title too, colours included.
+            button.attributedTitle = NSAttributedString(string: "")
+            button.title = plain
+        }
+        button.toolTip = Self.tooltip(pendingPrompts: pendingPrompts, glances: glances)
     }
 
     private func toggle(_ title: String, state: Bool, key: String) -> NSMenuItem {

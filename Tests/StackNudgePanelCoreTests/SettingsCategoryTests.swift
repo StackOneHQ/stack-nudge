@@ -53,7 +53,7 @@ final class SettingsCategoryTests: XCTestCase {
             ExtensionSettingsPage(id: SettingsRow.representativeExtensionID, name: "Derby", keys: [
                 ExtensionManifest.ConfigKey(key: SettingsRow.representativeConfigKey, label: nil,
                                             help: nil, placeholder: nil),
-            ]),
+            ], hasGlance: true),
         ]
         nav.presenceHolderID = SettingsRow.representativeExtensionID
         // The voice category swaps rows on whether the model is cached, and the

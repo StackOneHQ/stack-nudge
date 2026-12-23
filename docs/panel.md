@@ -287,10 +287,11 @@ The Companion category holds only the character's own settings. While Floating w
 
 ## Menu bar (macOS)
 
-When the panel daemon is running, the StackNudge mark appears in your menu bar, with a count of permission prompts still waiting on you (`2⏳`). The same items you can reach from the in-panel Settings tab are mirrored here for one-click access without summoning the panel:
+When the panel daemon is running, the StackNudge mark appears in your menu bar, with a count of permission prompts still waiting on you (`2⏳`). An extension with a badge can show it there too: turn on **Show in menu bar** on its page in **Settings → Extensions**, and while the badge is urgent it appears beside the mark in orange or red (`Pylon 2 DUE · 14m`), with `+1` when another is waiting behind it. It's off by default, saved as a comma-separated list of extension ids in `STACKNUDGE_MENU_BAR_EXTENSIONS`, and stays visible while notifications are muted. The same items you can reach from the in-panel Settings tab are mirrored here for one-click access without summoning the panel:
 
 | Item | What it does |
 |------|--------------|
+| `Pylon: 2 DUE, 14m` | One line per extension badge showing in the menu bar, only while there is one. Opens that extension's tab. |
 | `Hotkey · …` | Shows your current hotkey (info only) |
 | `Show banners` | Toggles macOS banner notifications. Enabling fires a confirmation banner. |
 | `Voice notifications` | Toggles spoken notifications. Enabling speaks *"Voice notifications enabled"*. |

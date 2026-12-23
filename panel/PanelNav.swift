@@ -236,6 +236,9 @@ enum SettingsRow: Hashable {
     // One per config key on an extension's own Settings page: the
     // extension's id, then the key. Drawn as the control its type asks for.
     case extensionSetting(String, String)
+    // Whether this extension's urgent badge also shows beside the menu bar
+    // icon. The app's setting, on the page of any extension with a glance.
+    case extensionMenuBar(String)
     // The action rows at the foot of an extension's page.
     case extensionUpdate(String)
     case extensionRemove(String)
@@ -255,6 +258,7 @@ extension SettingsRow: CaseIterable {
     static var allCases: [SettingsRow] {
         staticCases + [.installedExtension(representativeExtensionID),
                        .extensionSetting(representativeExtensionID, representativeConfigKey),
+                       .extensionMenuBar(representativeExtensionID),
                        .extensionUpdate(representativeExtensionID),
                        .extensionRemove(representativeExtensionID)]
     }
@@ -1477,6 +1481,34 @@ final class PanelNav: ObservableObject {
     // scheduled refresh.
     @Published var extensionGlances: [ExtensionGlance] = []
 
+    // Extensions whose urgent badge also shows beside the menu bar icon. Off
+    // until asked for: the menu bar is shared space, and on a notched Mac a
+    // wide item can push others out of sight.
+    @Published var menuBarExtensions: Set<String> = []
+    static let menuBarExtensionsKey = "STACKNUDGE_MENU_BAR_EXTENSIONS"
+    // Injectable so a test never writes the real config.
+    var persistMenuBarExtensions: (String) -> Void = {
+        ConfigFile.write(key: PanelNav.menuBarExtensionsKey, value: $0)
+    }
+
+    var menuBarGlances: [ExtensionGlance] {
+        extensionGlances.filter { menuBarExtensions.contains($0.id) }
+    }
+
+    // One key holding the ids, since an id may contain a dash and a config key
+    // may not. Anything that isn't an id is dropped, so a hand edit can't put
+    // it back in the file.
+    static func parseMenuBarExtensions(_ raw: String?) -> Set<String> {
+        Set((raw ?? "").split(separator: ",")
+            .map { $0.trimmingCharacters(in: .whitespaces) }
+            .filter(ExtensionManifest.isValidID))
+    }
+
+    func toggleMenuBarExtension(_ id: String) {
+        menuBarExtensions.formSymmetricDifference([id])
+        persistMenuBarExtensions(menuBarExtensions.sorted().joined(separator: ","))
+    }
+
     // A click on the widget's chip: that extension's tab, on the transient
     // expand. The expand button leaves widget mode for good, and a chip asking
     // to be looked at shouldn't cost somebody their widget. The window expands
@@ -1726,7 +1758,8 @@ final class PanelNav: ObservableObject {
                     .pollFrequency, .contextAlert, .showRemaining,
                     .piApiBudget, .piLocalBudget]
         // An extension's page, one level below the Extensions list: its
-        // settings, the app's lock row when it holds presence, then Update
+        // settings, the app's menu bar row when it has a glance, the app's
+        // lock row when it holds presence, then Update
         // (only when there is one) and Remove. A refused extension has no
         // manifest to read settings from, so its page is Remove alone.
         case .extensionPage(let id):
@@ -1735,6 +1768,7 @@ final class PanelNav: ObservableObject {
             }
             let update = installedExtensions.first { $0.id == id }?.updateAvailable == true
             return page.keys.map { .extensionSetting(id, $0.key) }
+                + (page.hasGlance ? [.extensionMenuBar(id)] : [])
                 + (presenceHolderID == id ? [.awayLock] : [])
                 + (update ? [.extensionUpdate(id)] : [])
                 + [.extensionRemove(id)]
@@ -2031,6 +2065,7 @@ final class PanelNav: ObservableObject {
         quotaAlertsEnabled   = ConfigFile.bool(config, "STACKNUDGE_QUOTA_ALERTS",   default: true)
         quotaShowRemaining   = ConfigFile.bool(config, "STACKNUDGE_QUOTA_SHOW_REMAINING", default: false)
         awayLock             = ConfigFile.bool(config, "STACKNUDGE_AWAY_LOCK", default: true)
+        menuBarExtensions    = Self.parseMenuBarExtensions(config[Self.menuBarExtensionsKey])
         // Coerce out-of-list values to the nearest valid threshold so a
         // hand-edited config can't desync the cycle row's selection.
         let rawThreshold = Int(config["STACKNUDGE_QUOTA_THRESHOLD"] ?? "") ?? 80
@@ -2401,7 +2436,7 @@ final class PanelNav: ObservableObject {
             return false
         case .extensionSetting(let id, let key):
             return extensionConfigKey(id, key)?.kind.isPicker ?? false
-        case .extensionUpdate, .extensionRemove:
+        case .extensionUpdate, .extensionRemove, .extensionMenuBar:
             return false
         case .banner, .muteWhenFocused, .mute, .tabTitleNames, .pinPanel,
              .keepOpenWhenEmpty, .launchAtLogin, .snapToCorners, .companionBadge,
@@ -2811,6 +2846,8 @@ final class PanelNav: ObservableObject {
             break
         case .extensionSetting(let id, let key):
             stepExtensionPick(id, key, forward: forward)
+        case .extensionMenuBar(let id):
+            toggleMenuBarExtension(id)
         case .extensionUpdate, .extensionRemove:
             break
         }
@@ -3109,6 +3146,8 @@ struct ExtensionSettingsPage: Equatable {
     var allowed: [String] = []
     // Where it appears besides this page: "Tab ⌘3", "Tab", or nil for none.
     var tab: String? = nil
+    // It has a badge the widget may show, so the menu bar can too.
+    var hasGlance = false
 }
 
 // The words a person reads for each capability, on an extension's page.
