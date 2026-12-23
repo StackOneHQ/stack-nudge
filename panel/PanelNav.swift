@@ -1495,6 +1495,13 @@ final class PanelNav: ObservableObject {
         extensionGlances.filter { menuBarExtensions.contains($0.id) }
     }
 
+    // The name is only worth its width when more than one extension could be
+    // talking. Counted from the pages rather than the saved ids, which can
+    // outlive an extension: one deleted by hand, or updated to have no badge.
+    var namesMenuBarGlances: Bool {
+        extensionSettingsPages.filter { $0.hasGlance && menuBarExtensions.contains($0.id) }.count > 1
+    }
+
     // One key holding the ids, since an id may contain a dash and a config key
     // may not. Anything that isn't an id is dropped, so a hand edit can't put
     // it back in the file.
@@ -1502,6 +1509,12 @@ final class PanelNav: ObservableObject {
         Set((raw ?? "").split(separator: ",")
             .map { $0.trimmingCharacters(in: .whitespaces) }
             .filter(ExtensionManifest.isValidID))
+    }
+
+    // Removed, so installing it again starts from off like any other.
+    func forgetMenuBarExtension(_ id: String) {
+        guard menuBarExtensions.contains(id) else { return }
+        toggleMenuBarExtension(id)
     }
 
     func toggleMenuBarExtension(_ id: String) {

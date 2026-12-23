@@ -261,9 +261,11 @@ refresh, whether your script is failing or nothing is polling it, the chip dims
 and drops `trailing`: a countdown that has stopped is wrong. Hosts that predate
 the field ignore it.
 
-The same flag gives your Settings page a **Show in menu bar** switch, off by
-default. With it on, the same badge shows beside the menu bar icon under the same
-rules, so there is nothing to declare or send for it.
+If you also have a tab, the same flag gives your Settings page a **Show in menu
+bar** switch, off by default. With it on, the same badge shows beside the menu bar
+icon under the same rules, so there is nothing to declare or send for it. Keep
+`badge.text` short: past 24 characters the menu bar drops your name, then
+`trailing`, then clips the text.
 
 ### `rows`
 

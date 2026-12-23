@@ -31,11 +31,72 @@ final class MenuBarGlanceTests: XCTestCase {
                        "Pylon 1 LATE +1")
     }
 
-    // The count has to survive the clip: it is the only sign of the others.
-    func testALongBadgeIsClippedButKeepsTheCount() {
-        let title = MenuBarController.glanceTitle([glance("pylon", text: String(repeating: "x", count: 80)), glance("radar")], named: true)
-        XCTAssertEqual(title?.hasSuffix("… +1"), true)
-        XCTAssertEqual(title?.count, MenuBarController.maxGlanceText + 3)
+    // The widget's order: the name goes first and the countdown outlives it.
+    func testALongBadgeShedsItsNameThenItsCountdownThenClips() {
+        func title(_ text: String, others: Int = 0) -> String? {
+            let long = ExtensionGlance(id: "cs", label: "Customer Success", text: text,
+                                       tone: .danger, trailing: "14m", stale: false)
+            return MenuBarController.glanceTitle([long] + (0..<others).map { glance("x\($0)") }, named: true)
+        }
+        XCTAssertEqual(title("2 DUE"), "2 DUE · 14m")
+        XCTAssertEqual(title("2 FIRST RESPONSES DUE"), "2 FIRST RESPONSES DUE")
+        // The count is the only sign of the others, so it's never clipped, and
+        // it's inside the limit rather than on top of it.
+        let clipped = title(String(repeating: "x", count: 80), others: 12)
+        XCTAssertEqual(clipped?.hasSuffix("… +12"), true)
+        XCTAssertEqual(clipped?.count, MenuBarController.maxGlanceText)
+    }
+
+    func testABadgeIsNamedOnlyWhenAnotherExtensionCouldShowOne() {
+        let nav = nav(page: true)
+        XCTAssertFalse(nav.namesMenuBarGlances)
+        nav.menuBarExtensions = ["pylon"]
+        XCTAssertFalse(nav.namesMenuBarGlances)
+        // A saved id that is no longer installed, or no longer has a badge.
+        nav.menuBarExtensions = ["pylon", "radar"]
+        XCTAssertFalse(nav.namesMenuBarGlances)
+        nav.extensionSettingsPages.append(ExtensionSettingsPage(id: "radar", name: "Radar", keys: []))
+        XCTAssertFalse(nav.namesMenuBarGlances)
+        nav.extensionSettingsPages[1].hasGlance = true
+        XCTAssertTrue(nav.namesMenuBarGlances)
+    }
+
+    func testRemovingAnExtensionSwitchesItsBadgeOff() {
+        let nav = nav(page: true)
+        var saved: [String] = []
+        nav.persistMenuBarExtensions = { saved.append($0) }
+        nav.menuBarExtensions = ["pylon", "radar"]
+        nav.forgetMenuBarExtension("derby")
+        XCTAssertEqual(saved, [], "nothing to forget")
+        nav.forgetMenuBarExtension("radar")
+        XCTAssertEqual(nav.menuBarExtensions, ["pylon"])
+        XCTAssertEqual(saved, ["pylon"])
+    }
+
+    func testOnlyARemoveThatWorkedIsReported() {
+        for (result, expected) in [(Result<String, ExtensionInstaller.Failure>.success("radar"), ["radar"]),
+                                   (.failure(.installFailed("no")), [])] {
+            let catalog = ExtensionCatalog(fetchCatalogue: { .success([]) }, performInstall: { .success($0.id) },
+                                           performRemove: { _ in result }, background: { $0() }, toMain: { $0() },
+                                           recordedTiers: { [:] }, recordedSources: { [:] })
+            var removed: [String] = []
+            catalog.didRemove = { removed.append($0) }
+            catalog.remove("radar")
+            XCTAssertEqual(removed, expected)
+        }
+    }
+
+    func testABadgeInTheMenuOpensItsTabExceptFromSetupAndUpdates() {
+        let tabs: [PanelMode] = [.events, .sessions, .extensionTab("pylon")]
+        func opens(_ id: String, from mode: PanelMode, returningTo: PanelMode = .events) -> Bool {
+            PanelController.canOpenExtensionTab(id, mode: mode, permissionsReturnMode: returningTo, orderedTabs: tabs)
+        }
+        XCTAssertTrue(opens("pylon", from: .sessions))
+        XCTAssertTrue(opens("pylon", from: .extensionTab("pylon")))
+        XCTAssertFalse(opens("radar", from: .sessions), "its tab has gone")
+        XCTAssertFalse(opens("pylon", from: .bootstrap))
+        XCTAssertFalse(opens("pylon", from: .updating))
+        XCTAssertFalse(opens("pylon", from: .permissions, returningTo: .bootstrap))
     }
 
     func testTheTooltipListsPromptsThenEveryBadge() {

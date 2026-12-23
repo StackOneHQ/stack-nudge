@@ -385,21 +385,24 @@ final class MenuBarController: NSObject, NSMenuDelegate {
         panelController?.openExtensionTab(id)
     }
 
-    // Longest badge text drawn beside the icon. An extension's text can be any
-    // length, and macOS hides a status item that doesn't fit.
+    // Longest badge drawn beside the icon, count included. An extension's text
+    // can be any length, there is little room beside a notch, and macOS hides
+    // the whole item, icon included, when it doesn't fit.
     static let maxGlanceText = 24
 
     // "2 DUE · 14m", or "Pylon 2 DUE · 14m +1" when `named`: the widget's pick
-    // of the most severe, and how many more are behind it. The name is only
-    // worth its width when more than one extension could be talking: beside a
-    // notch there is little room, and macOS hides the whole item, icon
-    // included, when it doesn't fit. Pure, so the wording is testable.
+    // of the most severe, and how many more are behind it. Too long, it sheds
+    // detail in the widget's order: the name, then the countdown, and only then
+    // is the text itself clipped. Pure, so the wording is testable.
     static func glanceTitle(_ glances: [ExtensionGlance], named: Bool) -> String? {
         guard let shown = CompactView.glanceToShow(glances) else { return nil }
-        var text = named ? "\(shown.glance.label) \(shown.glance.text)" : shown.glance.text
-        if let trailing = shown.glance.trailing { text += " · \(trailing)" }
-        if text.count > maxGlanceText { text = String(text.prefix(maxGlanceText - 1)) + "…" }
-        return shown.more > 0 ? "\(text) +\(shown.more)" : text
+        let glance = shown.glance
+        let count = shown.more > 0 ? " +\(shown.more)" : ""
+        let room = maxGlanceText - count.count
+        let timed = glance.trailing.map { "\(glance.text) · \($0)" } ?? glance.text
+        let candidates = (named ? ["\(glance.label) \(timed)"] : []) + [timed, glance.text]
+        let text = candidates.first { $0.count <= room } ?? String(glance.text.prefix(room - 1)) + "…"
+        return text + count
     }
 
     static func tooltip(pendingPrompts: Int, glances: [ExtensionGlance]) -> String? {

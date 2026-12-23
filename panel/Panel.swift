@@ -1693,9 +1693,10 @@ final class PanelController: NSObject, NSApplicationDelegate, PanelKeyDelegate,
 
         startListener()
         menuBar = MenuBarController(panelController: self)
+        extensionCatalog.didRemove = { [weak self] in self?.nav.forgetMenuBarExtension($0) }
         // Hopped to the next turn because @Published fires before the value is
         // set, and refreshStatusBadge reads nav.
-        nav.$extensionGlances.combineLatest(nav.$menuBarExtensions)
+        nav.$extensionGlances.combineLatest(nav.$menuBarExtensions, nav.$extensionSettingsPages)
             .receive(on: DispatchQueue.main)
             .sink { [weak self] _ in self?.refreshStatusBadge() }
             .store(in: &cancellables)
@@ -4407,7 +4408,7 @@ final class PanelController: NSObject, NSApplicationDelegate, PanelKeyDelegate,
         menuBar?.refreshStatusBadge(muteUntil: nav.muteUntil,
                                     pendingPrompts: nav.pendingPromptCount,
                                     glances: nav.menuBarGlances,
-                                    nameGlances: nav.menuBarExtensions.count > 1)
+                                    nameGlances: nav.namesMenuBarGlances)
     }
 
     // Snooze: mark the event, schedule a Timer to clear the snooze flag and
@@ -6471,15 +6472,21 @@ final class PanelController: NSObject, NSApplicationDelegate, PanelKeyDelegate,
     // An extension's badge in the menu bar menu: its tab. Expands the widget
     // first, as its chip does (see PanelNav.openGlance).
     func openExtensionTab(_ id: String) {
-        // Not from the setup or update screens, the same as Settings.
-        let canLeave = Self.canOpenSettings(mode: nav.mode,
-                                            permissionsReturnMode: nav.permissionsReturnMode,
-                                            orderedTabs: nav.orderedTabs)
-        if canLeave, nav.orderedTabs.contains(.extensionTab(id)) {
+        if Self.canOpenExtensionTab(id, mode: nav.mode,
+                                    permissionsReturnMode: nav.permissionsReturnMode,
+                                    orderedTabs: nav.orderedTabs) {
             if nav.compactMode, !nav.compactExpanded { expandFromCompact() }
             nav.mode = .extensionTab(id)
         }
         showPanel()
+    }
+
+    // Not from the setup or update screens, the same as Settings, and not to a
+    // tab that went while the menu was open.
+    static func canOpenExtensionTab(_ id: String, mode: PanelMode, permissionsReturnMode: PanelMode,
+                                    orderedTabs: [PanelMode]) -> Bool {
+        orderedTabs.contains(.extensionTab(id))
+            && canOpenSettings(mode: mode, permissionsReturnMode: permissionsReturnMode, orderedTabs: orderedTabs)
     }
 
     // The Debug menu's extension entries, and choosing one.
