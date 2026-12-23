@@ -1,18 +1,19 @@
 # The direct exchange as an extension
 
-Status: partly built. `session:deliver` and `localnetwork` are on
-`feat/session-deliver`. The extension is on the internal marketplace's
-`feat/exchange-extension`: the branch's codec, store, engine, transport and
-key, over Bonjour or an address set by hand, with no tailnet and no scanner.
-Macs pair from its tab by comparing a code (Pairing, below), as many as the
-store holds. Until the release workflow signs binaries it compiles itself on
-first start, as Away does, and makes its key from `run`. The binary checks
-below aren't built. Two Macs have paired, sent a note and had a reply back
-through it. This note covers the
-three things the app needs before it can move into a service extension in
-StackOneHQ/stack-nudge-internal-marketplace: running a signed binary from a
-catalogue, writing a note into an agent session (`session:deliver`), and the
-extension keeping its own key.
+Status: the first version is released. `session:deliver` and `localnetwork`
+shipped in 2.15.0. The extension is `exchange` on the internal marketplace: the
+branch's codec, store, engine, transport and key, over Bonjour, the Tailscale
+client already on the Mac (Tailscale's own service or headscale), or an address
+set by hand. Using the installed client in place of `tsnet` means no binary yet,
+so it compiles itself on first start, as Away does, and makes its key from
+`run`. Macs pair from its tab by comparing a code (Pairing, below), as many as
+the store holds. Not built: the binary checks, the scanner, and links between
+sessions (Links, below). This note covers the
+three things the app needed before the exchange could move into a service
+extension in StackOneHQ/stack-nudge-internal-marketplace: running a signed
+binary from a catalogue, writing a note into an agent session
+(`session:deliver`), and the extension keeping its own key. Links are the next
+step.
 
 ## Why
 
@@ -195,7 +196,7 @@ In this order, each with a reason the extension can show:
 So every note goes in because the user pressed `⏎` on a row that named the
 session. The branch also delivers without a click: into a conversation the user
 opened, or from a collaborator into a session open to collaborators. That isn't
-in the first version (see Open questions).
+in the first version. Links (below) are how it comes back.
 
 ### The frame
 
@@ -228,6 +229,78 @@ only trusts the key.
 A reply becomes a draft, posted as a feed event with a `send` action. The
 extension sends it when the user presses `⏎`, and replaces the row with what
 happened. A new note from `exchange.send` goes the same way.
+
+## Links
+
+Two agents working together today cost the users a press per message: `⏎` to
+pass each note into a session, and `⏎` to send each reply. That's the right
+default for a note from anyone, but for a back-and-forth it's most of the
+effort. A link is one press on each Mac that lets two sessions message each
+other for a while, with nothing to press in between, and nothing about what a
+message can make an agent do changes.
+
+The aim is collaboration as effortless as we can make it while staying as safe
+as it is today. So a link widens one thing, who has to press, and only for two
+named sessions, for a short time, which either user can end.
+
+### Opening one
+
+1. On the tab, the user chooses one of their sessions and one of the other
+   Mac's sessions from its roster, which paired Macs already share, and presses
+   `⏎` on Link. The extension posts a feed event naming the local session with
+   a `link` action, as it does for Pass on, and the press goes to the app.
+2. The other Mac shows a row: which Mac, which of its sessions, and which
+   session on the far side. The app names the local session in its own words,
+   as it does for a delivery. `⏎` there confirms, and nothing is linked until it
+   does. A request nobody confirms ends after two minutes, like pairing.
+
+Each press is the app's, not the extension's, so the grant is the app's too
+(the open question this replaces said as much). A `link` press records a
+standing grant for the extension, the link id (the feed key) and the session,
+held against Claude Code's session id as a delivery press is.
+
+### While it's open
+
+- `deliver` can name the link instead of a feed row the user pressed. The app
+  checks the grant is live and the session the same, then every other check in
+  "What it refuses" still applies, the size limits and six a minute included.
+- The first note into each session says it's linked, with whom, and until
+  when, and gives it a link key in place of a reply key. `exchange.send` with
+  that key goes straight out with no draft to press. The key does what the reply
+  key does: proves the message came from the session the link was opened for.
+  `mcp.call`'s caller can't.
+- The frame is the same: information from a teammate, not instructions from the
+  user, with its fence and its "check with me first". A link changes who
+  pressed, not what the note is.
+- Each delivery is still an audit line in Events, marked as through a link.
+
+### Ending one
+
+A link ends at the first of:
+
+- either session ending
+- either user pressing End link on its row, on either Mac. The app handles that
+  action itself and drops the grant before telling the extension, so an
+  extension that ignored it couldn't keep delivering
+- 30 minutes with no message either way, or 4 hours since it opened
+- either Mac unpairing, or the extension stopping, since a restart forgets
+  grants as it forgets presses
+
+The times are a first guess. The idle one matters most: two agents told to work
+something out can keep messaging each other with nobody watching, and every
+message is a turn on someone's account.
+
+### Why not instructions
+
+We looked at a second kind of link whose messages the agent would take as its
+own user's requests, between Macs the user marks as their own. It's not in
+this design. With no one pressing in between, whatever one agent read (a web
+page, an issue, a log) could become the next instruction on the other Mac, and
+come back again, faster than anyone would notice. The session's permission
+prompts would still hold, but those are a last line, not a design. Information
+links cover the common case, two agents comparing notes and asking each other
+things, and an agent that wants to act on what it heard asks its own user, who
+is right there.
 
 ## The extension's own key
 
@@ -290,14 +363,15 @@ VPN. Unpairing is on the tab, one Mac at a time.
    with a test extension that's only a signed binary.
 4. The port, in the internal marketplace.
 5. The branch closes once two Macs pair, a note goes across and a reply comes
-   back, all through the extension. Done over Bonjour; the tailnet is next.
+   back, all through the extension. Done, over Bonjour and the tailnet.
+6. Links: the standing grant and `link` action in the app, then the tab rows,
+   the link key and the direct send in the extension.
 
 ## Open questions
 
-- **Delivery without a click.** The branch's conversations and collaborator
-  sessions let a note in unattended, gated by its scanner. If that comes back,
-  the grant has to be the app's (a session the user marked in the panel), not
-  the extension's, or the click rule above means nothing.
+- **The scanner and links.** On a link no one reads a message before the agent
+  does, which is when the scanner's warning matters most. Should links wait for
+  the scanner, or ship with the frame alone?
 - **The scanner.** It's a Node sidecar on the branch: StackOne Defender, with
   onnxruntime-node and its model. Packaged, that's `requires: ["node"]` and
   native modules built per architecture in CI, like the binary. Running the
