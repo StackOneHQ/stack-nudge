@@ -4406,7 +4406,8 @@ final class PanelController: NSObject, NSApplicationDelegate, PanelKeyDelegate,
     private func refreshStatusBadge() {
         menuBar?.refreshStatusBadge(muteUntil: nav.muteUntil,
                                     pendingPrompts: nav.pendingPromptCount,
-                                    glances: nav.menuBarGlances)
+                                    glances: nav.menuBarGlances,
+                                    nameGlances: nav.menuBarExtensions.count > 1)
     }
 
     // Snooze: mark the event, schedule a Timer to clear the snooze flag and

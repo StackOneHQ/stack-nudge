@@ -387,13 +387,16 @@ final class MenuBarController: NSObject, NSMenuDelegate {
 
     // Longest badge text drawn beside the icon. An extension's text can be any
     // length, and macOS hides a status item that doesn't fit.
-    static let maxGlanceText = 32
+    static let maxGlanceText = 24
 
-    // "Pylon 2 DUE · 14m +1": the widget's pick of the most severe, and how
-    // many more are behind it. Pure, so the wording is testable.
-    static func glanceTitle(_ glances: [ExtensionGlance]) -> String? {
+    // "2 DUE · 14m", or "Pylon 2 DUE · 14m +1" when `named`: the widget's pick
+    // of the most severe, and how many more are behind it. The name is only
+    // worth its width when more than one extension could be talking: beside a
+    // notch there is little room, and macOS hides the whole item, icon
+    // included, when it doesn't fit. Pure, so the wording is testable.
+    static func glanceTitle(_ glances: [ExtensionGlance], named: Bool) -> String? {
         guard let shown = CompactView.glanceToShow(glances) else { return nil }
-        var text = "\(shown.glance.label) \(shown.glance.text)"
+        var text = named ? "\(shown.glance.label) \(shown.glance.text)" : shown.glance.text
         if let trailing = shown.glance.trailing { text += " · \(trailing)" }
         if text.count > maxGlanceText { text = String(text.prefix(maxGlanceText - 1)) + "…" }
         return shown.more > 0 ? "\(text) +\(shown.more)" : text
@@ -447,7 +450,8 @@ final class MenuBarController: NSObject, NSMenuDelegate {
     // Notification Center, so it must survive a mute. So do the badges of
     // extensions switched on in Settings: they're something to look at, not a
     // nudge.
-    func refreshStatusBadge(muteUntil: Date?, pendingPrompts: Int, glances: [ExtensionGlance] = []) {
+    func refreshStatusBadge(muteUntil: Date?, pendingPrompts: Int, glances: [ExtensionGlance] = [],
+                            nameGlances: Bool = false) {
         guard let button = statusItem.button else { return }
         let muted = muteUntil.map { $0 > Date() } ?? false
         var parts: [String] = []
@@ -467,7 +471,7 @@ final class MenuBarController: NSObject, NSMenuDelegate {
         }
         button.imagePosition = .imageLeft
         let plain = parts.isEmpty ? "" : " " + parts.joined(separator: " ")
-        if let title = Self.glanceTitle(glances), let shown = CompactView.glanceToShow(glances) {
+        if let title = Self.glanceTitle(glances, named: nameGlances), let shown = CompactView.glanceToShow(glances) {
             // An attributed title replaces the button's own colour and font, so
             // the plain part has to name them.
             let font = NSFont.menuBarFont(ofSize: 0)

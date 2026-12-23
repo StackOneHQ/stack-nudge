@@ -24,15 +24,16 @@ final class MenuBarGlanceTests: XCTestCase {
     }
 
     func testTheTitleNamesTheMostSevereAndCountsTheRest() {
-        XCTAssertNil(MenuBarController.glanceTitle([]))
-        XCTAssertEqual(MenuBarController.glanceTitle([glance("pylon")]), "Pylon 2 DUE · 14m")
-        XCTAssertEqual(MenuBarController.glanceTitle([glance("radar"), glance("pylon", .danger, text: "1 LATE", trailing: nil)]),
+        XCTAssertNil(MenuBarController.glanceTitle([], named: true))
+        XCTAssertEqual(MenuBarController.glanceTitle([glance("pylon")], named: true), "Pylon 2 DUE · 14m")
+        XCTAssertEqual(MenuBarController.glanceTitle([glance("pylon")], named: false), "2 DUE · 14m")
+        XCTAssertEqual(MenuBarController.glanceTitle([glance("radar"), glance("pylon", .danger, text: "1 LATE", trailing: nil)], named: true),
                        "Pylon 1 LATE +1")
     }
 
     // The count has to survive the clip: it is the only sign of the others.
     func testALongBadgeIsClippedButKeepsTheCount() {
-        let title = MenuBarController.glanceTitle([glance("pylon", text: String(repeating: "x", count: 80)), glance("radar")])
+        let title = MenuBarController.glanceTitle([glance("pylon", text: String(repeating: "x", count: 80)), glance("radar")], named: true)
         XCTAssertEqual(title?.hasSuffix("… +1"), true)
         XCTAssertEqual(title?.count, MenuBarController.maxGlanceText + 3)
     }
