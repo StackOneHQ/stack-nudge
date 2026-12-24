@@ -128,6 +128,9 @@ enum ServiceProtocol {
         // request with a usable id that is otherwise malformed is kept as the
         // failure, so the extension still hears why it was refused.
         case deliver(id: String, request: Result<SessionDelivery.Request, InvalidLine>)
+        // Ends a link the user opened, so no more notes go in through it: the
+        // far side ended it, or the extension did.
+        case unlink(link: String)
     }
 
     // A feed event, as an extension posts one. Text is trimmed to fit, as a
@@ -321,6 +324,11 @@ enum ServiceProtocol {
                 return .invalid("deliver without an id")
             }
             return .message(.deliver(id: id, request: deliveryRequest(id: id, object)))
+        case "unlink":
+            guard let link = object["link"] as? String, FeedPost.isName(link) else {
+                return .invalid("unlink without the key of the link it ends")
+            }
+            return .message(.unlink(link: link))
         default:
             return .ignored(type: type)
         }
@@ -329,8 +337,14 @@ enum ServiceProtocol {
     // The shape of a `deliver`; sizes and the reply key are the host's to
     // check, in order with everything else it refuses for.
     private static func deliveryRequest(id: String, _ object: [String: Any]) -> Result<SessionDelivery.Request, InvalidLine> {
-        guard let feed = object["feed"] as? String, FeedPost.isName(feed) else {
-            return .failure(.init("deliver without the key of the feed event it's for"))
+        let via: SessionDelivery.Via
+        switch (object["feed"], object["link"]) {
+        case (let feed as String, nil) where FeedPost.isName(feed):
+            via = .press(feed: feed)
+        case (nil, let link as String) where FeedPost.isName(link):
+            via = .link(link)
+        default:
+            return .failure(.init("deliver without the key of the feed event or the link it's for"))
         }
         guard let session = object["session"] as? String, FeedPost.isName(session) else {
             return .failure(.init("deliver without a session handle"))
@@ -350,7 +364,7 @@ enum ServiceProtocol {
             reply = SessionDelivery.Reply(tool: tool, to: to, key: key)
         }
         return .success(SessionDelivery.Request(
-            id: id, feed: feed, session: session,
+            id: id, via: via, session: session,
             note: SessionDelivery.Note(title: title, body: (note["body"] as? String) ?? "", from: from,
                                        account: note["account"] as? String, mac: note["mac"] as? String,
                                        project: note["project"] as? String,
