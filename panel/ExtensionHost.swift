@@ -896,6 +896,12 @@ final class ExtensionHost: ObservableObject {
                 return refuse(why)
             }
         case .link(let link):
+            // An ended session ends its link, rather than a refused delivery
+            // counting as the link in use.
+            guard target?.ended == false else {
+                deliveryGate.unlink(extensionID: id, link: link)
+                return refuse("That session has ended.")
+            }
             switch deliveryGate.useLink(extensionID: id, link: link, session: request.session,
                                         instance: target?.instance, at: now()) {
             case .failure(let refusal): return refuse(refusal.reason)
