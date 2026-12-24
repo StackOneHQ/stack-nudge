@@ -1713,6 +1713,12 @@ final class PanelController: NSObject, NSApplicationDelegate, PanelKeyDelegate,
             guard let self, self.panel.isVisible, !self.nav.compactMode else { return }
             self.positionPanel()
         }
+        // Hopped to the next turn because @Published fires before the value is
+        // set, and the redraw reads nav.
+        nav.$menuBarIcon
+            .receive(on: DispatchQueue.main)
+            .sink { [weak self] _ in self?.refreshStatusBadge() }
+            .store(in: &cancellables)
         let feed = GitHubFeedPoller(run: { [weak self] body in Self.githubGraphQL(body, useGH: self?.nav.githubUseGH ?? true) },
                                     deliver: { [weak self] events in events.forEach { self?.store.append($0) } },
                                     snapshot: { [weak self] snapshot, login in
@@ -1823,6 +1829,9 @@ final class PanelController: NSObject, NSApplicationDelegate, PanelKeyDelegate,
             MainActor.assumeIsolated { self?.companion?.noteArrival(event) }
         }
         nav.loadFromConfig()  // populate panelPinned + other live values up-front
+        // Now rather than on the next turn, so the icon never shows in the
+        // default colour first.
+        refreshStatusBadge()
         // After the config, so the server's first view of the settings is the
         // user's: started earlier, the load reads to its clients as every
         // non-default setting changing at once.

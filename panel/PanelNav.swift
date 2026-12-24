@@ -137,6 +137,22 @@ enum MascotKind: String, CaseIterable {
     }
 }
 
+// How the StackNudge mark is drawn in the menu bar: brand green, or as a
+// template image, which macOS draws white or black to match the icons around it.
+enum MenuBarIconStyle: String, CaseIterable {
+    case color
+    case monochrome
+
+    static let configKey = "STACKNUDGE_MENU_BAR_ICON"
+
+    var label: String {
+        switch self {
+        case .color:      return "Green"
+        case .monochrome: return "Match menu bar"
+        }
+    }
+}
+
 // Pill accent color preset. Drives the cyan-tinted surfaces in CompactView
 // (pill border at <75% utilization, gauge tracks, gauge fill under 50%,
 // mascot accents, inner-glow halo, spinner dot, sweat-drop). Urgency
@@ -204,7 +220,7 @@ enum SettingsRow: Hashable {
     case extensionUpdates
     case banner, muteWhenFocused, mute, muteDuration, remindUnanswered, stalledSessions,
          tabTitleNames, pinPanel, keepOpenWhenEmpty, launchAtLogin
-    case floatingWidget, snapToCorners, widgetCorner, widgetOpacity, widgetContent, mascot, theme
+    case floatingWidget, snapToCorners, widgetCorner, widgetOpacity, widgetContent, mascot, theme, menuBarIcon
     case companionTurnOn, companionSize, companionOutfit, companionBadge, companionPreviewPose, companionResetPosition
     case eventHistory, clearHistory
     case slackPaste, slackIdentity, slackTest
@@ -269,7 +285,7 @@ extension SettingsRow: CaseIterable {
         .banner, .muteWhenFocused, .mute, .muteDuration, .remindUnanswered,
         .stalledSessions, .tabTitleNames, .pinPanel, .keepOpenWhenEmpty, .launchAtLogin,
         .floatingWidget, .snapToCorners, .widgetCorner, .widgetOpacity, .widgetContent,
-        .mascot, .theme,
+        .mascot, .theme, .menuBarIcon,
         .companionTurnOn, .companionSize, .companionOutfit, .companionBadge, .companionPreviewPose, .companionResetPosition,
         .eventHistory, .clearHistory,
         .slackPaste, .slackIdentity, .slackTest,
@@ -1631,6 +1647,11 @@ final class PanelNav: ObservableObject {
     // Values other parts of the app feed to the companion.
     let companionInputs = CompanionInputs()
     @Published var theme:         AccentTheme = .cyan
+    @Published var menuBarIcon:   MenuBarIconStyle = .color
+    // Injectable so a test never writes the real config.
+    var persistMenuBarIcon: (MenuBarIconStyle) -> Void = {
+        ConfigFile.write(key: MenuBarIconStyle.configKey, value: $0.rawValue)
+    }
     // Pill window alpha when at rest. 1.0 = fully opaque; lower values
     // let the desktop show through so the widget recedes. Applied
     // window-level so the NSVisualEffectView blur fades with it. Only
@@ -1760,7 +1781,7 @@ final class PanelNav: ObservableObject {
                 + (voiceModelCached ? [.voice, .voiceSpeed] : [.downloadVoiceModel])
         case .appearance:
             return [.floatingWidget, .snapToCorners, .widgetCorner, .widgetOpacity,
-                    .widgetContent, .mascot, .theme]
+                    .widgetContent, .mascot, .theme, .menuBarIcon]
         case .companion:
             // The way in sits above the settings while the companion is off, so
             // it is the first thing the keyboard lands on.
@@ -2123,6 +2144,7 @@ final class PanelNav: ObservableObject {
             ?? .sessions
         mascot        = MascotKind(rawValue: config["STACKNUDGE_MASCOT"] ?? "") ?? .robot
         theme         = AccentTheme(rawValue: config["STACKNUDGE_THEME"] ?? "") ?? .cyan
+        menuBarIcon   = MenuBarIconStyle(rawValue: config[MenuBarIconStyle.configKey] ?? "") ?? .color
         companionSize = CompanionSize(rawValue: config["STACKNUDGE_COMPANION_SIZE"] ?? "") ?? .medium
         companionOutfit = CompanionOutfit(config: config[CompanionOutfit.configKey])
         companionOffered = ConfigFile.bool(config, "STACKNUDGE_COMPANION_OFFERED", default: false)
@@ -2422,6 +2444,11 @@ final class PanelNav: ObservableObject {
         }
     }
 
+    func setMenuBarIcon(_ style: MenuBarIconStyle) {
+        menuBarIcon = style
+        persistMenuBarIcon(style)
+    }
+
     func cycleForward() {
         guard pickingValue, selectedRowIsPicker else { return }
         applyCycle(forward: true)
@@ -2461,7 +2488,7 @@ final class PanelNav: ObservableObject {
         case .permissions, .update, .extensionUpdates, .hotkey, .speakHotkey, .downloadVoiceModel:
             return false
         case .muteDuration, .remindUnanswered, .stalledSessions,
-             .floatingWidget, .widgetCorner, .widgetOpacity, .widgetContent, .mascot, .theme, .companionSize, .companionOutfit, .companionPreviewPose,
+             .floatingWidget, .widgetCorner, .widgetOpacity, .widgetContent, .mascot, .theme, .menuBarIcon, .companionSize, .companionOutfit, .companionPreviewPose,
              .agentDoneSound, .permissionSound,
              .voice, .voiceSpeed,
              .alertThreshold, .pollFrequency,
@@ -2746,6 +2773,11 @@ final class PanelNav: ObservableObject {
             let next = forward ? (idx + 1) % list.count : (idx - 1 + list.count) % list.count
             theme = list[next]
             ConfigFile.write(key: "STACKNUDGE_THEME", value: theme.rawValue)
+        case .menuBarIcon:
+            let list = MenuBarIconStyle.allCases
+            let idx = list.firstIndex(of: menuBarIcon) ?? 0
+            let next = forward ? (idx + 1) % list.count : (idx - 1 + list.count) % list.count
+            setMenuBarIcon(list[next])
         case .soundEnabled:
             soundEnabled.toggle()
             ConfigFile.write(key: "STACKNUDGE_SOUND", value: soundEnabled ? "true" : "false")

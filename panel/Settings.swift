@@ -897,6 +897,7 @@ struct SettingsView: View {
         case .widgetContent: row(.widgetContent, label: "Widget type", kind: .cycle, value: nav.compactContent.label, enabled: nav.compactMode)
         case .mascot:        row(.mascot, label: "Mascot", kind: .cycle, value: nav.mascot.label, enabled: nav.compactMode)
         case .theme:         row(.theme, label: "Accent color", kind: .cycle, value: nav.theme.label, enabled: nav.compactMode)
+        case .menuBarIcon:   row(.menuBarIcon, label: "Menu bar icon", kind: .cycle, value: nav.menuBarIcon.label)
 
         // Companion
         case .companionTurnOn: row(.companionTurnOn, label: "Turn on companion", kind: .action, value: "")

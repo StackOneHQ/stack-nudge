@@ -146,6 +146,8 @@ enum SettingsRegistry {
                     kind: .choice(MascotKind.allCases.map(\.rawValue)), read: { .string($0.mascot.rawValue) }),
         SettingSpec(key: "STACKNUDGE_THEME", label: "Accent color", category: "appearance",
                     kind: .choice(AccentTheme.allCases.map(\.rawValue)), read: { .string($0.theme.rawValue) }),
+        SettingSpec(key: MenuBarIconStyle.configKey, label: "Menu bar icon", category: "appearance",
+                    kind: .choice(MenuBarIconStyle.allCases.map(\.rawValue)), read: { .string($0.menuBarIcon.rawValue) }),
         // Companion
         SettingSpec(key: "STACKNUDGE_COMPANION_SIZE", label: "Size", category: "companion",
                     kind: .choice(CompanionSize.allCases.map(\.rawValue)), read: { .string($0.companionSize.rawValue) }),
