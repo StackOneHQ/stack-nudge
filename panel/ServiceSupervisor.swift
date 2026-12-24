@@ -108,6 +108,7 @@ final class ServiceSupervisor {
         // host answers it with `answerDelivery`, passing back the generation
         // of the process that asked.
         case deliver(SessionDelivery.Request, generation: Int)
+        case unlink(link: String)
         // Something was dropped: too many messages, a line over its limit.
         // Sent once per process, since the point is to say it is happening,
         // not to forward the flood.
@@ -540,6 +541,9 @@ final class ServiceSupervisor {
                 onEvent(.problem(why.message))
                 send(.refused(id: id, reason: "The request was malformed: \(why.message)."))
             }
+        case .unlink(let link):
+            guard granted.contains(.sessionDeliver) else { return onEvent(.problem("session:deliver wasn't granted")) }
+            onEvent(.unlink(link: link))
         case .pong(let id):
             guard outstandingPing?.id == id else { return }
             pongTimer?.cancel()

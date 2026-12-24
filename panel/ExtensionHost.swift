@@ -127,6 +127,11 @@ final class ExtensionHost: ObservableObject {
     // Events.
     var onDelivery: (DeliveryRecord) -> Void = { _ in }
     private var deliveryGate = DeliveryGate()
+    // A time as the frame tells a session it, from the host's clock: when a
+    // link ends.
+    var clockLabel: (TimeInterval) -> String = { seconds in
+        DateFormatter.localizedString(from: Date(timeIntervalSince1970: seconds), dateStyle: .none, timeStyle: .short)
+    }
     // The sessions as last reported, for `event:session`: what changes is
     // sent to every running service that was granted it, and the whole list
     // to one that has just started.
@@ -759,6 +764,9 @@ final class ExtensionHost: ObservableObject {
             onMCPEvent?(ExtensionMCP.toolName(id, name), object, eventID)
         case .deliver(let request, let generation):
             deliver(request, generation: generation, from: id)
+        case .unlink(let link):
+            deliveryGate.unlink(extensionID: id, link: link)
+            log(id, "link \(link) ended")
         case .degraded(let why):
             log(id, "degraded \u{2014} \(why)")
         case .problem(let why):
@@ -846,11 +854,18 @@ final class ExtensionHost: ObservableObject {
 
     // Sends the action on one of its feed events. False when it isn't running.
     // An event that names a session allows one delivery into it, for a while
-    // (DeliveryGate), since this press is the user asking for one.
+    // (DeliveryGate), since this press is the user asking for one; its `link`
+    // action opens a link into it instead. `unlink` ends the link before the
+    // extension hears of it, so ending one never waits on the extension.
     @discardableResult
     func performFeedAction(_ action: FeedAction, key: String, session: String? = nil, on id: String) -> Bool {
+        if action.id == DeliveryGate.unlinkAction { deliveryGate.unlink(extensionID: id, link: key) }
         guard canPerformFeedAction(for: id), let service = running[id] else { return false }
-        if let session {
+        if let session, action.id == DeliveryGate.linkAction {
+            deliveryGate.linked(extensionID: id, link: key, session: session,
+                                instance: deliveryTarget(session)?.instance, at: now())
+            log(id, "link \(key) opened into \(session)")
+        } else if let session, action.id != DeliveryGate.unlinkAction {
             deliveryGate.pressed(extensionID: id, feed: key, session: session,
                                  instance: deliveryTarget(session)?.instance, at: now())
         }
@@ -862,7 +877,8 @@ final class ExtensionHost: ObservableObject {
 
     // A `deliver` from a service granted session:deliver. Refused, with the
     // reason the extension is told, unless the user pressed ⏎ on this very
-    // event for this very session, the session is a live Claude Code session
+    // event for this very session, or opened a link into it that is still
+    // open, the session is a live Claude Code session
     // with a checked socket, the note fits, and the session isn't being
     // flooded. Then the app frames the note and writes it in.
     private func deliver(_ request: SessionDelivery.Request, generation: Int, from id: String) {
@@ -872,9 +888,19 @@ final class ExtensionHost: ObservableObject {
             service.supervisor.answerDelivery(id: request.id, refusal: why, generation: generation)
         }
         let target = deliveryTarget(request.session)
-        if let why = deliveryGate.takePress(extensionID: id, feed: request.feed, session: request.session,
-                                            instance: target?.instance, at: now()) {
-            return refuse(why)
+        var linkedUntil: String?
+        switch request.via {
+        case .press(let feed):
+            if let why = deliveryGate.takePress(extensionID: id, feed: feed, session: request.session,
+                                                instance: target?.instance, at: now()) {
+                return refuse(why)
+            }
+        case .link(let link):
+            switch deliveryGate.useLink(extensionID: id, link: link, session: request.session,
+                                        instance: target?.instance, at: now()) {
+            case .failure(let refusal): return refuse(refusal.reason)
+            case .success(let ends): linkedUntil = clockLabel(ends)
+            }
         }
         guard let target, !target.ended else {
             return refuse("That session has ended.")
@@ -892,11 +918,13 @@ final class ExtensionHost: ObservableObject {
         if let why = deliveryGate.admit(session: request.session, at: now()) { return refuse(why) }
         let name = service.manifest.name
         guard let fence = SessionDelivery.randomHex(6) else { return refuse("Couldn't make the note's fence.") }
-        let text = SessionDelivery.frame(request.note, extensionName: name, replyTool: replyTool, fence: fence)
+        let text = SessionDelivery.frame(request.note, extensionName: name, replyTool: replyTool, fence: fence,
+                                         linkedUntil: linkedUntil)
         passNote(text, socket, target.pid) { [weak self] failure in
             guard let self else { return }
             self.onDelivery(DeliveryRecord(extensionID: id, extensionName: name, session: target.label,
-                                           title: request.note.title, failure: failure))
+                                           title: request.note.title, failure: failure,
+                                           throughLink: linkedUntil != nil))
             self.log(id, "delivery \(request.id) into \(target.handle) \(failure.map { "failed \u{2014} \($0)" } ?? "went in")")
             // Answered only to the process that asked: the token for this
             // run of the extension, the generation for this process within it.
@@ -1046,4 +1074,6 @@ struct DeliveryRecord: Equatable {
     let title: String
     // Nil when it went in.
     let failure: String?
+    // Through a link the user opened, rather than a press on this note.
+    var throughLink = false
 }

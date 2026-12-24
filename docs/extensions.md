@@ -755,6 +755,46 @@ the last two minutes, the session has ended, isn't Claude Code or can't take
 notes, the note doesn't fit, or the session has had 6 notes in the last
 minute. Each note that reaches the session leaves a line in Events.
 
+### Links
+
+A link lets notes into one session for a while without a press each, for a
+back-and-forth between two agents. The user opens it the same way, on a feed
+event that names the session, with the action id `link`:
+
+```json
+{"type": "feed", "event": {"title": "Link with Sam's api session", "key": "link-1",
+  "session": "claude-4120", "action": {"id": "link", "label": "Link"}}}
+```
+
+`⏎` on it opens the link, keyed by the event's key, into that session, and
+sends the action as usual. Then a `deliver` can name the link instead of a
+feed event, as many times as it likes:
+
+```json
+{"type": "deliver", "id": "d-18", "link": "link-1", "session": "claude-4120", "note": {…}}
+```
+
+Everything else is checked as for a press, the six a minute included. The
+frame also tells the session it's linked and until when, and the line in
+Events says the note came through a link. What a note is doesn't change: it's
+still information, not instructions.
+
+A link ends at the first of:
+
+- `⏎` on an event of the extension's with the action id `unlink` and the
+  link's key. The app ends the link before it sends the action, so it doesn't
+  wait on the extension.
+- `{"type": "unlink", "link": "link-1"}` from the extension, when the other
+  side ended it.
+- 4 hours after it opened, or 30 minutes with no note through it. The
+  extension keeps its own idle time for notes going the other way, since the
+  app only sees the ones coming in.
+- the session ending, or another session taking its pid
+- the extension stopping or restarting
+
+A `deliver` through a link that has ended is refused with "That link isn't
+open." Pressing `link` on the same key again opens it afresh.
+
 ## Debug menu entries
 
 Holding `⌥` while the menu bar icon's menu is open shows a **Debug** submenu.

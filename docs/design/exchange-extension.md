@@ -7,13 +7,12 @@ client already on the Mac (Tailscale's own service or headscale), or an address
 set by hand. Using the installed client in place of `tsnet` means no binary yet,
 so it compiles itself on first start, as Away does, and makes its key from
 `run`. Macs pair from its tab by comparing a code (Pairing, below), as many as
-the store holds. Not built: the binary checks, the scanner, and links between
-sessions (Links, below). This note covers the
-three things the app needed before the exchange could move into a service
-extension in StackOneHQ/stack-nudge-internal-marketplace: running a signed
-binary from a catalogue, writing a note into an agent session
-(`session:deliver`), and the extension keeping its own key. Links are the next
-step.
+the store holds. Not built: the binary checks and the scanner. Links between
+sessions (below) are in the app, and the extension's side is next. This note
+covers what the app needed for the exchange to move into a service extension
+in StackOneHQ/stack-nudge-internal-marketplace: running a signed binary from a
+catalogue, writing a note into an agent session (`session:deliver`), the
+extension keeping its own key, and links between sessions.
 
 ## Why
 
@@ -293,7 +292,10 @@ A link ends at the first of:
   key from then on. A peer whose extension never sends the end can still
   message the session on the far side until that Mac's own limits below end
   it, but not the session on the Mac where the user pressed
-- 30 minutes with no message either way, or 4 hours since it opened
+- 30 minutes with no message either way, or 4 hours since it opened. The
+  app sees only the notes going into its own session, so it ends its grant
+  after 30 minutes with none of those, and the extension ends the link on the
+  idle time it sees both ways
 - either Mac unpairing, or the extension stopping, since a restart forgets
   grants as it forgets presses
 
@@ -376,8 +378,9 @@ VPN. Unpairing is on the tab, one Mac at a time.
 4. The port, in the internal marketplace.
 5. The branch closes once two Macs pair, a note goes across and a reply comes
    back, all through the extension. Done, over Bonjour and the tailnet.
-6. Links: the standing grant and `link` action in the app, then the tab rows,
-   the link key and the direct send in the extension.
+6. Links: the standing grant, the `link` and `unlink` actions and the `unlink`
+   line in the app (done), then the tab rows, the link key and the direct send
+   in the extension.
 
 ## Open questions
 

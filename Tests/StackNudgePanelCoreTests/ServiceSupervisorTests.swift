@@ -326,6 +326,15 @@ final class ServiceSupervisorTests: XCTestCase {
         XCTAssertFalse(spawner.last.types.contains("delivered"), "the new process never asked")
     }
 
+    func testAnUnlinkNeedsSessionDeliver() {
+        _ = running(granted: [.sessionDeliver])
+        spawner.last.say(#"{"type":"unlink","link":"link-1"}"#)
+        XCTAssertEqual(events.last, .unlink(link: "link-1"))
+        _ = running()
+        spawner.last.say(#"{"type":"unlink","link":"link-1"}"#)
+        XCTAssertEqual(events.last, .problem("session:deliver wasn't granted"))
+    }
+
     func testAnsweredPingsKeepItRunning() {
         let s = running()
         for _ in 0..<5 {
