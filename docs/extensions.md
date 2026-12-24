@@ -50,7 +50,7 @@ does not buy.
 | `refresh.onOpen` | no | Default `true`. Fetch when the tab is opened. |
 | `refresh.intervalSeconds` | no | Default off. Floored at 5 — every tick is a process spawn. |
 | `refresh.whileFocusedOnly` | no | Default `true`. Only poll while your tab is the one on screen. Set `false` to keep polling while the tab is hidden; such an extension is also first run on the first tick after launch, without waiting for its tab to be opened. |
-| `glance` | no | Default `false`. Let the widget show your header badge while it is urgent. See [The widget](#the-widget). |
+| `glance` | no | Default `false`. Let the widget, and the menu bar if the user turns it on, show your header badge while it is urgent. See [The widget](#the-widget). |
 | `handshakeSeconds` | no | Service mode only. How long the host waits for `ready` after `hello`. Default 10, raised to at least 10 and capped at 120. Ask for more only if `run` does slow work first, such as compiling. |
 | `debug` | no | Entries for the app's Debug menu, a list of `{"id", "label"}`. See [Debug menu entries](#debug-menu-entries). |
 | `surfaces` | no | Default `["tab"]`. `["settings"]` means no tab, only its page under Settings → Extensions. See [Where it appears](#where-it-appears). |
@@ -260,6 +260,13 @@ A glance only stays current while you are polled, so it pairs with
 refresh, whether your script is failing or nothing is polling it, the chip dims
 and drops `trailing`: a countdown that has stopped is wrong. Hosts that predate
 the field ignore it.
+
+If you also have a tab, the same flag gives your Settings page a **Show in menu
+bar** switch, off by default. With it on, the same badge shows beside the menu bar
+icon under the same rules, so there is nothing to declare or send for it. Keep
+`badge.text` short: past 24 characters in all, including the `+1` shown when
+another badge is waiting, the menu bar drops your name, then `trailing`, then
+clips the text.
 
 ### `rows`
 

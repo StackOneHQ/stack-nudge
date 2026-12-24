@@ -935,6 +935,10 @@ struct SettingsView: View {
                         detail: nav.extensionRowDetail(id, key))
                 }
             }
+        case .extensionMenuBar(let id):
+            row(.extensionMenuBar(id), label: "Show in menu bar", kind: .toggle,
+                value: nav.menuBarExtensions.contains(id) ? "On" : "Off",
+                detail: "StackNudge's own setting: puts this extension's badge beside the menu bar icon while it's urgent.")
         case .extensionUpdate(let id):
             // The read-only lines sit above the actions, which come last.
             extensionPageTrailer(id)
