@@ -94,7 +94,7 @@ def start_stand_in(agent, argv, codex_binary):
     return subprocess.Popen([sys.executable, "-c", "import time; time.sleep(120)", *argv])
 
 
-def run_under_claude_parent(workdir, flag, expect_event):
+def run_under_claude_parent(workdir, flag):
     """Run a permission hook as the child of `claude <flag>`, NUDGE_AGENT_PID unset.
 
     ps reports a process by the name it was launched under, so the parent is
@@ -118,7 +118,7 @@ def run_under_claude_parent(workdir, flag, expect_event):
     harness.NOTIFY = wrapper_real
     try:
         env = {"CLAUDE_STAND_IN": claude, "CLAUDE_FLAG": flag, "REAL_NOTIFY": real_notify}
-        return harness.posted_title("claude-code", {}, env, expect_event, False, "permission")
+        return harness.posted_title("claude-code", {}, env, False, "permission")
     finally:
         harness.NOTIFY = real_notify
 
@@ -139,7 +139,7 @@ def main():
             stand_in = start_stand_in(agent, argv, codex_binary)
             try:
                 actual = harness.posted_title(agent, {}, dict(env, NUDGE_AGENT_PID=str(stand_in.pid)),
-                                              expected is not None, False, event)
+                                              False, event)
             finally:
                 stand_in.kill()
                 stand_in.wait()
@@ -148,7 +148,7 @@ def main():
             print("%-4s %-30s expected=%-16r actual=%r" % ("PASS" if ok else "FAIL", name, expected, actual))
 
         for name, flag, expected in PARENT_CASES:
-            actual = run_under_claude_parent(workdir, flag, expected is not None)
+            actual = run_under_claude_parent(workdir, flag)
             ok = actual == expected
             passed += ok
             print("%-4s %-30s expected=%-16r actual=%r" % ("PASS" if ok else "FAIL", name, expected, actual))
