@@ -270,7 +270,9 @@ def posted_title(agent, payload_fields, env_overrides, without_jq,
     server.close()
     shutil.rmtree(home, ignore_errors=True)
 
-    if not received.get("payload"):
+    if "payload" not in received:
+        return "<hook still running after %ds>" % POST_TIMEOUT_S
+    if not received["payload"]:
         return None
     try:
         return json.loads(received["payload"]).get(field)
