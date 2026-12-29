@@ -148,6 +148,9 @@ no capability. Additive: an extension that predates it skips the type.
 {"type": "retract", "key": "draft-1"}
 {"type": "pong", "id": 17}
 {"type": "choices", "key": "STACKNUDGE_EXT_AWAY_PHONE", "options": [{"value": "Pixel", "label": "Pixel · −70 dBm"}]}
+{"type": "answer", "prompt": "6F1C…", "decision": "allow"}
+{"type": "focus", "session": "claude-4120"}
+{"type": "open-panel", "tab": "usage"}
 ```
 
 - `document` replaces the tab's document, with the same schema and caps as a view
@@ -180,6 +183,15 @@ no capability. Additive: an extension that predates it skips the type.
   Kept only for a key the manifest declared as `dynamic`; at most 64 options,
   each storable in the config file. Additive: no protocol bump, since unknown
   types are already ignored.
+- `answer` allows or denies one permission prompt, named by the `prompt` id
+  `event:nudge` gave it, as Allow or Dismiss in Events would. Never "the
+  selected" prompt. It's refused (and logged) unless that id is a permission
+  prompt the hook is still waiting on; an accepted answer posts a feed event
+  saying the extension allowed or denied it. Needs `prompt:answer` (trusted).
+- `focus` brings a session's terminal tab forward, named by the handle
+  `event:session` gives it. Needs `session:focus`.
+- `open-panel` shows the panel on a tab: `usage`, `events` or `sessions`. Any
+  other tab is refused and logged. Needs `panel:open`.
 
 Limits: a `document` line up to 8 MB, any other line up to 64 KB, and at most 20
 messages a second on average. Past
@@ -250,6 +262,7 @@ current prompt first:
 
 `prompt` is the id to name it by. `state` is `waiting` or `resolved`.
 `answerable` is true while the hook is still waiting, so an answer can reach it.
+It can lag by up to one poll, so an extension must tolerate an answer being refused.
 `session` is the handle `event:session` uses, left out when the prompt can't be
 matched to one. `detail` is the hook's own context for the prompt (the command,
 or the tool and file), at most 60 characters. No FIFO path, pids or transcript
@@ -282,8 +295,8 @@ decides which it **asks for**.
 | Tier | Who | May hold |
 |---|---|---|
 | **view** | any curated extension | today's view mode only |
-| **service** | curated extensions flagged `service` in the index | service mode, `event:idle`, `event:panel`, `feed` |
-| **trusted** | first-party extensions flagged `trusted` in the index | also `signal:*`, `event:session`, `event:nudge`, `event:usage`, and hardware capabilities (`bluetooth`) |
+| **service** | curated extensions flagged `service` in the index | service mode, `event:idle`, `event:panel`, `feed`, `session:focus`, `panel:open` |
+| **trusted** | first-party extensions flagged `trusted` in the index | also `signal:*`, `event:session`, `event:nudge`, `event:usage`, `prompt:answer`, and hardware capabilities (`bluetooth`) |
 
 The tier comes from the **index**, not the manifest, so an extension can't
 promote itself. The host records the tier at install, in a host-owned file under

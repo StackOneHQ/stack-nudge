@@ -532,9 +532,11 @@ extensions, and remove the copy installed from there first.
 
 A tier is how far the app trusts an extension: `view`, `service` or `trusted`.
 The manifest says what an extension asks for; the tier says what it can have.
-A service extension needs at least `service`, and `trusted` adds signals and
-hardware capabilities such as `bluetooth`. The full table is in the design
-note, under "Privilege tiers".
+A service extension needs at least `service`, which also covers `session:focus`
+(bring a session's terminal forward) and `panel:open` (show the panel on the
+`usage`, `events` or `sessions` tab). `trusted` adds signals, `prompt:answer`
+(allow or deny a permission prompt by its id) and hardware capabilities such as
+`bluetooth`. The full table is in the design note, under "Privilege tiers".
 
 The tier is the reviewers' call, not the extension's, so it lives outside the
 package, in the catalogue's `extensions/tiers.json`:

@@ -65,8 +65,6 @@ final class ServiceProtocolTests: XCTestCase {
         XCTAssertEqual(document.header?.title, "Away")
     }
 
-    // A feed event with an action, a severity and a link, as the exchange's
-    // reply drafts would post one.
     func testDecodesAnswer() {
         XCTAssertEqual(decode(#"{"type":"answer","prompt":"A1B2","decision":"allow"}"#),
                        .message(.answer(prompt: "A1B2", decision: .allow)))
@@ -93,6 +91,8 @@ final class ServiceProtocolTests: XCTestCase {
         else { return XCTFail("open-panel without a tab should be invalid") }
     }
 
+    // A feed event with an action, a severity and a link, as the exchange's
+    // reply drafts would post one.
     func testAFeedEventWithAnActionDecodes() {
         let line = #"{"type":"feed","event":{"title":"Reply for behan","message":"Looks good","tag":"exchange","severity":"action","url":"https://example.com/x","key":"draft-1","action":{"id":"send","label":"Send"}}}"#
         XCTAssertEqual(decode(line), .message(.feed(.init(
