@@ -1709,6 +1709,9 @@ final class PanelController: NSObject, NSApplicationDelegate, PanelKeyDelegate,
                                     snapshot: { [weak self] snapshot, login in
                                         self?.nav.pullRequestSnapshot = snapshot
                                         self?.nav.pullRequestLogin = login
+                                        if self?.nav.githubActivityEnabled == true {
+                                            self?.extensions.updateGitHub(on: true, GitHubSnapshot.list(snapshot))
+                                        }
                                     })
         githubFeed = feed
         // Before setEnabled, so the first poll already searches the right way.
@@ -1725,6 +1728,13 @@ final class PanelController: NSObject, NSApplicationDelegate, PanelKeyDelegate,
         nav.$githubActivityEnabled
             .removeDuplicates()
             .sink { feed.setEnabled($0) }
+            .store(in: &cancellables)
+        // Services granted `event:github` hear your open PRs, and that the
+        // feature is off when it is.
+        nav.$githubActivityEnabled
+            .removeDuplicates()
+            .filter { !$0 }
+            .sink { [weak self] _ in self?.extensions.updateGitHub(on: false, []) }
             .store(in: &cancellables)
         // A fresh sign-in polls at once rather than at the next 3-minute tick.
         nav.$githubSignedIn

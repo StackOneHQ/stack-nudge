@@ -26,6 +26,12 @@ final class ExtensionTierTests: XCTestCase {
         }
     }
 
+    func testGitHubIsTrustedOnly() {
+        XCTAssertFalse(ExtensionTier.view.allows(.eventGitHub))
+        XCTAssertFalse(ExtensionTier.service.allows(.eventGitHub))
+        XCTAssertTrue(ExtensionTier.trusted.allows(.eventGitHub))
+    }
+
     func testTheTiersAreOrdered() {
         XCTAssertLessThan(ExtensionTier.view, .service)
         XCTAssertLessThan(ExtensionTier.service, .trusted)

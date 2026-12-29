@@ -446,7 +446,7 @@ final class ExtensionManifestTests: XCTestCase {
     func testEveryKnownCapabilityIsAccepted() {
         let names = ["bluetooth", "signal:presence", "event:idle", "event:panel",
                      "event:session", "event:nudge", "feed", "mcp", "event:settings",
-                     "event:usage", "prompt:answer", "session:focus", "panel:open"]
+                     "event:usage", "event:github", "prompt:answer", "session:focus", "panel:open"]
         let list = names.map { "\"\($0)\"" }.joined(separator: ",")
         guard case .success(let m) = service(#","mode":"service","capabilities":["# + list + "]")
         else { return XCTFail("known capabilities refused") }

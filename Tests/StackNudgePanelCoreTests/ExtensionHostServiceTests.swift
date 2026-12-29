@@ -600,6 +600,59 @@ final class ExtensionHostServiceTests: XCTestCase {
         XCTAssertTrue(usage(radar).isEmpty)
     }
 
+    private func githubSnapshot(_ number: Int, ci: String? = "PENDING") -> GitHubSnapshot {
+        GitHubSnapshot(url: "https://github.com/acme/app/pull/\(number)", repo: "acme/app", number: number,
+                       title: "Add the companion", draft: false, review: nil, mergeable: "MERGEABLE", ci: ci,
+                       threads: 0, threadsMore: false)
+    }
+
+    private func githubEvents(_ p: FakeProcess) -> [[String: Any]] {
+        p.messages.filter { $0["type"] as? String == "event" && $0["name"] as? String == "github" }
+    }
+
+    func testReplaysGitHubOnStart() {
+        tiers = ["exchange": .trusted, "radar": .trusted]
+        let host = host()
+        host.updateGitHub(on: true, [githubSnapshot(1)])
+        host.load(.init(installed: [manifest("exchange", capabilities: ["event:github"]), manifest("radar")]))
+        let exchange = spawner.spawned("exchange")[0]
+        let radar = spawner.spawned("radar")[0]
+        exchange.ready()
+        radar.ready()
+        XCTAssertEqual(githubEvents(exchange).compactMap { $0["id"] as? String },
+                       ["status", "https://github.com/acme/app/pull/1"])
+        XCTAssertEqual(githubEvents(exchange).first?["state"] as? String, "on")
+        XCTAssertTrue(githubEvents(radar).isEmpty)
+    }
+
+    func testTurningActivityOffSendsOffAndGone() {
+        tiers = ["exchange": .trusted]
+        let host = host()
+        host.load(.init(installed: [manifest("exchange", capabilities: ["event:github"])]))
+        spawner.last.ready()
+        host.updateGitHub(on: true, [githubSnapshot(1), githubSnapshot(2)])
+        host.updateGitHub(on: false, [])
+        let sent = githubEvents(spawner.last)
+        XCTAssertEqual(sent.suffix(3).compactMap { $0["state"] as? String }, ["off", "gone", "gone"])
+        XCTAssertEqual(sent.suffix(3).first?["id"] as? String, "status")
+        XCTAssertTrue(host.githubSnapshots.isEmpty)
+    }
+
+    func testStatusSentOnlyOnChange() {
+        tiers = ["exchange": .trusted]
+        let host = host()
+        host.load(.init(installed: [manifest("exchange", capabilities: ["event:github"])]))
+        spawner.last.ready()
+        let before = githubEvents(spawner.last).count
+        host.updateGitHub(on: false, [])
+        XCTAssertEqual(githubEvents(spawner.last).count, before)
+        host.updateGitHub(on: true, [])
+        host.updateGitHub(on: true, [])
+        let statuses = githubEvents(spawner.last).dropFirst(before).filter { $0["id"] as? String == "status" }
+        XCTAssertEqual(statuses.count, 1)
+        XCTAssertEqual(statuses.first?["state"] as? String, "on")
+    }
+
     // A restarted process starts with the whole list again, and a session
     // that has already ended isn't in it.
     func testARestartedServiceHearsTheWholeListWithoutEndedSessions() {

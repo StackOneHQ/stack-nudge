@@ -90,4 +90,17 @@ final class GitHubSnapshotTests: XCTestCase {
         XCTAssertEqual(fields["number"], .int(1))
         XCTAssertEqual(fields["repo"], .string("acme/app"))
     }
+
+    func testAThreadWithNoResolvedFlagCountsAsUnresolved() {
+        var bare = thread(1, resolved: false)
+        bare.removeValue(forKey: "isResolved")
+        let list = GitHubSnapshot.list(snapshot(mine: [pr(threads: [bare, thread(2, resolved: true)])]))
+        XCTAssertEqual(list[0].threads, 1)
+    }
+
+    func testAGonePRIsNotEmittedAgain() {
+        var gone = GitHubSnapshot.list(snapshot(mine: [pr(number: 2)]))[0]
+        gone.gone = true
+        XCTAssertTrue(GitHubSnapshot.changes(from: [gone], to: []).isEmpty)
+    }
 }

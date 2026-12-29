@@ -221,7 +221,7 @@ dead extension can never leave the app locked or muted.
 ## Events
 
 What the app tells service extensions, each behind an `event:*` capability.
-`session`, `nudge`, `usage` and `settings` are delivered. The others can be declared and
+`session`, `nudge`, `usage`, `github` and `settings` are delivered. The others can be declared and
 granted, but the host doesn't send them yet (*not yet delivered*).
 
 | Event | Payload | Why |
@@ -231,6 +231,7 @@ granted, but the host doesn't send them yet (*not yet delivered*).
 | `session` | one session's whole state whenever it starts, changes or ends (below) | token counting, insights, the direct exchange's roster |
 | `nudge` | one permission prompt whenever it arrives, changes or is resolved (below). Delivered | voice, Slack-style relays, a keypad answering prompts |
 | `usage` | one quota window whenever its percent used, label or reset changes (below). Delivered | a keypad's usage gauge, a desk light that warns near the limit |
+| `github` | one of your open PRs whenever it is new or changes, and once as `gone` when it closes; plus a `status` event when GitHub activity turns on or off (below). Trusted. Delivered | a keypad's PR slots |
 | `settings` | a setting changed: key, value, and who changed it (an MCP client, or `stack-nudge`) | extensions that follow the user's settings. Delivered |
 
 `session` is sent for each session that's new or changed, and once as `ended`
@@ -286,6 +287,25 @@ and `hot` is true once it reaches the quota alert threshold. `resets_at` is unix
 seconds, left out when the client publishes none. Clients with no data are left
 out.
 
+`github` is sent for each of your own open PRs that's new or changed, and once
+more with `state` `gone` when it closes or GitHub activity turns off. It is only
+sent while GitHub activity is on. A service that has just started gets the
+status, then every current PR. Reviews requested of you are never sent:
+
+```json
+{"type": "event", "name": "github", "id": "status", "state": "on"}
+{"type": "event", "name": "github", "id": "https://github.com/acme/app/pull/7", "repo": "acme/app",
+ "number": 7, "title": "Add the companion", "url": "https://github.com/acme/app/pull/7",
+ "draft": false, "review": "CHANGES_REQUESTED", "mergeable": "MERGEABLE", "ci": "FAILURE",
+ "threads": 2, "threads_more": false}
+```
+
+`status` (`on` or `off`) is sent when the setting changes. `review`, `mergeable`
+and `ci` are GitHub's own values (`reviewDecision`, `mergeable`, the latest
+commit's check rollup state) and are left out when GitHub reports none.
+`threads` counts unresolved review threads among the last 30; `threads_more` is
+true when all 30 are unresolved. General PR comments aren't counted.
+
 `nudge` carries prompt and tool text, the same content as the event log, so it
 gets its own capability and its own line in the install prompt.
 
@@ -298,7 +318,7 @@ decides which it **asks for**.
 |---|---|---|
 | **view** | any curated extension | today's view mode only |
 | **service** | curated extensions flagged `service` in the index | service mode, `event:idle`, `event:panel`, `feed`, `session:focus`, `panel:open` |
-| **trusted** | first-party extensions flagged `trusted` in the index | also `signal:*`, `event:session`, `event:nudge`, `event:usage`, `prompt:answer`, and hardware capabilities (`bluetooth`) |
+| **trusted** | first-party extensions flagged `trusted` in the index | also `signal:*`, `event:session`, `event:nudge`, `event:usage`, `event:github`, `prompt:answer`, and hardware capabilities (`bluetooth`) |
 
 The tier comes from the **index**, not the manifest, so an extension can't
 promote itself. The host records the tier at install, in a host-owned file under

@@ -123,6 +123,10 @@ final class ExtensionHost: ObservableObject {
     // The quota windows as last reported, for `event:usage`, kept and
     // replayed the same way.
     private(set) var usageSnapshots: [UsageSnapshot] = []
+    // Whether GitHub activity is on, and your open PRs as last reported, for
+    // `event:github`, kept and replayed the same way.
+    private(set) var githubOn = false
+    private(set) var githubSnapshots: [GitHubSnapshot] = []
     // What was last published, so an unchanged glance doesn't redraw the widget
     // on every scheduled refresh.
     private var publishedGlances: [ExtensionGlance] = []
@@ -784,6 +788,10 @@ final class ExtensionHost: ObservableObject {
                 for window in usageSnapshots {
                     service.supervisor.send(event: "usage", fields: window.fields)
                 }
+                service.supervisor.send(event: "github", fields: Self.githubStatus(githubOn))
+                for pr in githubSnapshots {
+                    service.supervisor.send(event: "github", fields: pr.fields)
+                }
             }
         case .restarting(let delay):
             // A dead holder must not leave the app acting on what it last said.
@@ -832,6 +840,23 @@ final class ExtensionHost: ObservableObject {
         usageSnapshots = snapshots
         guard !changes.isEmpty else { return }
         for change in changes { broadcast(event: "usage", fields: change.fields) }
+    }
+
+    // GitHub activity turned on or off, or your open PRs changed. A status
+    // event goes out when `on` changes, then each PR that's new, changed or
+    // gone; off marks every PR gone. The supervisor drops it for any not
+    // granted `event:github`.
+    func updateGitHub(on: Bool, _ prs: [GitHubSnapshot]) {
+        let changes = GitHubSnapshot.changes(from: githubSnapshots, to: on ? prs : [])
+        let statusChanged = on != githubOn
+        githubOn = on
+        githubSnapshots = on ? prs : []
+        if statusChanged { broadcast(event: "github", fields: Self.githubStatus(on)) }
+        for change in changes { broadcast(event: "github", fields: change.fields) }
+    }
+
+    private static func githubStatus(_ on: Bool) -> [String: ServiceProtocol.Value] {
+        ["id": .string("status"), "state": .string(on ? "on" : "off")]
     }
 
     // Whether ⏎ on one of this extension's feed events can reach it now. When

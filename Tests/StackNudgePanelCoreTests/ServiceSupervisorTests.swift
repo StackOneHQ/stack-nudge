@@ -463,6 +463,14 @@ final class ServiceSupervisorTests: XCTestCase {
         XCTAssertEqual(sent.first?["seconds"] as? Int, 42)
     }
 
+    func testSupervisorDropsGitHubWithoutCapability() {
+        let s = supervisor(granted: [.eventUsage])
+        s.start()
+        spawner.last.ready()
+        s.send(event: "github", fields: ["id": .string("status"), "state": .string("on")])
+        XCTAssertTrue(spawner.last.messages.filter { $0["name"] as? String == "github" }.isEmpty)
+    }
+
     // A key press reaches the process only while it's running. One made while
     // it starts was made against the last process's document.
     func testAnActionReachesOnlyARunningExtension() {
