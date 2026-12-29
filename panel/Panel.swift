@@ -6086,6 +6086,45 @@ final class PanelController: NSObject, NSApplicationDelegate, PanelKeyDelegate,
         }
         extensions.onRetract = { [weak self] id, key in self?.store.retract(key: key, extensionID: id) }
         extensions.onFeedActionsLapsed = { [weak self] id in self?.store.dropActions(extensionID: id) }
+        extensions.onAnswer = { [weak self] id, name, prompt, decision in
+            self?.answerFromExtension(id: id, name: name, prompt: prompt, decision: decision)
+        }
+        extensions.onFocus = { [weak self] id, handle in
+            guard let self else { return }
+            guard let session = ExtensionCommands.session(for: handle, in: self.sessions.sessions) else {
+                return self.extensions.logCommand(id, "focus refused \u{2014} no session \(handle)")
+            }
+            self.focusSession(session)
+        }
+        extensions.onOpenPanel = { [weak self] id, tab in
+            guard let self else { return }
+            guard let mode = ExtensionCommands.panelMode(for: tab) else {
+                return self.extensions.logCommand(id, "open-panel refused \u{2014} no tab \(tab)")
+            }
+            self.nav.mode = mode
+            self.showPanel()
+        }
+    }
+
+    // A trusted extension's answer goes to the exact prompt it names, as
+    // Allow or Dismiss would, then says so in Events.
+    private func answerFromExtension(id: String, name: String, prompt: String,
+                                     decision: ServiceProtocol.PromptDecision) {
+        let outcome = ExtensionCommands.answerOutcome(promptID: prompt, events: store.events,
+                                                      isBlocking: { $0.isStillBlocking })
+        guard case .write(let eventID, let fifo) = outcome,
+              let event = store.events.first(where: { $0.id == eventID }) else {
+            if case .refused(let why) = outcome { extensions.logCommand(id, "answer refused \u{2014} \(why)") }
+            return
+        }
+        store.remove(id: eventID)
+        let reply: PromptReply = decision == .allow ? .allow : .deny
+        DispatchQueue.global(qos: .userInitiated).async { Self.writeFIFO(fifo, reply) }
+        let verb = decision == .allow ? "allowed" : "denied"
+        let repo = event.projectPath.map { ($0 as NSString).lastPathComponent } ?? ""
+        store.append(.feed(source: .extension, tag: nil, severity: .info,
+                           title: "\(name) \(verb) \(event.title)", message: repo,
+                           name: name, extensionID: id))
     }
 
     enum FeedOutcome: Equatable {
