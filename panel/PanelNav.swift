@@ -1876,6 +1876,19 @@ final class PanelNav: ObservableObject {
         selectFirstCategoryRow()
     }
 
+    // Straight to the GitHub activity toggle, for the keypad's "activity is off"
+    // key. From elsewhere it is queued as the resume row, which SettingsView
+    // consumes on appearing.
+    func openGitHubActivity(settingsShowing: Bool) {
+        pickingValue = false
+        if settingsShowing {
+            openIntegrationPage(.github)
+            selectedSettingIndex = index(of: .githubActivity)
+        } else {
+            settingsResumeRow = .githubActivity
+        }
+    }
+
     // ⏎ on Set up for… opens the page of clients, each ticked or not as its
     // config says now.
     func openMCPSetupPage() {

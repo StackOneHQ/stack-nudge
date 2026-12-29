@@ -6118,27 +6118,11 @@ final class PanelController: NSObject, NSApplicationDelegate, PanelKeyDelegate,
                                                             escapeCancels: self.nav.escapeCancels) {
                 return self.extensions.logCommand(id, "open-panel refused \u{2014} \(why)")
             }
-            if let category = target.category {
-                self.openSettingsRows(category)
-            } else {
-                self.nav.mode = target.mode
+            if target.category == .integrations {
+                self.nav.openGitHubActivity(settingsShowing: self.nav.mode == .settings)
             }
+            self.nav.mode = target.mode
             self.showPanel()
-        }
-    }
-
-    // Settings on a category with focus on its first row, as stepping in from
-    // the sidebar does. SettingsView resets on appearing, so a fresh entry
-    // goes through the resume row.
-    private func openSettingsRows(_ category: SettingsCategory) {
-        if nav.mode == .settings {
-            nav.settingsCategory = category
-            nav.settingsDetailFocused = true
-            nav.selectFirstCategoryRow()
-        } else {
-            nav.settingsCategory = category
-            nav.settingsResumeRow = nav.rows(in: category).first
-            nav.mode = .settings
         }
     }
 
