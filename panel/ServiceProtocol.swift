@@ -99,6 +99,8 @@ enum ServiceProtocol {
 
     // MARK: - Extension to host
 
+    enum PromptDecision: String, Equatable { case allow, deny }
+
     enum ExtensionMessage: Equatable {
         case ready(protocol: Int)
         case document(ExtensionDocument)
@@ -107,6 +109,11 @@ enum ServiceProtocol {
         // Takes its feed event with this key out of Events, when whatever it
         // stood for has been dealt with elsewhere.
         case retract(key: String)
+        // A decision on a permission prompt, a session to bring forward, and a
+        // panel tab to open: each is the extension acting for the user.
+        case answer(prompt: String, decision: PromptDecision)
+        case focus(session: String)
+        case openPanel(tab: String)
         case pong(id: Int)
         // The values a `dynamic` config key may take right now, for its
         // Settings picker. Whether the key is declared, and dynamic, is the
@@ -252,6 +259,19 @@ enum ServiceProtocol {
             guard let key = object["key"] as? String, FeedPost.isName(key)
             else { return .invalid("retract without a key") }
             return .message(.retract(key: key))
+        case "answer":
+            guard let prompt = object["prompt"] as? String, FeedPost.isName(prompt),
+                  let raw = object["decision"] as? String, let decision = PromptDecision(rawValue: raw)
+            else { return .invalid("answer without a prompt and an allow or deny decision") }
+            return .message(.answer(prompt: prompt, decision: decision))
+        case "focus":
+            guard let session = object["session"] as? String, FeedPost.isName(session)
+            else { return .invalid("focus without a session") }
+            return .message(.focus(session: session))
+        case "open-panel":
+            guard let tab = object["tab"] as? String, FeedPost.isName(tab)
+            else { return .invalid("open-panel without a tab") }
+            return .message(.openPanel(tab: tab))
         case "pong":
             guard let id = integer(object["id"]) else { return .invalid("pong without an id") }
             return .message(.pong(id: id))

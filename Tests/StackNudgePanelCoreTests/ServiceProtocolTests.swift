@@ -67,6 +67,32 @@ final class ServiceProtocolTests: XCTestCase {
 
     // A feed event with an action, a severity and a link, as the exchange's
     // reply drafts would post one.
+    func testDecodesAnswer() {
+        XCTAssertEqual(decode(#"{"type":"answer","prompt":"A1B2","decision":"allow"}"#),
+                       .message(.answer(prompt: "A1B2", decision: .allow)))
+        XCTAssertEqual(decode(#"{"type":"answer","prompt":"A1B2","decision":"deny"}"#),
+                       .message(.answer(prompt: "A1B2", decision: .deny)))
+        guard case .invalid = decode(#"{"type":"answer","prompt":"A1B2","decision":"maybe"}"#)
+        else { return XCTFail("a decision that isn't allow or deny should be invalid") }
+        guard case .invalid = decode(#"{"type":"answer","decision":"allow"}"#)
+        else { return XCTFail("an answer without a prompt should be invalid") }
+    }
+
+    func testDecodesFocus() {
+        XCTAssertEqual(decode(#"{"type":"focus","session":"claude-4120"}"#),
+                       .message(.focus(session: "claude-4120")))
+        guard case .invalid = decode(#"{"type":"focus","session":""}"#)
+        else { return XCTFail("an empty session should be invalid") }
+    }
+
+    func testDecodesOpenPanel() {
+        XCTAssertEqual(decode(#"{"type":"open-panel","tab":"usage"}"#), .message(.openPanel(tab: "usage")))
+        guard case .invalid = decode(#"{"type":"open-panel","tab":"not a name!"}"#)
+        else { return XCTFail("a tab that isn't a short name should be invalid") }
+        guard case .invalid = decode(#"{"type":"open-panel"}"#)
+        else { return XCTFail("open-panel without a tab should be invalid") }
+    }
+
     func testAFeedEventWithAnActionDecodes() {
         let line = #"{"type":"feed","event":{"title":"Reply for behan","message":"Looks good","tag":"exchange","severity":"action","url":"https://example.com/x","key":"draft-1","action":{"id":"send","label":"Send"}}}"#
         XCTAssertEqual(decode(line), .message(.feed(.init(

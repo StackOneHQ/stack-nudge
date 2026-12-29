@@ -676,6 +676,12 @@ enum ExtensionCapability: String, CaseIterable, Equatable {
     case mcp
     // Hear when a setting changes, from Settings or an MCP client.
     case eventSettings = "event:settings"
+    // Hear usage updates, and answer a permission prompt, focus a session or
+    // open a panel tab on the user's behalf.
+    case eventUsage = "event:usage"
+    case promptAnswer = "prompt:answer"
+    case sessionFocus = "session:focus"
+    case panelOpen = "panel:open"
 
     // The capability that gates an `event` or `signal` message by its name, so
     // the supervisor can check one without a table of its own.

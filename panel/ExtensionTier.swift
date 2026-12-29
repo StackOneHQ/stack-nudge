@@ -24,9 +24,9 @@ enum ExtensionTier: String, Comparable, CaseIterable {
     // until somebody decides which tier it belongs to.
     func allows(_ capability: ExtensionCapability) -> Bool {
         switch capability {
-        case .eventIdle, .eventPanel, .feed, .mcp, .eventSettings:
+        case .eventIdle, .eventPanel, .feed, .mcp, .eventSettings, .sessionFocus, .panelOpen:
             return self >= .service
-        case .signalPresence, .eventSession, .eventNudge, .bluetooth:
+        case .signalPresence, .eventSession, .eventNudge, .bluetooth, .promptAnswer, .eventUsage:
             return self >= .trusted
         }
     }

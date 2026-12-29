@@ -487,6 +487,40 @@ final class ServiceSupervisorTests: XCTestCase {
         XCTAssertTrue(events.contains { if case .problem = $0 { return true } else { return false } })
     }
 
+    private func problems() -> [String] {
+        events.compactMap { if case .problem(let why) = $0 { return why } else { return nil } }
+    }
+
+    func testAnswerNeedsPromptAnswerGrant() {
+        _ = running(granted: [.feed])
+        spawner.last.say(#"{"type":"answer","prompt":"A1B2","decision":"allow"}"#)
+        XCTAssertEqual(problems(), ["prompt:answer wasn't granted"])
+        events.removeAll()
+        _ = running(granted: [.promptAnswer])
+        spawner.last.say(#"{"type":"answer","prompt":"A1B2","decision":"deny"}"#)
+        XCTAssertTrue(events.contains(.answer(prompt: "A1B2", decision: .deny)))
+    }
+
+    func testFocusNeedsSessionFocusGrant() {
+        _ = running(granted: [.feed])
+        spawner.last.say(#"{"type":"focus","session":"claude-4120"}"#)
+        XCTAssertEqual(problems(), ["session:focus wasn't granted"])
+        events.removeAll()
+        _ = running(granted: [.sessionFocus])
+        spawner.last.say(#"{"type":"focus","session":"claude-4120"}"#)
+        XCTAssertTrue(events.contains(.focus(session: "claude-4120")))
+    }
+
+    func testOpenPanelNeedsPanelOpenGrant() {
+        _ = running(granted: [.feed])
+        spawner.last.say(#"{"type":"open-panel","tab":"usage"}"#)
+        XCTAssertEqual(problems(), ["panel:open wasn't granted"])
+        events.removeAll()
+        _ = running(granted: [.panelOpen])
+        spawner.last.say(#"{"type":"open-panel","tab":"usage"}"#)
+        XCTAssertTrue(events.contains(.openPanel(tab: "usage")))
+    }
+
     func testAFeedActionReachesOnlyARunningExtension() {
         let s = supervisor(granted: [.feed])
         s.start()

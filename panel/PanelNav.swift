@@ -3124,6 +3124,10 @@ extension ExtensionCapability {
         case .feed:           return "Post to the event feed"
         case .mcp:            return "Offer tools and events to AI agents"
         case .eventSettings:  return "Know when a setting changes"
+        case .eventUsage:     return "See usage updates"
+        case .promptAnswer:   return "Answer permission prompts"
+        case .sessionFocus:   return "Focus agent sessions"
+        case .panelOpen:      return "Open the panel"
         }
     }
 
@@ -3139,6 +3143,10 @@ extension ExtensionCapability {
         case .feed:           return "posting to the event feed"
         case .mcp:            return "offering tools and events to AI agents"
         case .eventSettings:  return "knowing when a setting changes"
+        case .eventUsage:     return "seeing usage updates"
+        case .promptAnswer:   return "answering permission prompts"
+        case .sessionFocus:   return "focusing agent sessions"
+        case .panelOpen:      return "opening the panel"
         }
     }
 }

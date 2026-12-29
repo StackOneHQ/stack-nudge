@@ -724,6 +724,9 @@ final class ExtensionHost: ObservableObject {
             onFeed(id, manifest.name, post)
         case .retract(let key):
             onRetract(id, key)
+        case .answer, .focus, .openPanel:
+            // Granted, but nothing acts on these yet.
+            break
         case .mcpResult(let callID, let result, let isError):
             completeMCPCall(callID, from: id, result: result, isError: isError)
         case .mcpEvent(let name, let data, let eventID):
