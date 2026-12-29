@@ -207,15 +207,15 @@ dead extension can never leave the app locked or muted.
 ## Events
 
 What the app tells service extensions, each behind an `event:*` capability.
-`session` is delivered. The others can be declared and granted, but the host
-doesn't send them yet (*not yet delivered*).
+`session`, `nudge` and `settings` are delivered. The others can be declared and
+granted, but the host doesn't send them yet (*not yet delivered*).
 
 | Event | Payload | Why |
 |---|---|---|
 | `idle` | seconds since the last input, every 2 s | so a script needn't call CoreGraphics. The app reads it with one `CGEventSource` call that needs no TCC grant (`IdleTime`, already on main), and a compiled extension can make the same call itself |
 | `panel` | `open` | refresh what's on screen when it matters |
 | `session` | one session's whole state whenever it starts, changes or ends (below) | token counting, insights, the direct exchange's roster |
-| `nudge` | an agent nudge as delivered, without FIFO paths or PIDs | voice, Slack-style relays |
+| `nudge` | one permission prompt whenever it arrives, changes or is resolved (below). Delivered | voice, Slack-style relays, a keypad answering prompts |
 | `settings` | a setting changed: key, value, and who changed it (an MCP client, or `stack-nudge`) | extensions that follow the user's settings. Delivered |
 
 `session` is sent for each session that's new or changed, and once as `ended`
@@ -237,6 +237,22 @@ elsewhere, such as an MCP bridge, can be matched to its session. The shape is
 two can't disagree about what waiting means. It's worked out again whenever Events or the
 session poll changes, so `waiting` can still show for up to one poll (10 s while
 the panel is hidden) after a hook has given up on its prompt.
+
+`nudge` is sent for each permission prompt that's new or changed, and once more
+with `state` `resolved` when it goes. A service that has just started gets every
+current prompt first:
+
+```json
+{"type": "event", "name": "nudge", "prompt": "6F1C…", "session": "claude-4120", "agent": "claude",
+ "title": "Bash", "detail": "rm -rf build", "since": 1800000000, "answerable": true, "state": "waiting"}
+```
+
+`prompt` is the id to name it by. `state` is `waiting` or `resolved`.
+`answerable` is true while the hook is still waiting, so an answer can reach it.
+`session` is the handle `event:session` uses, left out when the prompt can't be
+matched to one. `detail` is the hook's own context for the prompt (the command,
+or the tool and file), at most 60 characters. No FIFO path, pids or transcript
+path.
 
 `nudge` carries prompt and tool text, the same content as the event log, so it
 gets its own capability and its own line in the install prompt.

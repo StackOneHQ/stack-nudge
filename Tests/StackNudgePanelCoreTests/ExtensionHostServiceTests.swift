@@ -552,6 +552,35 @@ final class ExtensionHostServiceTests: XCTestCase {
         XCTAssertTrue(sessionEvents(radar).isEmpty)
     }
 
+    private func nudgeEvents(_ process: FakeProcess) -> [[String: Any]] {
+        process.messages.filter { $0["type"] as? String == "event" && $0["name"] as? String == "nudge" }
+    }
+
+    private func promptSnapshot(_ id: String) -> PromptSnapshot {
+        PromptSnapshot(id: id, session: "claude-1", agent: "claude", title: "Bash", detail: "ls",
+                       since: Date(timeIntervalSince1970: 1_800_000_000), answerable: true, resolved: false)
+    }
+
+    // A service granted `event:nudge` hears current prompts when it starts;
+    // one without the grant hears nothing.
+    func testNudgeReplayedOnStart() {
+        tiers = ["exchange": .trusted, "radar": .trusted]
+        let host = host()
+        host.updatePrompts([promptSnapshot("p1"), promptSnapshot("p2")])
+        host.load(.init(installed: [manifest("exchange", capabilities: ["event:nudge"]), manifest("radar")]))
+        let exchange = spawner.spawned("exchange")[0]
+        let radar = spawner.spawned("radar")[0]
+        exchange.ready()
+        radar.ready()
+        XCTAssertEqual(nudgeEvents(exchange).compactMap { $0["prompt"] as? String }, ["p1", "p2"])
+        XCTAssertTrue(nudgeEvents(radar).isEmpty)
+
+        host.updatePrompts([promptSnapshot("p1")])
+        XCTAssertEqual(nudgeEvents(exchange).compactMap { $0["state"] as? String },
+                       ["waiting", "waiting", "resolved"])
+        XCTAssertTrue(nudgeEvents(radar).isEmpty)
+    }
+
     // A restarted process starts with the whole list again, and a session
     // that has already ended isn't in it.
     func testARestartedServiceHearsTheWholeListWithoutEndedSessions() {
