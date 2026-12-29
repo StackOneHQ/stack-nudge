@@ -115,6 +115,9 @@ final class ExtensionHost: ObservableObject {
     // The permission prompts as last reported, for `event:nudge`, kept and
     // replayed the same way.
     private(set) var promptSnapshots: [PromptSnapshot] = []
+    // The quota windows as last reported, for `event:usage`, kept and
+    // replayed the same way.
+    private(set) var usageSnapshots: [UsageSnapshot] = []
     // What was last published, so an unchanged glance doesn't redraw the widget
     // on every scheduled refresh.
     private var publishedGlances: [ExtensionGlance] = []
@@ -769,6 +772,9 @@ final class ExtensionHost: ObservableObject {
                 for prompt in promptSnapshots {
                     service.supervisor.send(event: "nudge", fields: prompt.fields)
                 }
+                for window in usageSnapshots {
+                    service.supervisor.send(event: "usage", fields: window.fields)
+                }
             }
         case .restarting(let delay):
             // A dead holder must not leave the app acting on what it last said.
@@ -807,6 +813,16 @@ final class ExtensionHost: ObservableObject {
         promptSnapshots = snapshots
         guard !changes.isEmpty else { return }
         for change in changes { broadcast(event: "nudge", fields: change.fields) }
+    }
+
+    // A quota window changed. Each new or changed one, and each that's gone,
+    // goes to the running services; the supervisor drops it for any not
+    // granted `event:usage`.
+    func updateUsage(_ snapshots: [UsageSnapshot]) {
+        let changes = UsageSnapshot.changes(from: usageSnapshots, to: snapshots)
+        usageSnapshots = snapshots
+        guard !changes.isEmpty else { return }
+        for change in changes { broadcast(event: "usage", fields: change.fields) }
     }
 
     // Whether ⏎ on one of this extension's feed events can reach it now. When

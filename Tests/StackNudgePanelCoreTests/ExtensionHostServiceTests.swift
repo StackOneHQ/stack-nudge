@@ -581,6 +581,25 @@ final class ExtensionHostServiceTests: XCTestCase {
         XCTAssertTrue(nudgeEvents(radar).isEmpty)
     }
 
+    func testUsageReplayedOnStart() {
+        tiers = ["exchange": .trusted, "radar": .trusted]
+        let host = host()
+        let window = UsageSnapshot(client: "claude", window: "short", label: "5h", used: 41, resetsAt: nil, hot: false)
+        host.updateUsage([window])
+        host.load(.init(installed: [manifest("exchange", capabilities: ["event:usage"]), manifest("radar")]))
+        let exchange = spawner.spawned("exchange")[0]
+        let radar = spawner.spawned("radar")[0]
+        exchange.ready()
+        radar.ready()
+        func usage(_ p: FakeProcess) -> [[String: Any]] {
+            p.messages.filter { $0["type"] as? String == "event" && $0["name"] as? String == "usage" }
+        }
+        XCTAssertEqual(usage(exchange).compactMap { $0["id"] as? String }, ["claude.short"])
+        host.updateUsage([])
+        XCTAssertEqual(usage(exchange).compactMap { $0["state"] as? String }, ["gone"])
+        XCTAssertTrue(usage(radar).isEmpty)
+    }
+
     // A restarted process starts with the whole list again, and a session
     // that has already ended isn't in it.
     func testARestartedServiceHearsTheWholeListWithoutEndedSessions() {

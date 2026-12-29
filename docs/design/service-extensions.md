@@ -207,7 +207,7 @@ dead extension can never leave the app locked or muted.
 ## Events
 
 What the app tells service extensions, each behind an `event:*` capability.
-`session`, `nudge` and `settings` are delivered. The others can be declared and
+`session`, `nudge`, `usage` and `settings` are delivered. The others can be declared and
 granted, but the host doesn't send them yet (*not yet delivered*).
 
 | Event | Payload | Why |
@@ -216,6 +216,7 @@ granted, but the host doesn't send them yet (*not yet delivered*).
 | `panel` | `open` | refresh what's on screen when it matters |
 | `session` | one session's whole state whenever it starts, changes or ends (below) | token counting, insights, the direct exchange's roster |
 | `nudge` | one permission prompt whenever it arrives, changes or is resolved (below). Delivered | voice, Slack-style relays, a keypad answering prompts |
+| `usage` | one quota window whenever its percent used, label or reset changes (below). Delivered | a keypad's usage gauge, a desk light that warns near the limit |
 | `settings` | a setting changed: key, value, and who changed it (an MCP client, or `stack-nudge`) | extensions that follow the user's settings. Delivered |
 
 `session` is sent for each session that's new or changed, and once as `ended`
@@ -254,6 +255,22 @@ matched to one. `detail` is the hook's own context for the prompt (the command,
 or the tool and file), at most 60 characters. No FIFO path, pids or transcript
 path.
 
+`usage` is sent for each quota window that's new or changed, and once more with
+`state` `gone` when a window stops being reported. A service that has just
+started gets every current window first:
+
+```json
+{"type": "event", "name": "usage", "id": "claude.short", "client": "claude", "window": "short",
+ "label": "5h", "used": 41, "hot": false, "resets_at": 1800000000}
+```
+
+`client` is `claude`, `codex`, `agy` or `pi`, the default login of each (other
+logins aren't sent). `window` is `short` (the widget's inner ring) or `long`
+(outer), and `label` is the widget's own name for it. `used` is a whole percent,
+and `hot` is true once it reaches the quota alert threshold. `resets_at` is unix
+seconds, left out when the client publishes none. Clients with no data are left
+out.
+
 `nudge` carries prompt and tool text, the same content as the event log, so it
 gets its own capability and its own line in the install prompt.
 
@@ -266,7 +283,7 @@ decides which it **asks for**.
 |---|---|---|
 | **view** | any curated extension | today's view mode only |
 | **service** | curated extensions flagged `service` in the index | service mode, `event:idle`, `event:panel`, `feed` |
-| **trusted** | first-party extensions flagged `trusted` in the index | also `signal:*`, `event:session`, `event:nudge`, and hardware capabilities (`bluetooth`) |
+| **trusted** | first-party extensions flagged `trusted` in the index | also `signal:*`, `event:session`, `event:nudge`, `event:usage`, and hardware capabilities (`bluetooth`) |
 
 The tier comes from the **index**, not the manifest, so an extension can't
 promote itself. The host records the tier at install, in a host-owned file under
