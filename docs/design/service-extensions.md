@@ -191,7 +191,8 @@ no capability. Additive: an extension that predates it skips the type.
   posts can't push the record out. Needs `prompt:answer` (trusted).
 - `focus` brings a session's terminal tab forward, named by the handle
   `event:session` gives it. Needs `session:focus`.
-- `open-panel` shows the panel on a tab: `usage`, `events` or `sessions`. Any
+- `open-panel` shows the panel on a tab: `usage`, `events`, `sessions` or
+  `settings/integrations` (Settings on Integrations). Any
   other tab is refused and logged, and so is any request while a field is being
   edited or a setup, update or uninstall screen is showing. Needs `panel:open`.
 

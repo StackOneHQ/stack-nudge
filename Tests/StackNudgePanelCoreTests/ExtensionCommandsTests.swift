@@ -63,12 +63,24 @@ final class ExtensionCommandsTests: XCTestCase {
         XCTAssertNil(ExtensionCommands.session(for: "nope", in: sessions))
     }
 
-    func testPanelModeAllowsListOnly() {
-        XCTAssertEqual(ExtensionCommands.panelMode(for: "usage"), .usage)
-        XCTAssertEqual(ExtensionCommands.panelMode(for: "events"), .events)
-        XCTAssertEqual(ExtensionCommands.panelMode(for: "sessions"), .sessions)
-        XCTAssertNil(ExtensionCommands.panelMode(for: "settings"))
-        XCTAssertNil(ExtensionCommands.panelMode(for: ""))
+    func testPanelTargetAllowsListOnly() {
+        XCTAssertEqual(ExtensionCommands.panelTarget(for: "usage")?.mode, .usage)
+        XCTAssertEqual(ExtensionCommands.panelTarget(for: "events")?.mode, .events)
+        XCTAssertEqual(ExtensionCommands.panelTarget(for: "sessions")?.mode, .sessions)
+        XCTAssertNil(ExtensionCommands.panelTarget(for: "usage")?.category)
+        XCTAssertNil(ExtensionCommands.panelTarget(for: "settings"))
+        XCTAssertNil(ExtensionCommands.panelTarget(for: ""))
+    }
+
+    func testSettingsIntegrationsTarget() {
+        let target = ExtensionCommands.panelTarget(for: "settings/integrations")
+        XCTAssertEqual(target?.mode, .settings)
+        XCTAssertEqual(target?.category, .integrations)
+    }
+
+    func testUnknownSettingsCategoryRefused() {
+        XCTAssertNil(ExtensionCommands.panelTarget(for: "settings/voice"))
+        XCTAssertNil(ExtensionCommands.panelTarget(for: "settings/"))
     }
 
     func testAnswerRecordNamesTheRepo() {

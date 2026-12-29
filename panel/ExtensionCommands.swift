@@ -50,12 +50,14 @@ enum ExtensionCommands {
         sessions.first { "\($0.agent)-\($0.pid)" == handle }
     }
 
-    // The tabs an extension may open the panel on. Anything else is refused.
-    static func panelMode(for tab: String) -> PanelMode? {
+    // Where an extension may open the panel: a tab, or one Settings category.
+    // Anything else is refused.
+    static func panelTarget(for tab: String) -> (mode: PanelMode, category: SettingsCategory?)? {
         switch tab {
-        case "usage": return .usage
-        case "events": return .events
-        case "sessions": return .sessions
+        case "usage": return (.usage, nil)
+        case "events": return (.events, nil)
+        case "sessions": return (.sessions, nil)
+        case "settings/integrations": return (.settings, .integrations)
         default: return nil
         }
     }

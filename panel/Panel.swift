@@ -6111,15 +6111,34 @@ final class PanelController: NSObject, NSApplicationDelegate, PanelKeyDelegate,
         }
         extensions.onOpenPanel = { [weak self] id, tab in
             guard let self else { return }
-            guard let mode = ExtensionCommands.panelMode(for: tab) else {
+            guard let target = ExtensionCommands.panelTarget(for: tab) else {
                 return self.extensions.logCommand(id, "open-panel refused \u{2014} no tab \(tab)")
             }
             if let why = ExtensionCommands.openPanelRefusal(mode: self.nav.mode,
                                                             escapeCancels: self.nav.escapeCancels) {
                 return self.extensions.logCommand(id, "open-panel refused \u{2014} \(why)")
             }
-            self.nav.mode = mode
+            if let category = target.category {
+                self.openSettingsRows(category)
+            } else {
+                self.nav.mode = target.mode
+            }
             self.showPanel()
+        }
+    }
+
+    // Settings on a category with focus on its first row, as stepping in from
+    // the sidebar does. SettingsView resets on appearing, so a fresh entry
+    // goes through the resume row.
+    private func openSettingsRows(_ category: SettingsCategory) {
+        if nav.mode == .settings {
+            nav.settingsCategory = category
+            nav.settingsDetailFocused = true
+            nav.selectFirstCategoryRow()
+        } else {
+            nav.settingsCategory = category
+            nav.settingsResumeRow = nav.rows(in: category).first
+            nav.mode = .settings
         }
     }
 
