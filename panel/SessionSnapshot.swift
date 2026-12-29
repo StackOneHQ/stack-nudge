@@ -46,7 +46,7 @@ struct SessionSnapshot: Equatable {
                                    name: SessionLabel.chosenName(for: session),
                                    claudeSessionID: session.claudeSessionID,
                                    state: state(of: session, waiting: waiting),
-                                   since: session.lastActivityAt)
+                                   since: session.lastActivityAt.map { Date(timeIntervalSince1970: $0.timeIntervalSince1970.rounded(.down)) })
         }
     }
 
@@ -71,6 +71,11 @@ struct SessionSnapshot: Equatable {
     }
 
     func with(state: State) -> SessionSnapshot {
+        SessionSnapshot(handle: handle, pid: pid, agent: agent, repo: repo, name: name,
+                        claudeSessionID: claudeSessionID, state: state, since: since)
+    }
+
+    func with(since: Date?) -> SessionSnapshot {
         SessionSnapshot(handle: handle, pid: pid, agent: agent, repo: repo, name: name,
                         claudeSessionID: claudeSessionID, state: state, since: since)
     }

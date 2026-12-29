@@ -72,6 +72,13 @@ final class SessionSnapshotTests: XCTestCase {
         XCTAssertEqual(SessionSnapshot.changes(from: before, to: after).map(\.handle), ["claude-1"])
     }
 
+    func testSubSecondMoveIsNotAChange() {
+        let at = Date(timeIntervalSince1970: 1_800_000_000.2)
+        let before = SessionSnapshot.list(sessions: [session(1, lastActivity: at)], events: [])
+        let after = SessionSnapshot.list(sessions: [session(1, lastActivity: at.addingTimeInterval(0.5))], events: [])
+        XCTAssertEqual(SessionSnapshot.changes(from: before, to: after), [])
+    }
+
     func testChangesAreNewChangedAndGoneSessionsOnly() {
         let before = SessionSnapshot.list(sessions: [session(1), session(2), session(3)], events: [],
                                           isBlocking: { _ in true })

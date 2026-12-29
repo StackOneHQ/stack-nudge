@@ -395,6 +395,13 @@ final class MCPSessionsTests: XCTestCase {
         XCTAssertNil(entries.first?["path"], "no paths, as event:session")
     }
 
+    func testActivityTimeDoesNotMakeTheMCPListDiffer() {
+        var a = session(9, claude: "s-9"), b = a
+        a.lastActivityAt = Date(timeIntervalSince1970: 1_800_000_000)
+        b.lastActivityAt = Date(timeIntervalSince1970: 1_800_000_090)
+        XCTAssertEqual(MCPSessions.list([a], events: []), MCPSessions.list([b], events: []))
+    }
+
     func testAnEndedSessionIsLeftOut() {
         let entries = MCPSessions.list([session(9, claude: "s-9", status: .finished(at: Date()))], events: [])
         XCTAssertTrue(entries.isEmpty)
