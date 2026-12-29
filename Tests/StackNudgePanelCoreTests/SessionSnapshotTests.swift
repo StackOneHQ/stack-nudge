@@ -8,13 +8,15 @@ final class SessionSnapshotTests: XCTestCase {
 
     private func session(_ pid: Int, agent: String = "claude", live: String? = "idle",
                          claudeID: String? = nil, name: String? = nil,
-                         status: SessionStatus = .active) -> Session {
-        Session(id: pid, pid: pid, agent: agent,
+                         status: SessionStatus = .active, lastActivity: Date? = nil) -> Session {
+        var session = Session(id: pid, pid: pid, agent: agent,
                 projectPath: "/Users/x/api", projectName: "api",
                 terminalPID: 1, terminalApp: "iTerm2", elapsed: "01:00",
                 customName: name, status: status,
                 tabId: "w0t0p0", tabName: "a tab", tty: "ttys001",
                 claudeSessionID: claudeID, liveStatus: live)
+        session.lastActivityAt = lastActivity
+        return session
     }
 
     private func prompt(pid: Int? = nil, claudeID: String? = nil) -> NudgeEvent {
@@ -50,6 +52,24 @@ final class SessionSnapshotTests: XCTestCase {
                                          "title": .string("api work"), "claude_session": .string("c-7")])
         XCTAssertNil(SessionSnapshot.list(sessions: [session(8)], events: [],
                                           isBlocking: { _ in true })[0].fields["title"])
+    }
+
+    func testSinceIsSentAsUnixSeconds() {
+        let at = Date(timeIntervalSince1970: 1_800_000_000)
+        let snapshot = SessionSnapshot.list(sessions: [session(7, lastActivity: at)], events: [])[0]
+        XCTAssertEqual(snapshot.fields["since"], .int(1_800_000_000))
+    }
+
+    func testSinceOmittedWhenUnknown() {
+        let snapshot = SessionSnapshot.list(sessions: [session(7)], events: [])[0]
+        XCTAssertNil(snapshot.fields["since"])
+    }
+
+    func testSinceChangeCountsAsChange() {
+        let at = Date(timeIntervalSince1970: 1_800_000_000)
+        let before = SessionSnapshot.list(sessions: [session(1, lastActivity: at)], events: [])
+        let after = SessionSnapshot.list(sessions: [session(1, lastActivity: at.addingTimeInterval(60))], events: [])
+        XCTAssertEqual(SessionSnapshot.changes(from: before, to: after).map(\.handle), ["claude-1"])
     }
 
     func testChangesAreNewChangedAndGoneSessionsOnly() {
