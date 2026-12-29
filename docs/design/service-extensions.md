@@ -186,12 +186,14 @@ no capability. Additive: an extension that predates it skips the type.
 - `answer` allows or denies one permission prompt, named by the `prompt` id
   `event:nudge` gave it, as Allow or Dismiss in Events would. Never "the
   selected" prompt. It's refused (and logged) unless that id is a permission
-  prompt the hook is still waiting on; an accepted answer posts a feed event
-  saying the extension allowed or denied it. Needs `prompt:answer` (trusted).
+  prompt the hook is still waiting on; an accepted answer posts a feed event,
+  "Keypad allowed Bash in api", outside the extension's 20-event cap so its own
+  posts can't push the record out. Needs `prompt:answer` (trusted).
 - `focus` brings a session's terminal tab forward, named by the handle
   `event:session` gives it. Needs `session:focus`.
 - `open-panel` shows the panel on a tab: `usage`, `events` or `sessions`. Any
-  other tab is refused and logged. Needs `panel:open`.
+  other tab is refused and logged, and so is any request while a field is being
+  edited or a setup, update or uninstall screen is showing. Needs `panel:open`.
 
 Limits: a `document` line up to 8 MB, any other line up to 64 KB, and at most 20
 messages a second on average. Past

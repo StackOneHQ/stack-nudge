@@ -6080,7 +6080,8 @@ final class PanelController: NSObject, NSApplicationDelegate, PanelKeyDelegate,
     // scripts', under its own source and cap.
     private func wireExtensionFeed() {
         extensions.onFeed = { [weak self] id, name, post in
-            self?.store.append(.feed(source: .extension, tag: post.tag, severity: post.severity,
+            let tag = post.tag == EventStore.answeredTag ? nil : post.tag
+            self?.store.append(.feed(source: .extension, tag: tag, severity: post.severity,
                                      title: post.title, message: post.message, url: post.url,
                                      key: post.key, name: name, extensionID: id, action: post.action))
         }
@@ -6101,6 +6102,10 @@ final class PanelController: NSObject, NSApplicationDelegate, PanelKeyDelegate,
             guard let mode = ExtensionCommands.panelMode(for: tab) else {
                 return self.extensions.logCommand(id, "open-panel refused \u{2014} no tab \(tab)")
             }
+            if let why = ExtensionCommands.openPanelRefusal(mode: self.nav.mode,
+                                                            escapeCancels: self.nav.escapeCancels) {
+                return self.extensions.logCommand(id, "open-panel refused \u{2014} \(why)")
+            }
             self.nav.mode = mode
             self.showPanel()
         }
@@ -6120,11 +6125,9 @@ final class PanelController: NSObject, NSApplicationDelegate, PanelKeyDelegate,
         store.remove(id: eventID)
         let reply: PromptReply = decision == .allow ? .allow : .deny
         DispatchQueue.global(qos: .userInitiated).async { Self.writeFIFO(fifo, reply) }
-        let verb = decision == .allow ? "allowed" : "denied"
-        let repo = event.projectPath.map { ($0 as NSString).lastPathComponent } ?? ""
-        store.append(.feed(source: .extension, tag: nil, severity: .info,
-                           title: "\(name) \(verb) \(event.title)", message: repo,
-                           name: name, extensionID: id))
+        let repo = event.projectPath.map { ($0 as NSString).lastPathComponent }
+        store.append(ExtensionCommands.answerRecord(extensionID: id, name: name, decision: decision,
+                                                    prompt: event, repo: repo))
     }
 
     enum FeedOutcome: Equatable {

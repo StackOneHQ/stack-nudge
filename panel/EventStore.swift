@@ -337,10 +337,16 @@ final class EventStore: ObservableObject {
 
     // Which cap a feed event counts against: its source's, and each
     // extension's own, so one extension can't push another's events out.
+    // An extension's answer records have their own, so its posts can't evict them.
     static func feedKey(_ e: NudgeEvent) -> String {
         guard e.source == .extension else { return "feed:\(e.source.rawValue)" }
-        return "feed:extension:\(e.extensionID ?? "")"
+        let base = "feed:extension:\(e.extensionID ?? "")"
+        return e.tag == answeredTag ? base + ":answered" : base
     }
+
+    // The tag the app gives a record of an extension's answer. Reserved: an
+    // extension's own post that claims it loses the tag.
+    static let answeredTag = "answered"
 
     // Whether `incoming` replaces `existing` by key. Only within one source,
     // and one extension: a key is the poster's own name for its event, so one

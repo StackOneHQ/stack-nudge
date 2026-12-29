@@ -79,6 +79,22 @@ final class FeedEventTests: XCTestCase {
         XCTAssertEqual(store.events.map(\.title).sorted(), ["four", "three", "two"])
     }
 
+    // A record of an answer the extension gave stays, however much it posts.
+    func testExtensionPostsDontEvictAnAnswerRecord() {
+        let store = EventStore()
+        let prompt = NudgeEvent(agent: "claude", kind: .permission, title: "Bash", message: "ls",
+                                hasActionButton: true, timestamp: Date())
+        let record = ExtensionCommands.answerRecord(extensionID: "keypad", name: "Keypad",
+                                                    decision: .allow, prompt: prompt, repo: "api")
+        store.append(record)
+        for n in 0..<(EventStore.maxEventsPerFeed + 5) {
+            store.append(fromExtension("keypad", "\(n)", key: nil))
+        }
+        XCTAssertTrue(store.events.contains { $0.id == record.id })
+        XCTAssertEqual(store.events.filter { $0.extensionID == "keypad" && $0.id != record.id }.count,
+                       EventStore.maxEventsPerFeed)
+    }
+
     // Each extension has its own cap, so one can't push another's events out.
     func testEachExtensionHasItsOwnCap() {
         let store = EventStore()

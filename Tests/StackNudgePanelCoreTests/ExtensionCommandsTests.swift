@@ -70,4 +70,28 @@ final class ExtensionCommandsTests: XCTestCase {
         XCTAssertNil(ExtensionCommands.panelMode(for: "settings"))
         XCTAssertNil(ExtensionCommands.panelMode(for: ""))
     }
+
+    func testAnswerRecordNamesTheRepo() {
+        let record = ExtensionCommands.answerRecord(extensionID: "keypad", name: "Keypad",
+                                                    decision: .allow, prompt: event(), repo: "api")
+        XCTAssertEqual(record.title, "Keypad allowed Bash in api")
+        XCTAssertEqual(record.source, .extension)
+        XCTAssertEqual(record.extensionID, "keypad")
+        XCTAssertEqual(record.severity, .info)
+    }
+
+    func testAnswerRecordWithoutARepo() {
+        let record = ExtensionCommands.answerRecord(extensionID: "keypad", name: "Keypad",
+                                                    decision: .deny, prompt: event(), repo: nil)
+        XCTAssertEqual(record.title, "Keypad denied Bash")
+    }
+
+    func testOpenPanelRefusedWhileEditingOrOnAFlowScreen() {
+        XCTAssertNil(ExtensionCommands.openPanelRefusal(mode: .events, escapeCancels: false))
+        XCTAssertNil(ExtensionCommands.openPanelRefusal(mode: .settings, escapeCancels: false))
+        XCTAssertNotNil(ExtensionCommands.openPanelRefusal(mode: .settings, escapeCancels: true))
+        for mode: PanelMode in [.bootstrap, .updateConfirm, .updating, .postUpdate, .uninstall] {
+            XCTAssertNotNil(ExtensionCommands.openPanelRefusal(mode: mode, escapeCancels: false), "\(mode)")
+        }
+    }
 }
