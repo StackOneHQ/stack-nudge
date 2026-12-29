@@ -625,6 +625,28 @@ final class ExtensionHostServiceTests: XCTestCase {
         XCTAssertTrue(githubEvents(radar).isEmpty)
     }
 
+    func testStatusOnBeforeFirstPoll() {
+        tiers = ["exchange": .trusted]
+        let host = host()
+        host.updateGitHub(on: true, [])
+        host.load(.init(installed: [manifest("exchange", capabilities: ["event:github"])]))
+        spawner.last.ready()
+        let sent = githubEvents(spawner.last)
+        XCTAssertEqual(sent.compactMap { $0["id"] as? String }, ["status"])
+        XCTAssertEqual(sent.first?["state"] as? String, "on")
+    }
+
+    func testServiceStartingWithEmptyOnList() {
+        tiers = ["exchange": .trusted]
+        let host = host()
+        host.load(.init(installed: [manifest("exchange", capabilities: ["event:github"])]))
+        spawner.last.ready()
+        host.updateGitHub(on: true, [])
+        let sent = githubEvents(spawner.last)
+        XCTAssertEqual(sent.compactMap { $0["state"] as? String }, ["off", "on"])
+        XCTAssertEqual(sent.compactMap { $0["id"] as? String }, ["status", "status"])
+    }
+
     func testTurningActivityOffSendsOffAndGone() {
         tiers = ["exchange": .trusted]
         let host = host()

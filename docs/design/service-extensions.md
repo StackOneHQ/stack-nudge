@@ -300,7 +300,8 @@ status, then every current PR. Reviews requested of you are never sent:
  "threads": 2, "threads_more": false}
 ```
 
-`status` (`on` or `off`) is sent when the setting changes. `review`, `mergeable`
+`status` (`on` or `off`) mirrors the GitHub activity setting, so `on` with no PRs
+can mean GitHub isn't signed in yet or hasn't been polled. `review`, `mergeable`
 and `ci` are GitHub's own values (`reviewDecision`, `mergeable`, the latest
 commit's check rollup state) and are left out when GitHub reports none.
 `threads` counts unresolved review threads among the last 30; `threads_more` is
