@@ -1739,6 +1739,7 @@ final class PanelNav: ObservableObject {
             let update = installedExtensions.first { $0.id == id }?.updateAvailable == true
             return page.keys.map { .extensionSetting(id, $0.key) }
                 + (presenceHolderID == id ? [.awayLock] : [])
+                + (page.usesActions ? [.extensionActions] : [])
                 + (update ? [.extensionUpdate(id)] : [])
                 + [.extensionRemove(id)]
         // A card per integration, each opening its own page, as the
@@ -3129,6 +3130,8 @@ struct ExtensionSettingsPage: Equatable {
     var allowed: [String] = []
     // Where it appears besides this page: "Tab ⌘3", "Tab", or nil for none.
     var tab: String? = nil
+    // It can focus a session or open the panel, so the actions setting shows here.
+    var usesActions: Bool = false
 }
 
 // The words a person reads for each capability, on an extension's page.

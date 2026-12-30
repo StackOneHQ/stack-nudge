@@ -96,6 +96,20 @@ final class AwayPresenceTests: XCTestCase {
         XCTAssertTrue(nav.awayLock, "locking is on by default")
     }
 
+    // The actions setting shows on the page of an extension that can act,
+    // and not on one that can't.
+    func testTheActionsRowIsOnThePageOfAnExtensionThatCanAct() {
+        let nav = PanelNav()
+        nav.installedExtensions = [ExtensionSettingsPageTests.installed("keypad"), ExtensionSettingsPageTests.installed("away")]
+        nav.extensionSettingsPages = [
+            ExtensionSettingsPage(id: "keypad", name: "Keypad", keys: [], usesActions: true),
+            ExtensionSettingsPage(id: "away", name: "Away", keys: []),
+        ]
+        XCTAssertEqual(nav.rows(in: .extensionPage("keypad")), [.extensionActions, .extensionRemove("keypad")])
+        XCTAssertEqual(nav.rows(in: .extensionPage("away")), [.extensionRemove("away")])
+        XCTAssertTrue(nav.rows(in: .extensions).contains(.extensionActions), "the list keeps its row")
+    }
+
     // An on/off row: arrows walk past it without flipping it. Space and ⏎ go
     // through activate(), which writes the real config file for this built-in
     // row, so this stops short of it, as the other Settings row tests do.

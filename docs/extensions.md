@@ -641,6 +641,8 @@ list. Top to bottom it shows:
   extension holds `presence`. Should the holder have no page (it failed to
   load, say), the row sits on the Extensions list instead, so the toggle
   exists whenever something can lock the screen;
+- **Let extensions control StackNudge**, on the page of an extension that declares
+  `session:focus` or `panel:open`, as well as on the Extensions list;
 - read-only lines saying what it was **allowed** (its granted capabilities, in
   plain words: "Bluetooth", "Lock the Mac when you're away") and, when it also
   has a tab, "Also a tab · ⌘3";
