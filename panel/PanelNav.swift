@@ -1337,7 +1337,7 @@ final class PanelNav: ObservableObject {
     // about it. On by default: installing Away and choosing a phone is already
     // the opt-in.
     @Published var awayLock: Bool = true
-    // Whether trusted extensions may bring a session forward or open the panel.
+    // Whether extensions may bring a session forward or open the panel.
     @Published var extensionActionsEnabled: Bool = false
     // What the presence signal currently says, and which extension holds it
     // (nil when none does). Set by PanelController from the signal registry.

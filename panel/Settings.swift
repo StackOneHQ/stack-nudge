@@ -926,7 +926,7 @@ struct SettingsView: View {
         case .extensionActions:
             row(.extensionActions, label: "Let extensions control StackNudge", kind: .toggle,
                 value: nav.extensionActionsEnabled ? "On" : "Off",
-                detail: "Trusted extensions can bring a session forward or open the panel.")
+                detail: "Extensions can bring a session forward or open the panel.")
         case .extensionSetting(let id, let key):
             if let declared = nav.extensionConfigKey(id, key) {
                 if let edit = nav.extensionTextEdit, edit.id == id, edit.key == key {
