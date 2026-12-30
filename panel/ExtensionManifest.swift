@@ -676,12 +676,11 @@ enum ExtensionCapability: String, CaseIterable, Equatable {
     case mcp
     // Hear when a setting changes, from Settings or an MCP client.
     case eventSettings = "event:settings"
-    // Hear usage updates, and answer a permission prompt, focus a session or
-    // open a panel tab on the user's behalf.
+    // Hear usage updates, focus a session or open a panel tab on the user's
+    // behalf.
     case eventUsage = "event:usage"
     // Hear your open PRs, and whether GitHub activity is on.
     case eventGitHub = "event:github"
-    case promptAnswer = "prompt:answer"
     case sessionFocus = "session:focus"
     case panelOpen = "panel:open"
 

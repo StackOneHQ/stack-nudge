@@ -101,7 +101,6 @@ final class ServiceSupervisor {
         case signal(name: String, value: String)
         case feed(ServiceProtocol.FeedPost)
         case retract(key: String)
-        case answer(prompt: String, decision: ServiceProtocol.PromptDecision)
         case focus(session: String)
         case openPanel(tab: String)
         case choices(key: String, options: [ConfigOption])
@@ -505,9 +504,6 @@ final class ServiceSupervisor {
         case .retract(let key):
             guard granted.contains(.feed) else { return onEvent(.problem("feed wasn't granted")) }
             onEvent(.retract(key: key))
-        case .answer(let prompt, let decision):
-            guard granted.contains(.promptAnswer) else { return onEvent(.problem("prompt:answer wasn't granted")) }
-            onEvent(.answer(prompt: prompt, decision: decision))
         case .focus(let session):
             guard granted.contains(.sessionFocus) else { return onEvent(.problem("session:focus wasn't granted")) }
             onEvent(.focus(session: session))

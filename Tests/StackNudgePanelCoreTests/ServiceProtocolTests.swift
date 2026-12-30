@@ -65,15 +65,9 @@ final class ServiceProtocolTests: XCTestCase {
         XCTAssertEqual(document.header?.title, "Away")
     }
 
-    func testDecodesAnswer() {
+    func testAnswerIsNoLongerAMessage() {
         XCTAssertEqual(decode(#"{"type":"answer","prompt":"A1B2","decision":"allow"}"#),
-                       .message(.answer(prompt: "A1B2", decision: .allow)))
-        XCTAssertEqual(decode(#"{"type":"answer","prompt":"A1B2","decision":"deny"}"#),
-                       .message(.answer(prompt: "A1B2", decision: .deny)))
-        guard case .invalid = decode(#"{"type":"answer","prompt":"A1B2","decision":"maybe"}"#)
-        else { return XCTFail("a decision that isn't allow or deny should be invalid") }
-        guard case .invalid = decode(#"{"type":"answer","decision":"allow"}"#)
-        else { return XCTFail("an answer without a prompt should be invalid") }
+                       .ignored(type: "answer"))
     }
 
     func testDecodesFocus() {

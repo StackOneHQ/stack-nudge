@@ -499,16 +499,6 @@ final class ServiceSupervisorTests: XCTestCase {
         events.compactMap { if case .problem(let why) = $0 { return why } else { return nil } }
     }
 
-    func testAnswerNeedsPromptAnswerGrant() {
-        _ = running(granted: [.feed])
-        spawner.last.say(#"{"type":"answer","prompt":"A1B2","decision":"allow"}"#)
-        XCTAssertEqual(problems(), ["prompt:answer wasn't granted"])
-        events.removeAll()
-        _ = running(granted: [.promptAnswer])
-        spawner.last.say(#"{"type":"answer","prompt":"A1B2","decision":"deny"}"#)
-        XCTAssertTrue(events.contains(.answer(prompt: "A1B2", decision: .deny)))
-    }
-
     func testFocusNeedsSessionFocusGrant() {
         _ = running(granted: [.feed])
         spawner.last.say(#"{"type":"focus","session":"claude-4120"}"#)

@@ -2,7 +2,7 @@ import XCTest
 
 @testable import StackNudgePanelCore
 
-// What a trusted extension's answer, focus and open-panel commands resolve to.
+// What an extension's focus and open-panel commands resolve to.
 final class ExtensionCommandsTests: XCTestCase {
 
     private func session(_ pid: Int, agent: String = "claude") -> Session {
@@ -18,41 +18,6 @@ final class ExtensionCommandsTests: XCTestCase {
         NudgeEvent(agent: "claude", kind: kind, title: "Bash", message: "rm -rf build",
                    hasActionButton: true, timestamp: Date(), agentPID: 1,
                    fifoPath: fifo, hookPID: 99)
-    }
-
-    func testAnswerWritesForBlockingPrompt() {
-        let prompt = event()
-        let outcome = ExtensionCommands.answerOutcome(promptID: prompt.id.uuidString,
-                                                      events: [event(), prompt],
-                                                      isBlocking: { _ in true })
-        XCTAssertEqual(outcome, .write(eventID: prompt.id, fifo: "/tmp/a.fifo"))
-    }
-
-    func testAnswerRefusedWhenResolved() {
-        let prompt = event()
-        let outcome = ExtensionCommands.answerOutcome(promptID: prompt.id.uuidString,
-                                                      events: [prompt], isBlocking: { _ in false })
-        guard case .refused = outcome else { return XCTFail("expected refused, got \(outcome)") }
-    }
-
-    func testAnswerRefusedForUnknownID() {
-        let outcome = ExtensionCommands.answerOutcome(promptID: UUID().uuidString,
-                                                      events: [event()], isBlocking: { _ in true })
-        guard case .refused = outcome else { return XCTFail("expected refused, got \(outcome)") }
-    }
-
-    func testAnswerRefusedForStopEvent() {
-        let stop = event(kind: .stop)
-        let outcome = ExtensionCommands.answerOutcome(promptID: stop.id.uuidString,
-                                                      events: [stop], isBlocking: { _ in true })
-        guard case .refused = outcome else { return XCTFail("expected refused, got \(outcome)") }
-    }
-
-    func testAnswerRefusedForFeedEvent() {
-        let feed = NudgeEvent.feed(source: .extension, tag: nil, title: "x", message: "y")
-        let outcome = ExtensionCommands.answerOutcome(promptID: feed.id.uuidString,
-                                                      events: [feed], isBlocking: { _ in true })
-        guard case .refused = outcome else { return XCTFail("expected refused, got \(outcome)") }
     }
 
     func testSessionByHandle() {
@@ -81,21 +46,6 @@ final class ExtensionCommandsTests: XCTestCase {
     func testUnknownSettingsCategoryRefused() {
         XCTAssertNil(ExtensionCommands.panelTarget(for: "settings/voice"))
         XCTAssertNil(ExtensionCommands.panelTarget(for: "settings/"))
-    }
-
-    func testAnswerRecordNamesTheRepo() {
-        let record = ExtensionCommands.answerRecord(extensionID: "keypad", name: "Keypad",
-                                                    decision: .allow, prompt: event(), repo: "api")
-        XCTAssertEqual(record.title, "Keypad allowed Bash in api")
-        XCTAssertEqual(record.source, .extension)
-        XCTAssertEqual(record.extensionID, "keypad")
-        XCTAssertEqual(record.severity, .info)
-    }
-
-    func testAnswerRecordWithoutARepo() {
-        let record = ExtensionCommands.answerRecord(extensionID: "keypad", name: "Keypad",
-                                                    decision: .deny, prompt: event(), repo: nil)
-        XCTAssertEqual(record.title, "Keypad denied Bash")
     }
 
     func testOpenPanelRefusedWhileEditingOrOnAFlowScreen() {

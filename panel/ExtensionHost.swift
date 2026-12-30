@@ -108,9 +108,8 @@ final class ExtensionHost: ObservableObject {
     // restarting, or broke), so its events lose them. A running process sends
     // its live ones again, replacing the old by key.
     var onFeedActionsLapsed: (String) -> Void = { _ in }
-    // A granted command to act on, with the extension's id and name: answer a
-    // prompt by id, focus a session by handle, open the panel on a tab.
-    var onAnswer: (String, String, String, ServiceProtocol.PromptDecision) -> Void = { _, _, _, _ in }
+    // A granted command to act on, with the extension's id: focus a session
+    // by handle, open the panel on a tab.
     var onFocus: (String, String) -> Void = { _, _ in }
     var onOpenPanel: (String, String) -> Void = { _, _ in }
     // The sessions as last reported, for `event:session`: what changes is
@@ -739,9 +738,6 @@ final class ExtensionHost: ObservableObject {
             onFeed(id, manifest.name, post)
         case .retract(let key):
             onRetract(id, key)
-        case .answer(let prompt, let decision):
-            guard let manifest = running[id]?.manifest else { return }
-            onAnswer(id, manifest.name, prompt, decision)
         case .focus(let session):
             onFocus(id, session)
         case .openPanel(let tab):

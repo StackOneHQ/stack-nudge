@@ -536,8 +536,8 @@ A service extension needs at least `service`, which also covers `session:focus`
 (bring a session's terminal forward) and `panel:open` (show the panel on the
 `usage`, `events` or `sessions` tab, or Settings → Integrations as
 `settings/integrations`, landing on the GitHub activity toggle). `trusted` adds signals, `event:github`
-(your open PRs, while GitHub activity is on), `prompt:answer` (allow or deny a
-permission prompt by its id) and hardware capabilities such as `bluetooth`. The full table is in the design note, under "Privilege tiers".
+(your open PRs, while GitHub activity is on) and hardware capabilities such as
+`bluetooth`. The full table is in the design note, under "Privilege tiers".
 
 The tier is the reviewers' call, not the extension's, so it lives outside the
 package, in the catalogue's `extensions/tiers.json`:

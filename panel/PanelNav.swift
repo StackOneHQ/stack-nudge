@@ -3139,7 +3139,6 @@ extension ExtensionCapability {
         case .eventSettings:  return "Know when a setting changes"
         case .eventUsage:     return "See usage updates"
         case .eventGitHub:    return "See your open pull requests"
-        case .promptAnswer:   return "Answer permission prompts"
         case .sessionFocus:   return "Focus agent sessions"
         case .panelOpen:      return "Open the panel"
         }
@@ -3159,7 +3158,6 @@ extension ExtensionCapability {
         case .eventSettings:  return "knowing when a setting changes"
         case .eventUsage:     return "seeing usage updates"
         case .eventGitHub:    return "seeing your open pull requests"
-        case .promptAnswer:   return "answering permission prompts"
         case .sessionFocus:   return "focusing agent sessions"
         case .panelOpen:      return "opening the panel"
         }

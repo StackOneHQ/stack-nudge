@@ -6092,16 +6092,12 @@ final class PanelController: NSObject, NSApplicationDelegate, PanelKeyDelegate,
     // scripts', under its own source and cap.
     private func wireExtensionFeed() {
         extensions.onFeed = { [weak self] id, name, post in
-            let tag = post.tag == EventStore.answeredTag ? nil : post.tag
-            self?.store.append(.feed(source: .extension, tag: tag, severity: post.severity,
+            self?.store.append(.feed(source: .extension, tag: post.tag, severity: post.severity,
                                      title: post.title, message: post.message, url: post.url,
                                      key: post.key, name: name, extensionID: id, action: post.action))
         }
         extensions.onRetract = { [weak self] id, key in self?.store.retract(key: key, extensionID: id) }
         extensions.onFeedActionsLapsed = { [weak self] id in self?.store.dropActions(extensionID: id) }
-        extensions.onAnswer = { [weak self] id, name, prompt, decision in
-            self?.answerFromExtension(id: id, name: name, prompt: prompt, decision: decision)
-        }
         extensions.onFocus = { [weak self] id, handle in
             guard let self else { return }
             guard let session = ExtensionCommands.session(for: handle, in: self.sessions.sessions) else {
@@ -6124,25 +6120,6 @@ final class PanelController: NSObject, NSApplicationDelegate, PanelKeyDelegate,
             self.nav.mode = target.mode
             self.showPanel()
         }
-    }
-
-    // A trusted extension's answer goes to the exact prompt it names, as
-    // Allow or Dismiss would, then says so in Events.
-    private func answerFromExtension(id: String, name: String, prompt: String,
-                                     decision: ServiceProtocol.PromptDecision) {
-        let outcome = ExtensionCommands.answerOutcome(promptID: prompt, events: store.events,
-                                                      isBlocking: { $0.isStillBlocking })
-        guard case .write(let eventID, let fifo) = outcome,
-              let event = store.events.first(where: { $0.id == eventID }) else {
-            if case .refused(let why) = outcome { extensions.logCommand(id, "answer refused \u{2014} \(why)") }
-            return
-        }
-        store.remove(id: eventID)
-        let reply: PromptReply = decision == .allow ? .allow : .deny
-        DispatchQueue.global(qos: .userInitiated).async { Self.writeFIFO(fifo, reply) }
-        let repo = event.projectPath.map { ($0 as NSString).lastPathComponent }
-        store.append(ExtensionCommands.answerRecord(extensionID: id, name: name, decision: decision,
-                                                    prompt: event, repo: repo))
     }
 
     enum FeedOutcome: Equatable {

@@ -19,9 +19,8 @@ final class ExtensionTierTests: XCTestCase {
     func testKeypadCapabilities() {
         XCTAssertTrue(ExtensionTier.service.allows(.sessionFocus))
         XCTAssertTrue(ExtensionTier.service.allows(.panelOpen))
-        XCTAssertFalse(ExtensionTier.service.allows(.promptAnswer))
         XCTAssertFalse(ExtensionTier.service.allows(.eventUsage))
-        for capability in [ExtensionCapability.sessionFocus, .panelOpen, .promptAnswer, .eventUsage] {
+        for capability in [ExtensionCapability.sessionFocus, .panelOpen, .eventUsage] {
             XCTAssertTrue(ExtensionTier.trusted.allows(capability))
         }
     }
