@@ -250,8 +250,41 @@ two can't disagree about what waiting means. It's worked out again whenever Even
 session poll changes, so `waiting` can still show for up to one poll (10 s while
 the panel is hidden) after a hook has given up on its prompt.
 
-`nudge` carries prompt and tool text, the same content as the event log, so it
-gets its own capability and its own line in the install prompt.
+`usage` is sent for each quota window that's new or changed, and once more with
+`state` `gone` when a window stops being reported. A service that has just
+started gets every current window first:
+
+```json
+{"type": "event", "name": "usage", "id": "claude.short", "client": "claude", "window": "short",
+ "label": "5h", "used": 41, "hot": false, "resets_at": 1800000000}
+```
+
+`client` is `claude`, `codex`, `agy` or `pi`, the default login of each (other
+logins aren't sent). `window` is `short` (the widget's inner ring) or `long`
+(outer), and `label` is the widget's own name for it. `used` is a whole percent,
+and `hot` is true once it reaches the quota alert threshold. `resets_at` is unix
+seconds, left out when the client publishes none. Clients with no data are left
+out.
+
+`github` is sent for each of your own open PRs that's new or changed, and once
+more with `state` `gone` when it closes or GitHub activity turns off. It is only
+sent while GitHub activity is on. A service that has just started gets the
+status, then every current PR. Reviews requested of you are never sent:
+
+```json
+{"type": "event", "name": "github", "id": "status", "state": "on"}
+{"type": "event", "name": "github", "id": "https://github.com/acme/app/pull/7", "repo": "acme/app",
+ "number": 7, "title": "Add the companion", "url": "https://github.com/acme/app/pull/7",
+ "draft": false, "review": "CHANGES_REQUESTED", "mergeable": "MERGEABLE", "ci": "FAILURE",
+ "threads": 2, "threads_more": false}
+```
+
+`status` (`on` or `off`) mirrors the GitHub activity setting, so `on` with no PRs
+can mean GitHub isn't signed in yet or hasn't been polled. `review`, `mergeable`
+and `ci` are GitHub's own values (`reviewDecision`, `mergeable`, the latest
+commit's check rollup state) and are left out when GitHub reports none.
+`threads` counts unresolved review threads among the last 30; `threads_more` is
+true when all 30 are unresolved. General PR comments aren't counted.
 
 ## Privilege tiers
 
