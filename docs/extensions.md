@@ -542,7 +542,7 @@ The manifest says what an extension asks for; the tier says what it can have.
 A service extension needs at least `service`, which also covers `session:focus`
 (bring a session's terminal forward) and `panel:open` (show the panel on the
 `usage`, `events` or `sessions` tab, or Settings → Integrations as
-`settings/integrations`, landing on the GitHub activity toggle). `trusted` adds signals, `event:github`
+`settings/integrations`, landing on the GitHub activity toggle). `trusted` adds signals, `event:usage`, `event:github`
 (your open PRs, while GitHub activity is on), `session:deliver`, and the hardware
 capabilities `bluetooth` and `localnetwork` (Bonjour and connections to other Macs
 on the network, under the `_stacknudge._tcp` type the app declares). Those two are

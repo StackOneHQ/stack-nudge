@@ -257,12 +257,13 @@ so it never needs to have heard an earlier event:
 
 ```json
 {"type": "event", "name": "session", "session": "claude-4120", "pid": 4120, "agent": "claude",
- "state": "waiting", "repo": "api", "title": "api work", "claude_session": "5f0c…"}
+ "state": "waiting", "repo": "api", "title": "api work", "claude_session": "5f0c…", "since": 1767100000}
 ```
 
 `state` is `busy`, `idle`, `waiting` (a permission prompt from it is waiting on
 you), `active` (running, but the agent reports no live state) or `ended`.
-`session` is the handle, stable for the process's life. `repo`, `title` (only a
+`session` is the handle, stable for the process's life. `since` (optional, Unix
+seconds) is when the session last changed. `repo`, `title` (only a
 name someone chose) and `claude_session` are left out when unknown. No paths,
 tab names or prompt text: `pid` and `claude_session` are there so a caller seen
 elsewhere, such as an MCP bridge, can be matched to its session. The shape is
@@ -315,7 +316,7 @@ decides which it **asks for**.
 | Tier | Who | May hold |
 |---|---|---|
 | **view** | any curated extension | today's view mode only |
-| **service** | curated extensions flagged `service` in the index | service mode, `event:idle`, `event:panel`, `feed`, `session:focus`, `panel:open` |
+| **service** | curated extensions flagged `service` in the index | service mode, `event:idle`, `event:panel`, `event:settings`, `feed`, `session:focus`, `panel:open` |
 | **trusted** | first-party extensions flagged `trusted` in the index | also `signal:*`, `event:session`, `event:nudge`, `event:usage`, `event:github`, `session:deliver`, and hardware capabilities (`bluetooth`, `localnetwork`) |
 
 The tier comes from the **index**, not the manifest, so an extension can't
