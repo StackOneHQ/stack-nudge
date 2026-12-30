@@ -537,7 +537,10 @@ A service extension needs at least `service`, which also covers `session:focus`
 `usage`, `events` or `sessions` tab, or Settings → Integrations as
 `settings/integrations`, landing on the GitHub activity toggle). `trusted` adds signals, `event:github`
 (your open PRs, while GitHub activity is on) and hardware capabilities such as
-`bluetooth`. The full table is in the design note, under "Privilege tiers".
+`bluetooth`. `session:focus` and `panel:open` also need **Settings → Extensions →
+Let extensions control StackNudge** (`STACKNUDGE_EXTENSION_ACTIONS`, off by
+default); while it is off both commands are refused and logged. The full table
+is in the design note, under "Privilege tiers".
 
 The tier is the reviewers' call, not the extension's, so it lives outside the
 package, in the catalogue's `extensions/tiers.json`:

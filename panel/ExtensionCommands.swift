@@ -3,6 +3,13 @@ import Foundation
 // What a service extension's focus and open-panel commands resolve to. Pure,
 // so the rules are testable.
 enum ExtensionCommands {
+    enum Command { case focus, openPanel }
+
+    // Both commands need "Let extensions control StackNudge" on.
+    static func actionsRefusal(_ command: Command, actionsOn: Bool) -> String? {
+        actionsOn ? nil : "extension actions are off"
+    }
+
     // Why the panel won't open for an extension right now, if it won't: never
     // over a field being edited, or a setup, update or uninstall screen.
     static func openPanelRefusal(mode: PanelMode, escapeCancels: Bool) -> String? {

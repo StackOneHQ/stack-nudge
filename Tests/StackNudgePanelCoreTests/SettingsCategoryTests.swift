@@ -91,7 +91,7 @@ final class SettingsCategoryTests: XCTestCase {
     // is always last so the list reads as "what you have, then how to get more".
     func testTheExtensionsCategoryListsWhatIsInstalled() {
         let nav = PanelNav()
-        XCTAssertEqual(nav.rows(in: .extensions), [.browseExtensions, .extensionSources])
+        XCTAssertEqual(nav.rows(in: .extensions), [.browseExtensions, .extensionSources, .extensionActions])
 
         nav.installedExtensions = [
             ExtensionRow(id: "derby", name: "Derby", description: "",
@@ -103,7 +103,7 @@ final class SettingsCategoryTests: XCTestCase {
         ]
         XCTAssertEqual(nav.rows(in: .extensions),
                        [.installedExtension("derby"), .installedExtension("system"),
-                        .browseExtensions, .extensionSources])
+                        .browseExtensions, .extensionSources, .extensionActions])
     }
 
     // A refusal is an installed thing that is broken, so it belongs with the
@@ -117,7 +117,7 @@ final class SettingsCategoryTests: XCTestCase {
                          refusedReason: "needs manifest schema 2", requires: [], config: []),
         ]
         XCTAssertEqual(nav.rows(in: .extensions),
-                       [.installedExtension("broken"), .browseExtensions, .extensionSources])
+                       [.installedExtension("broken"), .browseExtensions, .extensionSources, .extensionActions])
     }
 
     // Enter on an extension card opens it. activate()'s switch ends in
@@ -441,7 +441,7 @@ final class ExtensionsCategoryTests: XCTestCase {
 
     func testTheBrowserRowLivesThere() {
         let nav = PanelNav()
-        XCTAssertEqual(nav.rows(in: .extensions), [.browseExtensions, .extensionSources])
+        XCTAssertEqual(nav.rows(in: .extensions), [.browseExtensions, .extensionSources, .extensionActions])
     }
 
     // It used to sit under Actions, and moving it must not leave it in both.

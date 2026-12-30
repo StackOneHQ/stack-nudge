@@ -183,11 +183,13 @@ no capability. Additive: an extension that predates it skips the type.
   each storable in the config file. Additive: no protocol bump, since unknown
   types are already ignored.
 - `focus` brings a session's terminal tab forward, named by the handle
-  `event:session` gives it. Needs `session:focus`.
+  `event:session` gives it. Needs `session:focus`, and the "Let extensions control
+  StackNudge" setting (`STACKNUDGE_EXTENSION_ACTIONS`, off by default).
 - `open-panel` shows the panel on a tab: `usage`, `events`, `sessions` or
   `settings/integrations` (Settings, on the GitHub activity toggle). Any
   other tab is refused and logged, and so is any request while a field is being
-  edited or a setup, update or uninstall screen is showing. Needs `panel:open`.
+  edited or a setup, update or uninstall screen is showing. Needs `panel:open` and
+  the same setting.
 
 Limits: a `document` line up to 8 MB, any other line up to 64 KB, and at most 20
 messages a second on average. Past

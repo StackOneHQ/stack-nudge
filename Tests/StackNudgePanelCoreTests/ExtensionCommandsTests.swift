@@ -56,4 +56,22 @@ final class ExtensionCommandsTests: XCTestCase {
             XCTAssertNotNil(ExtensionCommands.openPanelRefusal(mode: mode, escapeCancels: false), "\(mode)")
         }
     }
+
+    func testActionsOffRefusesFocus() {
+        XCTAssertEqual(ExtensionCommands.actionsRefusal(.focus, actionsOn: false), "extension actions are off")
+    }
+
+    func testActionsOffRefusesOpenPanel() {
+        XCTAssertEqual(ExtensionCommands.actionsRefusal(.openPanel, actionsOn: false), "extension actions are off")
+    }
+
+    func testActionsOnAllowsBoth() {
+        XCTAssertNil(ExtensionCommands.actionsRefusal(.focus, actionsOn: true))
+        XCTAssertNil(ExtensionCommands.actionsRefusal(.openPanel, actionsOn: true))
+    }
+
+    func testExtensionActionsDefaultToOff() {
+        XCTAssertFalse(PanelNav().extensionActionsEnabled)
+        XCTAssertEqual(SettingsRegistry.spec("STACKNUDGE_EXTENSION_ACTIONS")?.label, "Let extensions control StackNudge")
+    }
 }
