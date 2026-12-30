@@ -673,6 +673,35 @@ final class ExtensionHostServiceTests: XCTestCase {
         XCTAssertTrue(sessionEvents(spawner.last).isEmpty)
     }
 
+    // MARK: - Actions setting
+
+    private func commandHost(actionsOn: Bool) -> (ExtensionHost, () -> [String]) {
+        tiers = ["keypad": .service]
+        let host = host()
+        var ran: [String] = []
+        host.actionsEnabled = { actionsOn }
+        host.onFocus = { ran.append("focus \($1)") }
+        host.onOpenPanel = { ran.append("open \($1)") }
+        host.load(.init(installed: [manifest("keypad", capabilities: ["session:focus", "panel:open"])]))
+        spawner.last.ready()
+        spawner.last.say(#"{"type":"focus","session":"claude-1"}"#)
+        spawner.last.say(#"{"type":"open-panel","tab":"usage"}"#)
+        return (host, { ran })
+    }
+
+    func testFocusAndOpenPanelAreRefusedAndLoggedWithTheSettingOff() {
+        let (_, ran) = commandHost(actionsOn: false)
+        XCTAssertEqual(ran(), [])
+        XCTAssertTrue(logged.contains { $0.contains("focus refused") && $0.contains("extension actions are off") }, "\(logged)")
+        XCTAssertTrue(logged.contains { $0.contains("open-panel refused") && $0.contains("extension actions are off") }, "\(logged)")
+    }
+
+    func testFocusAndOpenPanelRunWithTheSettingOn() {
+        let (_, ran) = commandHost(actionsOn: true)
+        XCTAssertEqual(ran(), ["focus claude-1", "open usage"])
+        XCTAssertFalse(logged.contains { $0.contains("refused") }, "\(logged)")
+    }
+
     // MARK: - Feed
 
     // A feed event goes to the app with the extension's id and name, a

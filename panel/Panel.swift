@@ -6089,11 +6089,9 @@ final class PanelController: NSObject, NSApplicationDelegate, PanelKeyDelegate,
         }
         extensions.onRetract = { [weak self] id, key in self?.store.retract(key: key, extensionID: id) }
         extensions.onFeedActionsLapsed = { [weak self] id in self?.store.dropActions(extensionID: id) }
+        extensions.actionsEnabled = { [weak self] in self?.nav.extensionActionsEnabled ?? false }
         extensions.onFocus = { [weak self] id, handle in
             guard let self else { return }
-            if let why = ExtensionCommands.actionsRefusal(.focus, actionsOn: self.nav.extensionActionsEnabled) {
-                return self.extensions.logCommand(id, "focus refused \u{2014} \(why)")
-            }
             guard let session = ExtensionCommands.session(for: handle, in: self.sessions.sessions) else {
                 return self.extensions.logCommand(id, "focus refused \u{2014} no session \(handle)")
             }
@@ -6101,9 +6099,6 @@ final class PanelController: NSObject, NSApplicationDelegate, PanelKeyDelegate,
         }
         extensions.onOpenPanel = { [weak self] id, tab in
             guard let self else { return }
-            if let why = ExtensionCommands.actionsRefusal(.openPanel, actionsOn: self.nav.extensionActionsEnabled) {
-                return self.extensions.logCommand(id, "open-panel refused \u{2014} \(why)")
-            }
             guard let target = ExtensionCommands.panelTarget(for: tab) else {
                 return self.extensions.logCommand(id, "open-panel refused \u{2014} no tab \(tab)")
             }

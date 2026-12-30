@@ -110,6 +110,8 @@ final class ExtensionHost: ObservableObject {
     var onFeedActionsLapsed: (String) -> Void = { _ in }
     // A granted command to act on, with the extension's id: focus a session
     // by handle, open the panel on a tab.
+    // Both are refused, and logged, while `actionsEnabled` says no.
+    var actionsEnabled: () -> Bool = { false }
     var onFocus: (String, String) -> Void = { _, _ in }
     var onOpenPanel: (String, String) -> Void = { _, _ in }
     // The sessions as last reported, for `event:session`: what changes is
@@ -736,8 +738,14 @@ final class ExtensionHost: ObservableObject {
         case .retract(let key):
             onRetract(id, key)
         case .focus(let session):
+            if let why = ExtensionCommands.actionsRefusal(.focus, actionsOn: actionsEnabled()) {
+                return log(id, "focus refused \u{2014} \(why)")
+            }
             onFocus(id, session)
         case .openPanel(let tab):
+            if let why = ExtensionCommands.actionsRefusal(.openPanel, actionsOn: actionsEnabled()) {
+                return log(id, "open-panel refused \u{2014} \(why)")
+            }
             onOpenPanel(id, tab)
         case .mcpResult(let callID, let result, let isError):
             completeMCPCall(callID, from: id, result: result, isError: isError)
