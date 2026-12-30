@@ -22,9 +22,10 @@ enum ExtensionCommands {
         }
     }
 
-    // A session by the handle `event:session` gives it: "<agent>-<pid>".
+    // A session by the handle `event:session` gives it: "<agent>-<pid>". Finished
+    // sessions never match: their PID may have been reused.
     static func session(for handle: String, in sessions: [Session]) -> Session? {
-        sessions.first { "\($0.agent)-\($0.pid)" == handle }
+        sessions.first { $0.status == .active && "\($0.agent)-\($0.pid)" == handle }
     }
 
     // Where an extension may open the panel: a tab, or one Settings category.

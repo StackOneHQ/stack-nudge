@@ -5,11 +5,11 @@ import XCTest
 // What an extension's focus and open-panel commands resolve to.
 final class ExtensionCommandsTests: XCTestCase {
 
-    private func session(_ pid: Int, agent: String = "claude") -> Session {
+    private func session(_ pid: Int, agent: String = "claude", status: SessionStatus = .active) -> Session {
         Session(id: pid, pid: pid, agent: agent,
                 projectPath: "/Users/x/api", projectName: "api",
                 terminalPID: 1, terminalApp: "iTerm2", elapsed: "01:00",
-                customName: nil, status: .active,
+                customName: nil, status: status,
                 tabId: "w0t0p0", tabName: "a tab", tty: "ttys001",
                 claudeSessionID: nil, liveStatus: "idle")
     }
@@ -26,6 +26,11 @@ final class ExtensionCommandsTests: XCTestCase {
         XCTAssertEqual(ExtensionCommands.session(for: "claude-4120", in: sessions)?.pid, 4120)
         XCTAssertNil(ExtensionCommands.session(for: "claude-4121", in: sessions))
         XCTAssertNil(ExtensionCommands.session(for: "nope", in: sessions))
+    }
+
+    func testSessionIgnoresFinishedSessions() {
+        let sessions = [session(4120, status: .finished(at: Date()))]
+        XCTAssertNil(ExtensionCommands.session(for: "claude-4120", in: sessions))
     }
 
     func testPanelTargetAllowsListOnly() {
