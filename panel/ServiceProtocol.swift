@@ -283,7 +283,8 @@ enum ServiceProtocol {
             else { return .invalid("focus without a session") }
             return .message(.focus(session: session))
         case "open-panel":
-            guard let tab = object["tab"] as? String, FeedPost.isName(tab)
+            guard let tab = object["tab"] as? String,
+                  FeedPost.isName(tab) || ExtensionCommands.panelTarget(for: tab) != nil
             else { return .invalid("open-panel without a tab") }
             return .message(.openPanel(tab: tab))
         case "pong":

@@ -79,6 +79,8 @@ final class ServiceProtocolTests: XCTestCase {
 
     func testDecodesOpenPanel() {
         XCTAssertEqual(decode(#"{"type":"open-panel","tab":"usage"}"#), .message(.openPanel(tab: "usage")))
+        XCTAssertEqual(decode(#"{"type":"open-panel","tab":"settings/integrations"}"#),
+                       .message(.openPanel(tab: "settings/integrations")))
         guard case .invalid = decode(#"{"type":"open-panel","tab":"not a name!"}"#)
         else { return XCTFail("a tab that isn't a short name should be invalid") }
         guard case .invalid = decode(#"{"type":"open-panel"}"#)
