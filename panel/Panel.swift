@@ -1504,7 +1504,7 @@ final class PanelController: NSObject, NSApplicationDelegate, PanelKeyDelegate,
             ExtensionSettingsPage(id: manifest.id, name: manifest.name, keys: manifest.config,
                                   allowed: extensions.granted(manifest.id).map(\.plainWords),
                                   tab: manifest.hasTab ? tabLabel(forExtension: manifest.id) : nil,
-                                  usesActions: manifest.capabilities.contains { $0 == .sessionFocus || $0 == .panelOpen },
+                                  usesActions: extensions.granted(manifest.id).contains { $0 == .sessionFocus || $0 == .panelOpen },
                                   hasGlance: manifest.glance && manifest.hasTab)
         }
         nav.extensionConfigValues = Self.extensionConfigValues(ConfigFile.read(), pages: pages)
