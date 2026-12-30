@@ -444,9 +444,10 @@ final class ExtensionManifestTests: XCTestCase {
 
     // Every capability the host knows, by the name a manifest uses for it.
     func testEveryKnownCapabilityIsAccepted() {
-        let names = ["bluetooth", "signal:presence", "event:idle", "event:panel",
+        let names = ["bluetooth", "localnetwork", "signal:presence", "event:idle", "event:panel",
                      "event:session", "event:nudge", "feed", "mcp", "event:settings",
-                     "event:usage", "event:github", "session:focus", "panel:open"]
+                     "event:usage", "event:github", "session:focus", "panel:open",
+                     "session:deliver"]
         let list = names.map { "\"\($0)\"" }.joined(separator: ",")
         guard case .success(let m) = service(#","mode":"service","capabilities":["# + list + "]")
         else { return XCTFail("known capabilities refused") }

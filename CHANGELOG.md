@@ -4,6 +4,27 @@ All notable changes to stack-nudge are documented in this file.
 
 The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html). Pre-1.0, breaking changes bump the **minor** version.
 
+## [2.16.0](https://github.com/StackOneHQ/stack-nudge/compare/v2.15.0...v2.16.0) (2026-12-24)
+
+
+### Features
+
+* **extensions:** links between sessions, in the app ([#335](https://github.com/StackOneHQ/stack-nudge/issues/335)) ([2a0b714](https://github.com/StackOneHQ/stack-nudge/commit/2a0b7149454a9214d1cd92001c2c8928d0203706))
+* **panel:** a setting to match the menu bar icon to the others ([#333](https://github.com/StackOneHQ/stack-nudge/issues/333)) ([458f573](https://github.com/StackOneHQ/stack-nudge/commit/458f573b2810f742a9dc76fdac7d1d9e6adea629))
+* **sol-688:** show an extension's urgent badge in the menu bar ([#332](https://github.com/StackOneHQ/stack-nudge/issues/332)) ([4e501a0](https://github.com/StackOneHQ/stack-nudge/commit/4e501a0bb8a0896a81830137b59584f8584c2d2b))
+
+## [2.15.0](https://github.com/StackOneHQ/stack-nudge/compare/v2.14.1...v2.15.0) (2026-12-22)
+
+
+### Features
+
+* **extensions:** pass a note into a session, and a localnetwork capability ([#325](https://github.com/StackOneHQ/stack-nudge/issues/325)) ([d4d4338](https://github.com/StackOneHQ/stack-nudge/commit/d4d4338809e75251e768b07e6a578d36338fc6b7))
+
+
+### Bug Fixes
+
+* **mcp:** keep the bridge connected across an app restart ([#324](https://github.com/StackOneHQ/stack-nudge/issues/324)) ([3d43b58](https://github.com/StackOneHQ/stack-nudge/commit/3d43b5863a6ecf48c534ed3661bad78894e79aa0))
+
 ## [2.14.1](https://github.com/StackOneHQ/stack-nudge/compare/v2.14.0...v2.14.1) (2026-12-15)
 
 

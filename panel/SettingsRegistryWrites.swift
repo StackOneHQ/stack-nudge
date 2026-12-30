@@ -187,6 +187,11 @@ extension SettingsRegistry {
             ConfigFile.write(key: "STACKNUDGE_THEME", value: theme.rawValue)
             return nil
         },
+        MenuBarIconStyle.configKey: { nav, value in
+            guard case .string(let raw) = value, let style = MenuBarIconStyle(rawValue: raw) else { return "Unknown menu bar icon." }
+            nav.setMenuBarIcon(style)
+            return nil
+        },
         "STACKNUDGE_COMPANION_SIZE": { nav, value in
             guard case .string(let raw) = value, let size = CompanionSize(rawValue: raw) else { return "Unknown size." }
             nav.setCompanionSize(size)

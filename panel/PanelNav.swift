@@ -137,6 +137,22 @@ enum MascotKind: String, CaseIterable {
     }
 }
 
+// How the StackNudge mark is drawn in the menu bar: brand green, or as a
+// template image, which macOS draws white or black to match the icons around it.
+enum MenuBarIconStyle: String, CaseIterable {
+    case color
+    case monochrome
+
+    static let configKey = "STACKNUDGE_MENU_BAR_ICON"
+
+    var label: String {
+        switch self {
+        case .color:      return "Green"
+        case .monochrome: return "Match menu bar"
+        }
+    }
+}
+
 // Pill accent color preset. Drives the cyan-tinted surfaces in CompactView
 // (pill border at <75% utilization, gauge tracks, gauge fill under 50%,
 // mascot accents, inner-glow halo, spinner dot, sweat-drop). Urgency
@@ -204,7 +220,7 @@ enum SettingsRow: Hashable {
     case extensionUpdates
     case banner, muteWhenFocused, mute, muteDuration, remindUnanswered, stalledSessions,
          tabTitleNames, pinPanel, keepOpenWhenEmpty, launchAtLogin
-    case floatingWidget, snapToCorners, widgetCorner, widgetOpacity, widgetContent, mascot, theme
+    case floatingWidget, snapToCorners, widgetCorner, widgetOpacity, widgetContent, mascot, theme, menuBarIcon
     case companionTurnOn, companionSize, companionOutfit, companionBadge, companionPreviewPose, companionResetPosition
     case eventHistory, clearHistory
     case slackPaste, slackIdentity, slackTest
@@ -237,6 +253,9 @@ enum SettingsRow: Hashable {
     // One per config key on an extension's own Settings page: the
     // extension's id, then the key. Drawn as the control its type asks for.
     case extensionSetting(String, String)
+    // Whether this extension's urgent badge also shows beside the menu bar
+    // icon. The app's setting, on the page of any extension with a glance.
+    case extensionMenuBar(String)
     // The action rows at the foot of an extension's page.
     case extensionUpdate(String)
     case extensionRemove(String)
@@ -256,6 +275,7 @@ extension SettingsRow: CaseIterable {
     static var allCases: [SettingsRow] {
         staticCases + [.installedExtension(representativeExtensionID),
                        .extensionSetting(representativeExtensionID, representativeConfigKey),
+                       .extensionMenuBar(representativeExtensionID),
                        .extensionUpdate(representativeExtensionID),
                        .extensionRemove(representativeExtensionID)]
     }
@@ -266,7 +286,7 @@ extension SettingsRow: CaseIterable {
         .banner, .muteWhenFocused, .mute, .muteDuration, .remindUnanswered,
         .stalledSessions, .tabTitleNames, .pinPanel, .keepOpenWhenEmpty, .launchAtLogin,
         .floatingWidget, .snapToCorners, .widgetCorner, .widgetOpacity, .widgetContent,
-        .mascot, .theme,
+        .mascot, .theme, .menuBarIcon,
         .companionTurnOn, .companionSize, .companionOutfit, .companionBadge, .companionPreviewPose, .companionResetPosition,
         .eventHistory, .clearHistory,
         .slackPaste, .slackIdentity, .slackTest,
@@ -1480,6 +1500,47 @@ final class PanelNav: ObservableObject {
     // scheduled refresh.
     @Published var extensionGlances: [ExtensionGlance] = []
 
+    // Extensions whose urgent badge also shows beside the menu bar icon. Off
+    // until asked for: the menu bar is shared space, and on a notched Mac a
+    // wide item can push others out of sight.
+    @Published var menuBarExtensions: Set<String> = []
+    static let menuBarExtensionsKey = "STACKNUDGE_MENU_BAR_EXTENSIONS"
+    // Injectable so a test never writes the real config.
+    var persistMenuBarExtensions: (String) -> Void = {
+        ConfigFile.write(key: PanelNav.menuBarExtensionsKey, value: $0)
+    }
+
+    var menuBarGlances: [ExtensionGlance] {
+        extensionGlances.filter { menuBarExtensions.contains($0.id) }
+    }
+
+    // The name is only worth its width when more than one extension could be
+    // talking. Counted from the pages rather than the saved ids, which can
+    // outlive an extension: one deleted by hand, or updated to have no badge.
+    var namesMenuBarGlances: Bool {
+        extensionSettingsPages.filter { $0.hasGlance && menuBarExtensions.contains($0.id) }.count > 1
+    }
+
+    // One key holding the ids, since an id may contain a dash and a config key
+    // may not. Anything that isn't an id is dropped, so a hand edit can't put
+    // it back in the file.
+    static func parseMenuBarExtensions(_ raw: String?) -> Set<String> {
+        Set((raw ?? "").split(separator: ",")
+            .map { $0.trimmingCharacters(in: .whitespaces) }
+            .filter(ExtensionManifest.isValidID))
+    }
+
+    // Removed, so installing it again starts from off like any other.
+    func forgetMenuBarExtension(_ id: String) {
+        guard menuBarExtensions.contains(id) else { return }
+        toggleMenuBarExtension(id)
+    }
+
+    func toggleMenuBarExtension(_ id: String) {
+        menuBarExtensions.formSymmetricDifference([id])
+        persistMenuBarExtensions(menuBarExtensions.sorted().joined(separator: ","))
+    }
+
     // A click on the widget's chip: that extension's tab, on the transient
     // expand. The expand button leaves widget mode for good, and a chip asking
     // to be looked at shouldn't cost somebody their widget. The window expands
@@ -1589,6 +1650,11 @@ final class PanelNav: ObservableObject {
     // Values other parts of the app feed to the companion.
     let companionInputs = CompanionInputs()
     @Published var theme:         AccentTheme = .cyan
+    @Published var menuBarIcon:   MenuBarIconStyle = .color
+    // Injectable so a test never writes the real config.
+    var persistMenuBarIcon: (MenuBarIconStyle) -> Void = {
+        ConfigFile.write(key: MenuBarIconStyle.configKey, value: $0.rawValue)
+    }
     // Pill window alpha when at rest. 1.0 = fully opaque; lower values
     // let the desktop show through so the widget recedes. Applied
     // window-level so the NSVisualEffectView blur fades with it. Only
@@ -1718,7 +1784,7 @@ final class PanelNav: ObservableObject {
                 + (voiceModelCached ? [.voice, .voiceSpeed] : [.downloadVoiceModel])
         case .appearance:
             return [.floatingWidget, .snapToCorners, .widgetCorner, .widgetOpacity,
-                    .widgetContent, .mascot, .theme]
+                    .widgetContent, .mascot, .theme, .menuBarIcon]
         case .companion:
             // The way in sits above the settings while the companion is off, so
             // it is the first thing the keyboard lands on.
@@ -1729,7 +1795,8 @@ final class PanelNav: ObservableObject {
                     .pollFrequency, .contextAlert, .showRemaining,
                     .piApiBudget, .piLocalBudget]
         // An extension's page, one level below the Extensions list: its
-        // settings, the app's lock row when it holds presence, then Update
+        // settings, the app's menu bar row when it has a glance, the app's
+        // lock row when it holds presence, then Update
         // (only when there is one) and Remove. A refused extension has no
         // manifest to read settings from, so its page is Remove alone.
         case .extensionPage(let id):
@@ -1738,6 +1805,7 @@ final class PanelNav: ObservableObject {
             }
             let update = installedExtensions.first { $0.id == id }?.updateAvailable == true
             return page.keys.map { .extensionSetting(id, $0.key) }
+                + (page.hasGlance ? [.extensionMenuBar(id)] : [])
                 + (presenceHolderID == id ? [.awayLock] : [])
                 + (page.usesActions ? [.extensionActions] : [])
                 + (update ? [.extensionUpdate(id)] : [])
@@ -2049,6 +2117,7 @@ final class PanelNav: ObservableObject {
         quotaShowRemaining   = ConfigFile.bool(config, "STACKNUDGE_QUOTA_SHOW_REMAINING", default: false)
         awayLock             = ConfigFile.bool(config, "STACKNUDGE_AWAY_LOCK", default: true)
         extensionActionsEnabled = ConfigFile.bool(config, "STACKNUDGE_EXTENSION_ACTIONS", default: false)
+        menuBarExtensions    = Self.parseMenuBarExtensions(config[Self.menuBarExtensionsKey])
         // Coerce out-of-list values to the nearest valid threshold so a
         // hand-edited config can't desync the cycle row's selection.
         let rawThreshold = Int(config["STACKNUDGE_QUOTA_THRESHOLD"] ?? "") ?? 80
@@ -2093,6 +2162,7 @@ final class PanelNav: ObservableObject {
             ?? .sessions
         mascot        = MascotKind(rawValue: config["STACKNUDGE_MASCOT"] ?? "") ?? .robot
         theme         = AccentTheme(rawValue: config["STACKNUDGE_THEME"] ?? "") ?? .cyan
+        menuBarIcon   = MenuBarIconStyle(rawValue: config[MenuBarIconStyle.configKey] ?? "") ?? .color
         companionSize = CompanionSize(rawValue: config["STACKNUDGE_COMPANION_SIZE"] ?? "") ?? .medium
         companionOutfit = CompanionOutfit(config: config[CompanionOutfit.configKey])
         companionOffered = ConfigFile.bool(config, "STACKNUDGE_COMPANION_OFFERED", default: false)
@@ -2392,6 +2462,11 @@ final class PanelNav: ObservableObject {
         }
     }
 
+    func setMenuBarIcon(_ style: MenuBarIconStyle) {
+        menuBarIcon = style
+        persistMenuBarIcon(style)
+    }
+
     func cycleForward() {
         guard pickingValue, selectedRowIsPicker else { return }
         applyCycle(forward: true)
@@ -2419,7 +2494,7 @@ final class PanelNav: ObservableObject {
             return false
         case .extensionSetting(let id, let key):
             return extensionConfigKey(id, key)?.kind.isPicker ?? false
-        case .extensionUpdate, .extensionRemove:
+        case .extensionUpdate, .extensionRemove, .extensionMenuBar:
             return false
         case .banner, .muteWhenFocused, .mute, .tabTitleNames, .pinPanel,
              .keepOpenWhenEmpty, .launchAtLogin, .snapToCorners, .companionBadge,
@@ -2431,7 +2506,7 @@ final class PanelNav: ObservableObject {
         case .permissions, .update, .extensionUpdates, .hotkey, .speakHotkey, .downloadVoiceModel:
             return false
         case .muteDuration, .remindUnanswered, .stalledSessions,
-             .floatingWidget, .widgetCorner, .widgetOpacity, .widgetContent, .mascot, .theme, .companionSize, .companionOutfit, .companionPreviewPose,
+             .floatingWidget, .widgetCorner, .widgetOpacity, .widgetContent, .mascot, .theme, .menuBarIcon, .companionSize, .companionOutfit, .companionPreviewPose,
              .agentDoneSound, .permissionSound,
              .voice, .voiceSpeed,
              .alertThreshold, .pollFrequency,
@@ -2716,6 +2791,11 @@ final class PanelNav: ObservableObject {
             let next = forward ? (idx + 1) % list.count : (idx - 1 + list.count) % list.count
             theme = list[next]
             ConfigFile.write(key: "STACKNUDGE_THEME", value: theme.rawValue)
+        case .menuBarIcon:
+            let list = MenuBarIconStyle.allCases
+            let idx = list.firstIndex(of: menuBarIcon) ?? 0
+            let next = forward ? (idx + 1) % list.count : (idx - 1 + list.count) % list.count
+            setMenuBarIcon(list[next])
         case .soundEnabled:
             soundEnabled.toggle()
             ConfigFile.write(key: "STACKNUDGE_SOUND", value: soundEnabled ? "true" : "false")
@@ -2832,6 +2912,8 @@ final class PanelNav: ObservableObject {
             break
         case .extensionSetting(let id, let key):
             stepExtensionPick(id, key, forward: forward)
+        case .extensionMenuBar(let id):
+            toggleMenuBarExtension(id)
         case .extensionUpdate, .extensionRemove:
             break
         }
@@ -3132,6 +3214,8 @@ struct ExtensionSettingsPage: Equatable {
     var tab: String? = nil
     // It can focus a session or open the panel, so the actions setting shows here.
     var usesActions: Bool = false
+    // It has a badge the widget may show, so the menu bar can too.
+    var hasGlance = false
 }
 
 // The words a person reads for each capability, on an extension's page.
@@ -3139,6 +3223,7 @@ extension ExtensionCapability {
     var plainWords: String {
         switch self {
         case .bluetooth:      return "Bluetooth"
+        case .localnetwork:   return "Find and connect to Macs on your network"
         case .signalPresence: return "Lock the Mac when you're away"
         case .eventIdle:      return "Know how long the Mac has been idle"
         case .eventPanel:     return "Know when the panel opens"
@@ -3151,6 +3236,7 @@ extension ExtensionCapability {
         case .eventGitHub:    return "See your open pull requests"
         case .sessionFocus:   return "Focus agent sessions"
         case .panelOpen:      return "Open the panel"
+        case .sessionDeliver: return "Write notes you pass on into your agent sessions"
         }
     }
 
@@ -3158,6 +3244,7 @@ extension ExtensionCapability {
     var askingWords: String {
         switch self {
         case .bluetooth:      return "Bluetooth"
+        case .localnetwork:   return "finding and connecting to Macs on your network"
         case .signalPresence: return "locking the Mac when you're away"
         case .eventIdle:      return "knowing how long the Mac has been idle"
         case .eventPanel:     return "knowing when the panel opens"
@@ -3170,6 +3257,7 @@ extension ExtensionCapability {
         case .eventGitHub:    return "seeing your open pull requests"
         case .sessionFocus:   return "focusing agent sessions"
         case .panelOpen:      return "opening the panel"
+        case .sessionDeliver: return "writing notes you pass on into your agent sessions"
         }
     }
 }

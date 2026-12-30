@@ -695,7 +695,8 @@ struct PanelContentView: View {
     private func eventRow(_ event: NudgeEvent) -> some View {
         EventRow(event: event,
                  selected: store.selectedID == event.id,
-                 sessionLabel: SessionLabel.displayName(
+                 sessionLabel: event.feedSession.map { SessionDelivery.rowLabel($0, in: sessions.sessions) }
+                     ?? SessionLabel.displayName(
                      for: event,
                      in: sessions.sessions,
                      persistence: persistence,
@@ -1503,7 +1504,8 @@ final class PanelController: NSObject, NSApplicationDelegate, PanelKeyDelegate,
             ExtensionSettingsPage(id: manifest.id, name: manifest.name, keys: manifest.config,
                                   allowed: extensions.granted(manifest.id).map(\.plainWords),
                                   tab: manifest.hasTab ? tabLabel(forExtension: manifest.id) : nil,
-                                  usesActions: manifest.capabilities.contains { $0 == .sessionFocus || $0 == .panelOpen })
+                                  usesActions: manifest.capabilities.contains { $0 == .sessionFocus || $0 == .panelOpen },
+                                  hasGlance: manifest.glance && manifest.hasTab)
         }
         nav.extensionConfigValues = Self.extensionConfigValues(ConfigFile.read(), pages: pages)
         if nav.extensionSettingsPages != pages { nav.extensionSettingsPages = pages }
@@ -1692,6 +1694,13 @@ final class PanelController: NSObject, NSApplicationDelegate, PanelKeyDelegate,
 
         startListener()
         menuBar = MenuBarController(panelController: self)
+        extensionCatalog.didRemove = { [weak self] in self?.nav.forgetMenuBarExtension($0) }
+        // Hopped to the next turn because @Published fires before the value is
+        // set, and refreshStatusBadge reads nav.
+        nav.$extensionGlances.combineLatest(nav.$menuBarExtensions, nav.$extensionSettingsPages)
+            .receive(on: DispatchQueue.main)
+            .sink { [weak self] _ in self?.refreshStatusBadge() }
+            .store(in: &cancellables)
         companion = CompanionController(
             store: store, sessions: sessions, nav: nav,
             onClick: { [weak self] in self?.toggle() },
@@ -1705,6 +1714,12 @@ final class PanelController: NSObject, NSApplicationDelegate, PanelKeyDelegate,
             guard let self, self.panel.isVisible, !self.nav.compactMode else { return }
             self.positionPanel()
         }
+        // Hopped to the next turn because @Published fires before the value is
+        // set, and the redraw reads nav.
+        nav.$menuBarIcon
+            .receive(on: DispatchQueue.main)
+            .sink { [weak self] _ in self?.refreshStatusBadge() }
+            .store(in: &cancellables)
         let feed = GitHubFeedPoller(run: { [weak self] body in Self.githubGraphQL(body, useGH: self?.nav.githubUseGH ?? true) },
                                     deliver: { [weak self] events in events.forEach { self?.store.append($0) } },
                                     snapshot: { [weak self] snapshot, login in
@@ -1827,6 +1842,9 @@ final class PanelController: NSObject, NSApplicationDelegate, PanelKeyDelegate,
             MainActor.assumeIsolated { self?.companion?.noteArrival(event) }
         }
         nav.loadFromConfig()  // populate panelPinned + other live values up-front
+        // Now rather than on the next turn, so the icon never shows in the
+        // default colour first.
+        refreshStatusBadge()
         // After the config, so the server's first view of the settings is the
         // user's: started earlier, the load reads to its clients as every
         // non-default setting changing at once.
@@ -4415,10 +4433,13 @@ final class PanelController: NSObject, NSApplicationDelegate, PanelKeyDelegate,
     }
 
     // Single owner of the status item's appearance: the mute countdown wins the
-    // icon when muted, and the pending-prompt count rides alongside either way.
+    // icon when muted, and the pending-prompt count and any extension badges
+    // ride alongside either way.
     private func refreshStatusBadge() {
         menuBar?.refreshStatusBadge(muteUntil: nav.muteUntil,
-                                    pendingPrompts: nav.pendingPromptCount)
+                                    pendingPrompts: nav.pendingPromptCount,
+                                    glances: nav.menuBarGlances,
+                                    nameGlances: nav.namesMenuBarGlances)
     }
 
     // Snooze: mark the event, schedule a Timer to clear the snooze flag and
@@ -6086,7 +6107,16 @@ final class PanelController: NSObject, NSApplicationDelegate, PanelKeyDelegate,
         extensions.onFeed = { [weak self] id, name, post in
             self?.store.append(.feed(source: .extension, tag: post.tag, severity: post.severity,
                                      title: post.title, message: post.message, url: post.url,
-                                     key: post.key, name: name, extensionID: id, action: post.action))
+                                     key: post.key, name: name, extensionID: id, action: post.action,
+                                     session: post.session))
+        }
+        // session:deliver: which session a handle is now, and a line in
+        // Events for every note that reached a session's socket.
+        extensions.deliveryTarget = { [weak self] handle in
+            self.flatMap { SessionDelivery.target(handle, in: $0.sessions.sessions) }
+        }
+        extensions.onDelivery = { [weak self] record in
+            self?.store.append(SessionDelivery.auditEvent(record))
         }
         extensions.onRetract = { [weak self] id, key in self?.store.retract(key: key, extensionID: id) }
         extensions.onFeedActionsLapsed = { [weak self] id in self?.store.dropActions(extensionID: id) }
@@ -6132,7 +6162,7 @@ final class PanelController: NSObject, NSApplicationDelegate, PanelKeyDelegate,
     // to, and then ⏎ does what it does on any feed event.
     private func sendFeedAction(_ event: NudgeEvent) -> Bool {
         guard let action = event.feedAction, let key = event.key, let id = event.extensionID,
-              extensions.performFeedAction(action, key: key, on: id) else { return false }
+              extensions.performFeedAction(action, key: key, session: event.feedSession, on: id) else { return false }
         store.actionSent(id: event.id)
         return true
     }
@@ -6491,6 +6521,26 @@ final class PanelController: NSObject, NSApplicationDelegate, PanelKeyDelegate,
             if let category { nav.settingsCategory = category }
         }
         showPanel()
+    }
+
+    // An extension's badge in the menu bar menu: its tab. Expands the widget
+    // first, as its chip does (see PanelNav.openGlance).
+    func openExtensionTab(_ id: String) {
+        if Self.canOpenExtensionTab(id, mode: nav.mode,
+                                    permissionsReturnMode: nav.permissionsReturnMode,
+                                    orderedTabs: nav.orderedTabs) {
+            if nav.compactMode, !nav.compactExpanded { expandFromCompact() }
+            nav.mode = .extensionTab(id)
+        }
+        showPanel()
+    }
+
+    // Not from the setup or update screens, the same as Settings, and not to a
+    // tab that went while the menu was open.
+    static func canOpenExtensionTab(_ id: String, mode: PanelMode, permissionsReturnMode: PanelMode,
+                                    orderedTabs: [PanelMode]) -> Bool {
+        orderedTabs.contains(.extensionTab(id))
+            && canOpenSettings(mode: mode, permissionsReturnMode: permissionsReturnMode, orderedTabs: orderedTabs)
     }
 
     // The Debug menu's extension entries, and choosing one.
