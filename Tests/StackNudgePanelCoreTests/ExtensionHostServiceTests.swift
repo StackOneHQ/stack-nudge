@@ -702,6 +702,26 @@ final class ExtensionHostServiceTests: XCTestCase {
         XCTAssertFalse(logged.contains { $0.contains("refused") }, "\(logged)")
     }
 
+    func testTheActionsSettingIsReadLiveBetweenCommands() {
+        tiers = ["keypad": .service]
+        var on = false
+        var ran: [String] = []
+        let host = host()
+        host.actionsEnabled = { on }
+        host.onOpenPanel = { ran.append("open \($1)") }
+        host.load(.init(installed: [manifest("keypad", capabilities: ["panel:open"])]))
+        spawner.last.ready()
+        let open = #"{"type":"open-panel","tab":"usage"}"#
+        spawner.last.say(open)
+        XCTAssertEqual(ran, [])
+        on = true
+        spawner.last.say(open)
+        XCTAssertEqual(ran, ["open usage"])
+        on = false
+        spawner.last.say(open)
+        XCTAssertEqual(ran, ["open usage"])
+    }
+
     // MARK: - Feed
 
     // A feed event goes to the app with the extension's id and name, a
