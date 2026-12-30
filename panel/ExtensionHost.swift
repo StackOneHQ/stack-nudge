@@ -116,9 +116,6 @@ final class ExtensionHost: ObservableObject {
     // sent to every running service that was granted it, and the whole list
     // to one that has just started.
     private(set) var sessionSnapshots: [SessionSnapshot] = []
-    // The permission prompts as last reported, for `event:nudge`, kept and
-    // replayed the same way.
-    private(set) var promptSnapshots: [PromptSnapshot] = []
     // The quota windows as last reported, for `event:usage`, kept and
     // replayed the same way.
     private(set) var usageSnapshots: [UsageSnapshot] = []
@@ -778,9 +775,6 @@ final class ExtensionHost: ObservableObject {
                 for snapshot in sessionSnapshots where snapshot.state != .ended {
                     service.supervisor.send(event: "session", fields: snapshot.fields)
                 }
-                for prompt in promptSnapshots {
-                    service.supervisor.send(event: "nudge", fields: prompt.fields)
-                }
                 for window in usageSnapshots {
                     service.supervisor.send(event: "usage", fields: window.fields)
                 }
@@ -816,16 +810,6 @@ final class ExtensionHost: ObservableObject {
         sessionSnapshots = snapshots
         guard !changes.isEmpty else { return }
         for change in changes { broadcast(event: "session", fields: change.fields) }
-    }
-
-    // The prompts waiting changed. Each new or changed one, and each that's
-    // gone (marked resolved), goes to the running services; the supervisor
-    // drops it for any not granted `event:nudge`.
-    func updatePrompts(_ snapshots: [PromptSnapshot]) {
-        let changes = PromptSnapshot.changes(from: promptSnapshots, to: snapshots)
-        promptSnapshots = snapshots
-        guard !changes.isEmpty else { return }
-        for change in changes { broadcast(event: "nudge", fields: change.fields) }
     }
 
     // A quota window changed. Each new or changed one, and each that's gone,

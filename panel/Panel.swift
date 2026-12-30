@@ -1901,24 +1901,6 @@ final class PanelController: NSObject, NSApplicationDelegate, PanelKeyDelegate,
             .sink { [weak self] in self?.extensions.updateSessions($0) }
             .store(in: &cancellables)
 
-        // Services granted `event:nudge` hear each permission prompt that
-        // arrives or changes, and when it's resolved.
-        store.$events
-            .combineLatest(sessions.$sessions)
-            .map { PromptSnapshot.list(events: $0, sessions: $1) }
-            .removeDuplicates()
-            .sink { [weak self] in self?.extensions.updatePrompts($0) }
-            .store(in: &cancellables)
-
-        // Services granted `event:usage` hear each quota window's percent
-        // used, and when it crosses the alert threshold.
-        Publishers.CombineLatest4(nav.$quota, nav.$codexQuota, nav.$antigravityQuota, nav.$piQuota)
-            .combineLatest(nav.$quotaAlertThreshold)
-            .map { UsageSnapshot.list(claude: $0.0, codex: $0.1, antigravity: $0.2, pi: $0.3, threshold: $1) }
-            .removeDuplicates()
-            .sink { [weak self] in self?.extensions.updateUsage($0) }
-            .store(in: &cancellables)
-
         // Re-apply window layout whenever compact-mode state flips. Covers
         // both the persistent toggle (Settings → "Compact widget") and the
         // transient expanded flag (widget click → expand).

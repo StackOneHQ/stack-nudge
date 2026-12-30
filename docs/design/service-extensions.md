@@ -215,7 +215,7 @@ dead extension can never leave the app locked or muted.
 ## Events
 
 What the app tells service extensions, each behind an `event:*` capability.
-`session`, `nudge`, `usage`, `github` and `settings` are delivered. The others can be declared and
+`session`, `usage`, `github` and `settings` are delivered. The others can be declared and
 granted, but the host doesn't send them yet (*not yet delivered*).
 
 | Event | Payload | Why |
@@ -223,7 +223,7 @@ granted, but the host doesn't send them yet (*not yet delivered*).
 | `idle` | seconds since the last input, every 2 s | so a script needn't call CoreGraphics. The app reads it with one `CGEventSource` call that needs no TCC grant (`IdleTime`, already on main), and a compiled extension can make the same call itself |
 | `panel` | `open` | refresh what's on screen when it matters |
 | `session` | one session's whole state whenever it starts, changes or ends (below) | token counting, insights, the direct exchange's roster |
-| `nudge` | one permission prompt whenever it arrives, changes or is resolved (below). Delivered | voice, Slack-style relays, a keypad answering prompts |
+| `nudge` | an agent nudge as delivered, without FIFO paths or PIDs (*not yet delivered*) | voice, Slack-style relays |
 | `usage` | one quota window whenever its percent used, label or reset changes (below). Delivered | a keypad's usage gauge, a desk light that warns near the limit |
 | `github` | one of your open PRs whenever it is new or changes, and once as `gone` when it closes; plus a `status` event when GitHub activity turns on or off (below). Trusted. Delivered | a keypad's PR slots |
 | `settings` | a setting changed: key, value, and who changed it (an MCP client, or `stack-nudge`) | extensions that follow the user's settings. Delivered |
@@ -247,58 +247,6 @@ elsewhere, such as an MCP bridge, can be matched to its session. The shape is
 two can't disagree about what waiting means. It's worked out again whenever Events or the
 session poll changes, so `waiting` can still show for up to one poll (10 s while
 the panel is hidden) after a hook has given up on its prompt.
-
-`nudge` is sent for each permission prompt that's new or changed, and once more
-with `state` `resolved` when it goes. A service that has just started gets every
-current prompt first:
-
-```json
-{"type": "event", "name": "nudge", "prompt": "6F1C…", "session": "claude-4120", "agent": "claude",
- "title": "Bash", "detail": "rm -rf build", "since": 1800000000, "answerable": true, "state": "waiting"}
-```
-
-`prompt` is the id to name it by. `state` is `waiting` or `resolved`.
-`answerable` is true while the hook is still waiting.
-`session` is the handle `event:session` uses, left out when the prompt can't be
-matched to one. `detail` is the hook's own context for the prompt (the command,
-or the tool and file), at most 60 characters. No FIFO path, pids or transcript
-path.
-
-`usage` is sent for each quota window that's new or changed, and once more with
-`state` `gone` when a window stops being reported. A service that has just
-started gets every current window first:
-
-```json
-{"type": "event", "name": "usage", "id": "claude.short", "client": "claude", "window": "short",
- "label": "5h", "used": 41, "hot": false, "resets_at": 1800000000}
-```
-
-`client` is `claude`, `codex`, `agy` or `pi`, the default login of each (other
-logins aren't sent). `window` is `short` (the widget's inner ring) or `long`
-(outer), and `label` is the widget's own name for it. `used` is a whole percent,
-and `hot` is true once it reaches the quota alert threshold. `resets_at` is unix
-seconds, left out when the client publishes none. Clients with no data are left
-out.
-
-`github` is sent for each of your own open PRs that's new or changed, and once
-more with `state` `gone` when it closes or GitHub activity turns off. It is only
-sent while GitHub activity is on. A service that has just started gets the
-status, then every current PR. Reviews requested of you are never sent:
-
-```json
-{"type": "event", "name": "github", "id": "status", "state": "on"}
-{"type": "event", "name": "github", "id": "https://github.com/acme/app/pull/7", "repo": "acme/app",
- "number": 7, "title": "Add the companion", "url": "https://github.com/acme/app/pull/7",
- "draft": false, "review": "CHANGES_REQUESTED", "mergeable": "MERGEABLE", "ci": "FAILURE",
- "threads": 2, "threads_more": false}
-```
-
-`status` (`on` or `off`) mirrors the GitHub activity setting, so `on` with no PRs
-can mean GitHub isn't signed in yet or hasn't been polled. `review`, `mergeable`
-and `ci` are GitHub's own values (`reviewDecision`, `mergeable`, the latest
-commit's check rollup state) and are left out when GitHub reports none.
-`threads` counts unresolved review threads among the last 30; `threads_more` is
-true when all 30 are unresolved. General PR comments aren't counted.
 
 `nudge` carries prompt and tool text, the same content as the event log, so it
 gets its own capability and its own line in the install prompt.
