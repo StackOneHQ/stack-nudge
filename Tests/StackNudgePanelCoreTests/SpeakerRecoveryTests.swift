@@ -54,7 +54,7 @@ final class SpeechBacklogTests: XCTestCase {
     private let start = Date(timeIntervalSince1970: 1_000)
 
     private func line(_ text: String, at offset: TimeInterval = 0) -> SpeechBacklog.Line {
-        SpeechBacklog.Line(text: text, voice: "af_aoede", speed: "1.0", normalize: false,
+        SpeechBacklog.Line(text: text, voice: "af_aoede", speed: "1.0", language: nil, normalize: false,
                            queuedAt: start.addingTimeInterval(offset))
     }
 
@@ -129,7 +129,7 @@ final class SpeechSchedulerTests: XCTestCase {
     private let start = Date(timeIntervalSince1970: 1_000)
 
     private func line(_ text: String, at offset: TimeInterval = 0) -> SpeechBacklog.Line {
-        SpeechBacklog.Line(text: text, voice: "af_aoede", speed: "1.0", normalize: false,
+        SpeechBacklog.Line(text: text, voice: "af_aoede", speed: "1.0", language: nil, normalize: false,
                            queuedAt: start.addingTimeInterval(offset))
     }
 

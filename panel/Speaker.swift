@@ -14,7 +14,8 @@ enum Speaker {
     // shebang pointing at /Users/runner/... that doesn't exist on user
     // machines. Always go through `python3 <script-path>` so the shebang
     // is bypassed and python3's own binary (a real Mach-O) handles loading.
-    static func speak(_ text: String, voice: String? = nil, speed: String? = nil, normalize: Bool = false) {
+    static func speak(_ text: String, voice: String? = nil, speed: String? = nil,
+                      language: String? = nil, normalize: Bool = false) {
         let venvBin = "\(NSHomeDirectory())/.stack-nudge/venv/bin"
         let python = "\(venvBin)/python3"
         let stackvox = "\(venvBin)/stackvox"
@@ -40,7 +41,7 @@ enum Speaker {
         let resolvedVoice = voice ?? config["STACKNUDGE_VOICE_NAME"]  ?? "af_aoede"
         let resolvedSpeed = speed ?? config["STACKNUDGE_VOICE_SPEED"] ?? "1.1"
         let line = SpeechBacklog.Line(text: text, voice: resolvedVoice, speed: resolvedSpeed,
-                                      normalize: normalize, queuedAt: Date())
+                                      language: language, normalize: normalize, queuedAt: Date())
         let launch = SayLaunch(python: python, stackvox: stackvox, env: env)
         speechQueue.async {
             scheduler.add(line)
@@ -115,6 +116,7 @@ enum Speaker {
         let say = Process()
         say.executableURL = URL(fileURLWithPath: launch.python)
         var sayArgs = [launch.stackvox, "say", "--voice", line.voice, "--speed", line.speed]
+        if let language = line.language { sayArgs += ["--lang", language] }
         if line.normalize { sayArgs += ["--normalize", "--no-markdown"] }
         sayArgs.append(line.text)
         say.arguments = sayArgs

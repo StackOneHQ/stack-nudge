@@ -210,6 +210,22 @@ enum VoicePhrase {
         return template.replacingOccurrences(of: "%s", with: expandForSpeech(label))
     }
 
+    // espeak's code for the language of the phrase pool a voice draws from, or
+    // nil where stackvox's own default is right. Without it stackvox reads every
+    // phrase by English rules, whatever the voice.
+    //
+    // Hindi is left out on purpose: its pool is in Latin script, which espeak
+    // reads as English either way, and asking for "hi" makes stackvox speak
+    // espeak's "(en)" language markers aloud as well.
+    static func language(ofVoice voice: String?) -> String? {
+        switch String((voice ?? "").prefix(2)) {
+        case "ff":       return "fr-fr"
+        case "if", "im": return "it"
+        case "pf", "pm": return "pt-br"
+        default:         return nil
+        }
+    }
+
     // Light expansion so a slug reads as words. Mirrors notify.sh's
     // repo_name_raw, which still handles the hook-side fallback phrase; the
     // two only need to agree in behaviour, not implementation, and this side
