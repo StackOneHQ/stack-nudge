@@ -15,7 +15,8 @@ Row {
             required property string modelData
             readonly property bool current: index === strip.controller.tab
             readonly property int badge: index === 0 ? strip.controller.store.pendingCount
-                                       : index === 1 ? strip.controller.sessions.liveCount : 0
+                                       : index === 1 ? strip.controller.sessions.liveCount
+                                       : index === strip.controller.tabs.length - 1 && strip.controller.updateAvailable ? 1 : 0
             width: content.width + 20
             height: 26
             radius: 6

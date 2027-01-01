@@ -217,3 +217,61 @@ jobs:
             dist/extensions/extensions-index.json
             dist/extensions/*.tar.gz
             dist/extensions/*.tar.gz.sha256
+
+  # Not signed yet, so SmartScreen warns whoever downloads it. An update from
+  # inside the app is checked against the .sha256 here.
+  windows:
+    name: Build the Windows installer
+    runs-on: windows-2022
+    # After the macOS app, for the reason the extensions job gives: the first
+    # job to attach something to a hand-pushed tag creates its release.
+    needs: release
+    permissions:
+      contents: write
+    defaults:
+      run:
+        shell: bash
+    env:
+      TARGET_TAG: ${{ inputs.tag || github.ref_name }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v6
+        with:
+          ref: ${{ inputs.tag || github.ref }}
+          persist-credentials: false
+
+      - name: Stamp version from tag
+        run: |
+          mkdir -p "$RUNNER_TEMP/dev"
+          echo "DEV=$RUNNER_TEMP\\dev" >> "$GITHUB_ENV"
+          sed -i -E "s/^(project\(StackNudge VERSION )[0-9.]+/\1${TARGET_TAG#v}/" qt/CMakeLists.txt
+          grep -F "VERSION ${TARGET_TAG#v} " qt/CMakeLists.txt
+
+      - name: Fetch Qt and the compiler
+        run: |
+          python -m pip install aqtinstall==3.3.0
+          python -m aqt install-qt windows desktop 6.8.3 win64_mingw -O "$DEV/Qt"
+          python -m aqt install-tool windows desktop tools_mingw1310 -O "$DEV/Qt"
+
+      - name: Fetch Inno Setup
+        run: |
+          curl -fsSL -o inno.exe https://github.com/jrsoftware/issrc/releases/download/is-7_1_1/innosetup-7.1.1-x64.exe
+          echo "8a5a6711c3766a6e5fb74f280ba0e3551e719ce94538d901fdbd1f8f9920b3f0  inno.exe" | sha256sum -c
+          MSYS_NO_PATHCONV=1 ./inno.exe /PORTABLE=1 /VERYSILENT /SUPPRESSMSGBOXES /CURRENTUSER "/DIR=$(cygpath -w "$DEV/inno")"
+
+      - name: Build, test and package
+        shell: cmd
+        run: qt\build.cmd "%DEV%" installer
+
+      - name: Checksum
+        run: |
+          INSTALLER="stack-nudge-${TARGET_TAG#v}-windows-x64-setup.exe"
+          cp "$DEV/dist-installer/$INSTALLER" .
+          sha256sum "$INSTALLER" | sed 's/ \*/  /' > "$INSTALLER.sha256"
+          cat "$INSTALLER.sha256"
+
+      - uses: softprops/action-gh-release@76df9a0d4636bcedaa4271df5a97749b18adabf5 # v3
+        with:
+          tag_name: ${{ env.TARGET_TAG }}
+          files: |
+            stack-nudge-*-windows-x64-setup.exe
+            stack-nudge-*-windows-x64-setup.exe.sha256

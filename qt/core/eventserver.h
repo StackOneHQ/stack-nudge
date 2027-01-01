@@ -34,6 +34,8 @@ signals:
     void hookGone(const QUuid &event);
     // A second launch asking this one to show itself.
     void showRequested();
+    // The installer, or a copy taking this one's place.
+    void quitRequested();
 
 private:
     void accept();

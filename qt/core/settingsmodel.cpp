@@ -56,6 +56,7 @@ const QList<Spec> &specs()
         {"Integrations", "STACKNUDGE_GITHUB_ACTIVITY", "GitHub activity and PRs tab", Spec::Toggle, 0},
         {"Integrations", "STACKNUDGE_GITHUB_TEAM_REVIEWS", "Reviews asked of your teams", Spec::Toggle, 1},
         {"Integrations", "STACKNUDGE_HIDE_SHIPPED", "Hide what has shipped in Outcomes", Spec::Toggle, 0},
+        {"App", "updates", "Updates", Spec::Action},
         {"App", "config", "Open config file", Spec::Action},
         {"App", "website", "Open the project page", Spec::Action},
         {"App", "quit", "Quit StackNudge", Spec::Action},

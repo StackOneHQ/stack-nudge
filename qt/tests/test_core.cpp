@@ -14,6 +14,7 @@
 #include "sessionlaunch.h"
 #include "sessionstore.h"
 #include "settingsmodel.h"
+#include "update.h"
 #include "usage.h"
 #include "usagehistory.h"
 
@@ -1056,6 +1057,37 @@ git rev-parse main~1; git branch -qD gone
             QVERIFY2(report.byBranch.value(asked[i].branchKey()) == expected[i], qPrintable(asked[i].branch));
         QCOMPARE(report.remotes.values(), QStringList{"o/r"});
         QVERIFY(!Outcomes::parseCapture(run(Outcomes::captureScript(dir.path(), "claude", {}))));
+    }
+
+    void readsReleases()
+    {
+        const QByteArray base = "https://github.com/StackOneHQ/stack-nudge/releases/download/v2.17.0/stack-nudge-2.17.0-windows-x64-setup.exe";
+        const auto json = [](const QByteArray &url, const QByteArray &sumUrl) {
+            return R"({"tag_name":"v2.17.0","html_url":"https://github.com/StackOneHQ/stack-nudge/releases/tag/v2.17.0","assets":[
+                {"name":"stack-nudge-2.17.0-macos-arm64.tar.gz","browser_download_url":"https://github.com/StackOneHQ/stack-nudge/x"},
+                {"name":"stack-nudge-2.17.0-windows-x64-setup.exe","browser_download_url":")" + url + R"("},
+                {"name":"stack-nudge-2.17.0-windows-x64-setup.exe.sha256","browser_download_url":")" + sumUrl + R"("}]})";
+        };
+        const auto release = Update::parse(json(base, base + ".sha256"));
+        QVERIFY(release);
+        QCOMPARE(release->version, QString("2.17.0"));
+        QCOMPARE(release->installer, QUrl(QString::fromUtf8(base)));
+        // Nothing to offer without its checksum, or from anywhere else.
+        QVERIFY(Update::parse(json(base, ""))->installer.isEmpty());
+        QVERIFY(Update::parse(json("https://example.com/setup.exe", base + ".sha256"))->installer.isEmpty());
+        QVERIFY(!Update::parse(R"({"message":"rate limited"})"));
+        QVERIFY(!Update::parse("<html>"));
+
+        QVERIFY(Update::isNewer("2.17.0", "2.16.9"));
+        QVERIFY(Update::isNewer("2.10.0", "2.9.0"));
+        QVERIFY(!Update::isNewer("2.16.0", "2.16.0"));
+        QVERIFY(!Update::isNewer("2.15.0", "2.16.0"));
+
+        const QByteArray hash(64, 'a');
+        QVERIFY(Update::matches(QByteArray(64, 'A') + "  setup.exe\r\n", "setup.exe", hash));
+        QVERIFY(!Update::matches(QByteArray(64, 'b') + "  setup.exe\n", "setup.exe", hash));
+        QVERIFY(!Update::matches(hash + "  other.exe\n", "setup.exe", hash));
+        QVERIFY(!Update::matches("", "setup.exe", hash));
     }
 
     void widgetStaysOnItsScreen()

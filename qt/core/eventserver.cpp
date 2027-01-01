@@ -44,6 +44,11 @@ void EventServer::readLine(QLocalSocket *socket)
         emit showRequested();
         return;
     }
+    if (line.trimmed() == "quit") {
+        socket->disconnectFromServer();
+        emit quitRequested();
+        return;
+    }
     const auto event = line.size() > maxLineBytes ? std::nullopt : NudgeEvent::parse(line);
     if (!event) {
         socket->abort();

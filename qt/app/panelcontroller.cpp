@@ -24,6 +24,7 @@ using Keys::Page;
 
 namespace {
 
+const QString versionKey = QStringLiteral("app/version");
 const QString widgetPositionKey = QStringLiteral("widget/position");
 const QString positionKey = QStringLiteral("panel/position");
 constexpr int maxReminders = 3;
@@ -124,6 +125,7 @@ PanelController::PanelController(QObject *parent)
     connect(&m_sessions, &SessionStore::sessionsChanged, this, &PanelController::widgetChanged);
     connect(&m_sessions, &SessionStore::namesChanged, this, &PanelController::widgetChanged);
     loadPhrases();
+    connectUpdater();
     connect(this, &PanelController::phrasesChanged, this, &PanelController::hintsChanged);
     connect(this, &PanelController::phraseIndexChanged, this, &PanelController::hintsChanged);
 
@@ -223,6 +225,10 @@ bool PanelController::listen()
     updateWidget();
     if (m_hotkeyLabel.isEmpty())
         toast(tr("StackNudge"), tr("The panel shortcut is invalid or taken. Open the panel from this icon."));
+    const QString ranLast = m_state.value(versionKey).toString();
+    m_state.setValue(versionKey, Updater::currentVersion());
+    if (!ranLast.isEmpty() && Update::isNewer(Updater::currentVersion(), ranLast))
+        toast(tr("StackNudge"), tr("Updated to %1.").arg(Updater::currentVersion()));
     return true;
 }
 
@@ -391,7 +397,7 @@ QVariantList PanelController::hints() const
     if (m_field == "phrase")
         return {hint(tr("Add"), enter)};
     if (isMenuOpen())
-        return {hint(tr("Choose"), QStringLiteral("\u2191\u2193")), hint(tr("Open"), enter, !m_choices.isEmpty())};
+        return {hint(tr("Choose"), QStringLiteral("\u2191\u2193")), hint(tr("Open"), enter, !(m_choices.isEmpty() && m_actions.isEmpty()))};
 
     switch (m_page) {
     case Page::Events: {
@@ -732,7 +738,7 @@ void PanelController::move(Action action)
     // Selections clamp, so a jump is a very long step.
     const int delta = jump ? direction * 1'000'000 : direction;
     if (isMenuOpen()) {
-        m_menuIndex = std::clamp(m_menuIndex + delta, 0, std::max(0, int(m_choices.size()) - 1));
+        m_menuIndex = std::clamp(m_menuIndex + delta, 0, std::max(0, int(m_choices.size() + m_actions.size()) - 1));
         emit menuIndexChanged();
         return;
     }
@@ -1155,6 +1161,7 @@ QVariantMap PanelController::graph() const
 void PanelController::showMenu(const QString &title, const QList<RecentSession> &choices, const QString &note)
 {
     m_menuTitle = title;
+    m_actions.clear();
     m_choices = choices;
     m_menuNote = note;
     m_menuIndex = 0;
@@ -1172,6 +1179,8 @@ QVariantList PanelController::menuItems() const
 {
     const QDateTime now = QDateTime::currentDateTime();
     QVariantList items;
+    for (const MenuAction &action : m_actions)
+        items.append(QVariantMap{{"label", action.label}, {"detail", action.detail}, {"note", QString()}});
     for (const RecentSession &choice : m_choices) {
         items.append(QVariantMap{{"label", NudgeEvent::projectName(choice.folder)},
                                  {"detail", choice.title.isEmpty() ? choice.folder : choice.title},
@@ -1227,8 +1236,21 @@ void PanelController::offerFolders()
     });
 }
 
+void PanelController::showActions(const QString &title, const QList<MenuAction> &actions)
+{
+    showMenu(title, {}, {});
+    m_actions = actions;
+    emit menuChanged();
+}
+
 void PanelController::chooseFromMenu()
 {
+    if (m_menuIndex < m_actions.size()) {
+        const auto run = m_actions[m_menuIndex].run;
+        closeMenu();
+        run();
+        return;
+    }
     if (m_menuIndex >= m_choices.size())
         return;
     const RecentSession choice = m_choices[m_menuIndex];
@@ -1397,11 +1419,65 @@ void PanelController::triggerSetting(const QString &id)
     } else if (id == "website") {
         QDesktopServices::openUrl(QUrl("https://github.com/StackOneHQ/stack-nudge"));
         hide();
+    } else if (id == "updates") {
+        if (m_updater.isAvailable()) {
+            offerUpdate(m_updater.release());
+        } else if (!m_sample) {
+            m_checkingByHand = true;
+            m_updater.check();
+        }
     } else if (id == "quit") {
         qApp->quit();
     } else {
         m_hooks.toggle(id);
     }
+}
+
+void PanelController::connectUpdater()
+{
+    connect(&m_server, &EventServer::quitRequested, qApp, &QCoreApplication::quit);
+    connect(&m_updater, &Updater::changed, this, &PanelController::showUpdateRow);
+    connect(&m_updater, &Updater::failed, this, &PanelController::say);
+    connect(&m_updater, &Updater::downloaded, this, [this](const QString &installer) { m_updater.install(installer); });
+    connect(&m_updater, &Updater::checked, this, [this](bool answered) {
+        const bool byHand = std::exchange(m_checkingByHand, false);
+        if (byHand && m_updater.isAvailable())
+            offerUpdate(m_updater.release());
+        else if (byHand)
+            say(answered ? tr("This is the latest version.") : tr("Couldn't reach GitHub."));
+        else if (m_updater.isAvailable() && std::exchange(m_announcedUpdate, m_updater.release().version) != m_updater.release().version
+                 && !isMuted() && m_settings.flag("STACKNUDGE_BANNER"))
+            toast(tr("StackNudge %1 is out").arg(m_announcedUpdate), tr("Install it from Settings, under App."));
+    });
+    showUpdateRow();
+}
+
+void PanelController::showUpdateRow()
+{
+    QString text;
+    switch (m_updater.state()) {
+    case Updater::State::Idle:        text = tr("Version %1").arg(Updater::currentVersion()); break;
+    case Updater::State::Checking:    text = tr("Checking\u2026"); break;
+    case Updater::State::Available:   text = tr("%1 available").arg(m_updater.release().version); break;
+    case Updater::State::Downloading: text = tr("Downloading, %1%").arg(m_updater.percent()); break;
+    case Updater::State::Installing:  text = tr("Installing\u2026"); break;
+    }
+    m_settings.setRow("updates", text);
+    emit updateChanged();
+}
+
+void PanelController::offerUpdate(const Update::Release &release)
+{
+    const auto open = [this](const QUrl &page) {
+        QDesktopServices::openUrl(page.isEmpty() ? QUrl(Update::pageUrl) : page);
+        hide();
+    };
+    // A copy the installer didn't put here isn't the installer's to replace.
+    const MenuAction get = Updater::isInstalled()
+        ? MenuAction{tr("Install"), tr("StackNudge closes and opens again"), [this, release] { m_updater.download(release); }}
+        : MenuAction{tr("Download"), tr("Opens the release page"), [open, release] { open(release.page); }};
+    showActions(tr("StackNudge %1").arg(release.version),
+                {get, {tr("What's new"), tr("Opens the release notes"), [open, release] { open(release.page); }}});
 }
 
 void PanelController::updateAgents()
@@ -1535,6 +1611,11 @@ void PanelController::tick()
         m_lastGitHub = now;
         m_gitHub.refresh(m_settings.flag("STACKNUDGE_GITHUB_TEAM_REVIEWS"));
     }
+    // A copy built from source only looks when asked to.
+    if (Updater::isInstalled() && !m_updater.isBusy() && due(m_lastUpdateCheck, 2 * 3600)) {
+        m_lastUpdateCheck = now;
+        m_updater.check();
+    }
     const int pollSeconds = visible && m_page == Page::Usage ? 60 : m_settings.choice("STACKNUDGE_USAGE_POLL_MIN") * 60;
     if (m_settings.flag("STACKNUDGE_QUOTA_TRACKING") && due(m_lastUsage, pollSeconds)) {
         m_lastUsage = now;
@@ -1570,6 +1651,11 @@ void PanelController::showSample(const QString &page)
         openPage(Page::Settings);
         m_settings.openCategory("Notifications");
         m_settings.moveRow(7);
+    }
+    if (page == "app") {
+        openPage(Page::Settings);
+        m_settings.openCategory("App");
+        offerUpdate({"99.0.0", {}, {}, {}, {}});
     }
     if (page == "graph") {
         openTab(2);

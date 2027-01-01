@@ -15,6 +15,7 @@
 #include "settingsmodel.h"
 #include "speaker.h"
 #include "tokenhistory.h"
+#include "updater.h"
 #include "usageprobe.h"
 
 #include <QObject>
@@ -68,6 +69,7 @@ class PanelController : public QObject
     Q_PROPERTY(QVariantList menuItems READ menuItems NOTIFY menuChanged)
     Q_PROPERTY(int menuIndex READ menuIndex NOTIFY menuIndexChanged)
     Q_PROPERTY(QString notice READ notice NOTIFY noticeChanged)
+    Q_PROPERTY(bool updateAvailable READ isUpdateAvailable NOTIFY updateChanged)
     Q_PROPERTY(bool needsSetup READ needsSetup NOTIFY setupChanged)
 
 public:
@@ -116,7 +118,12 @@ public:
     QVariantList menuItems() const;
     int menuIndex() const { return m_menuIndex; }
     void showMenu(const QString &title, const QList<RecentSession> &choices, const QString &note);
+    // One of things to do, rather than of sessions.
+    struct MenuAction { QString label; QString detail; std::function<void()> run; };
+    void showActions(const QString &title, const QList<MenuAction> &actions);
+    void offerUpdate(const Update::Release &release);
     QString notice() const { return m_notice; }
+    bool isUpdateAvailable() const { return m_updater.isAvailable(); }
     bool needsSetup() const { return m_needsSetup; }
 
     Q_INVOKABLE void openTab(int index);
@@ -154,6 +161,7 @@ signals:
     void widgetChanged();
     void menuChanged();
     void menuIndexChanged();
+    void updateChanged();
     void setupChanged();
     // Some pages scroll rather than select. `edge` is -1 for the top, 1
     // for the bottom and 0 for a step of `delta` rows.
@@ -194,6 +202,8 @@ private:
     void changeSetting(const QString &key);
     void triggerSetting(const QString &id);
     void updateAgents();
+    void connectUpdater();
+    void showUpdateRow();
 
     void answer(EventServer::Reply reply);
     void openTerminal(const QUuid &id);
@@ -240,6 +250,9 @@ private:
     SessionLauncher m_launcher;
     ContextAlerts m_contexts;
     HookInstaller m_hooks;
+    Updater m_updater;
+    bool m_checkingByHand = false;
+    QString m_announcedUpdate;
     Speaker m_speaker;
     PhraseBook m_phrases;
     int m_phraseIndex = 0;
@@ -271,6 +284,7 @@ private:
     QString m_menuTitle;
     QString m_menuNote;
     QList<RecentSession> m_choices;
+    QList<MenuAction> m_actions;
     int m_menuIndex = 0;
     // An answer for a menu that has been closed since is dropped.
     int m_menuRequest = 0;
@@ -293,6 +307,7 @@ private:
     QDateTime m_lastTokens;
     QDateTime m_lastOutcomes;
     QDateTime m_lastGitHub;
+    QDateTime m_lastUpdateCheck;
     QHash<QUuid, Reminder> m_reminders;
     // What a click on the toast now showing is about.
     QUuid m_toastEvent;

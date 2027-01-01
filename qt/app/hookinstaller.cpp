@@ -80,6 +80,7 @@ void HookInstaller::read(const QString &distro, std::function<void(const Files &
 void HookInstaller::refresh()
 {
     const auto look = [this](const QString &distro) {
+        ++m_looking;
         read(distro, [this, distro](const Files &files, const QString &program) {
             for (auto it = files.cbegin(); it != files.cend(); ++it) {
                 const Agent &agent = agentFor(it.key());
@@ -88,14 +89,38 @@ void HookInstaller::refresh()
                                   QLatin1String(agent.label) + QStringLiteral(" \u00B7 ") + (distro.isEmpty() ? "Windows" : distro),
                                   HookSetup::state(it.value(), it.key(), program)});
             }
+            --m_looking;
             emit updated();
         });
     };
     look({});
-    Wsl::runningDistros(this, [look](const QStringList &distros) {
+    ++m_looking;
+    Wsl::runningDistros(this, [this, look](const QStringList &distros) {
         for (const QString &distro : distros)
             look(distro);
+        --m_looking;
+        emit updated();
     });
+}
+
+void HookInstaller::disconnectAll(std::function<void()> done)
+{
+    connect(this, &HookInstaller::updated, this, [this, done = std::move(done), asked = false]() mutable {
+        if (isLooking())
+            return;
+        if (!asked) {
+            asked = true;
+            const QStringList ids = m_targets.keys();
+            for (const QString &id : ids) {
+                if (m_targets[id].state == HookSetup::State::Connected)
+                    toggle(id);
+            }
+        }
+        // Each one refreshes this list once it's written.
+        if (!isAnyConnected())
+            done();
+    });
+    refresh();
 }
 
 void HookInstaller::toggle(const QString &id)

@@ -1,9 +1,10 @@
 #include "panelcontroller.h"
+#include "runningapp.h"
+#include "startup.h"
 
 #include <QApplication>
 #include <QDir>
 #include <QFile>
-#include <QLocalSocket>
 #include <QQmlApplicationEngine>
 #include <QTimer>
 
@@ -11,23 +12,22 @@
 
 namespace {
 
-// Ask a copy that's already running to show itself. Listening can't tell us:
-// Windows lets two servers share a pipe name.
-bool handOffToRunningApp()
+// Run by the uninstaller: nothing should be left calling a program that's gone.
+// A WSL distro that isn't running keeps its hooks, and its agents carry on
+// without them.
+int disconnectEverything()
 {
-    QLocalSocket socket;
-    socket.connectToServer(EventServer::pipeName());
-    if (!socket.waitForConnected(300))
-        return false;
-    socket.write("show\n");
-    socket.waitForBytesWritten(1000);
-    if (socket.state() != QLocalSocket::UnconnectedState)
-        socket.waitForDisconnected(1000);
-    return true;
+    if (Startup::isEnabled())
+        Startup::setEnabled(false);
+    RunningApp::quit();
+    HookInstaller hooks;
+    hooks.disconnectAll([] { QCoreApplication::quit(); });
+    QTimer::singleShot(20'000, qApp, &QCoreApplication::quit);
+    return QCoreApplication::exec();
 }
 
 // Renders a page with sample data and exits:
-// --screenshot <file.png> [events|history|sessions|resume|usage|graph|outcomes|tickets|pulls|settings|sounds|phrases|widget].
+// --screenshot <file.png> [events|history|sessions|resume|usage|graph|outcomes|tickets|pulls|settings|app|sounds|phrases|widget].
 void scheduleScreenshot(PanelController &controller, QQuickWindow *window, const QString &path, const QString &page)
 {
     controller.history()->clear();
@@ -115,7 +115,14 @@ int main(int argc, char *argv[])
     const QStringList args = app.arguments();
     const qsizetype screenshot = args.indexOf(QStringLiteral("--screenshot"));
     const bool takingScreenshot = screenshot > 0 && screenshot + 1 < args.size();
-    if (!takingScreenshot && handOffToRunningApp())
+    if (args.contains(QStringLiteral("--quit")))
+        return RunningApp::quit() ? 0 : 1;
+    if (args.contains(QStringLiteral("--uninstall")))
+        return disconnectEverything();
+    // A newly installed copy takes over from one run from somewhere else.
+    if (args.contains(QStringLiteral("--replace")))
+        RunningApp::quit();
+    if (!takingScreenshot && RunningApp::show())
         return 0;
 
     // Samples must not land in your own history.

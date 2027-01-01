@@ -5,9 +5,12 @@
 #include "wsl.h"
 
 #include <QApplication>
+#include <QCryptographicHash>
 #include <QElapsedTimer>
 #include <QQmlApplicationEngine>
 #include <QSignalSpy>
+#include <QTcpServer>
+#include <QTcpSocket>
 #include <QTemporaryDir>
 #include <QTest>
 
@@ -179,6 +182,73 @@ private slots:
         press(Qt::Key_3, Qt::ControlModifier);
         QVERIFY(!m_panel->isMenuOpen());
         QCOMPARE(m_panel->pageName(), QString("usage"));
+    }
+
+    void updateIsCheckedBeforeItsUsed()
+    {
+        QTcpServer server;
+        QVERIFY(server.listen(QHostAddress::LocalHost));
+        QHash<QByteArray, QByteArray> files{{"/setup", "an installer"}};
+        connect(&server, &QTcpServer::newConnection, this, [&] {
+            QTcpSocket *socket = server.nextPendingConnection();
+            connect(socket, &QTcpSocket::readyRead, socket, [&files, socket] {
+                const QByteArray body = files.value(socket->readAll().split(' ').value(1));
+                socket->write("HTTP/1.1 200 OK\r\nConnection: close\r\nContent-Length: " + QByteArray::number(body.size()) + "\r\n\r\n" + body);
+                socket->disconnectFromHost();
+            });
+        });
+        const QString host = QString("http://127.0.0.1:%1/").arg(server.serverPort());
+        const Update::Release release{"99.0.0", "stack-nudge-test-setup.exe", QUrl(host + "setup"), QUrl(host + "sum"), {}};
+        Updater updater;
+        QSignalSpy downloaded(&updater, &Updater::downloaded);
+        QSignalSpy failed(&updater, &Updater::failed);
+
+        files["/sum"] = QByteArray(64, '0') + "  stack-nudge-test-setup.exe\n";
+        updater.download(release);
+        QTRY_COMPARE(failed.count(), 1);
+        QCOMPARE(downloaded.count(), 0);
+        QVERIFY(updater.isAvailable());
+
+        files["/sum"] = QCryptographicHash::hash("an installer", QCryptographicHash::Sha256).toHex() + "  stack-nudge-test-setup.exe\n";
+        updater.download(release);
+        QTRY_COMPARE(downloaded.count(), 1);
+        QFile saved(downloaded[0][0].toString());
+        QVERIFY(saved.open(QIODevice::ReadOnly));
+        QCOMPARE(saved.readAll(), QByteArray("an installer"));
+        saved.remove();
+    }
+
+    void updateMenu()
+    {
+        press(Qt::Key_Comma, Qt::ControlModifier);
+        m_panel->offerUpdate({"99.0.0", {}, {}, {}, {}});
+        QCOMPARE(m_panel->menuItems().size(), 2);
+        for (const QVariant &hint : m_panel->hints())
+            QVERIFY2(hint.toMap()["available"].toBool(), qPrintable(hint.toMap()["label"].toString()));
+        press(Qt::Key_Down);
+        press(Qt::Key_Down);
+        QCOMPARE(m_panel->menuIndex(), 1);
+        press(Qt::Key_Escape);
+        QVERIFY(!m_panel->isMenuOpen());
+        int ran = 0;
+        m_panel->showActions("Do", {{"One", {}, [&ran] { ran = 1; }}, {"Two", {}, [&ran] { ran = 2; }}});
+        press(Qt::Key_Down);
+        press(Qt::Key_Return);
+        QCOMPARE(ran, 2);
+        QVERIFY(!m_panel->isMenuOpen());
+        QVERIFY(m_window->isVisible());
+    }
+
+    // Asks GitHub: run it by name.
+    void liveUpdate()
+    {
+        if (!qEnvironmentVariableIsSet("STACKNUDGE_LIVE_TEST"))
+            QSKIP("STACKNUDGE_LIVE_TEST isn't set");
+        Updater updater;
+        QSignalSpy checked(&updater, &Updater::checked);
+        updater.check();
+        QVERIFY(checked.wait(20'000));
+        QVERIFY(checked[0][0].toBool());
     }
 
     void graphPanes()

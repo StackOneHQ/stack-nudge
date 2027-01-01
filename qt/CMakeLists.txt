@@ -1,5 +1,5 @@
 cmake_minimum_required(VERSION 3.21)
-project(StackNudge VERSION 0.1.0 LANGUAGES CXX)
+project(StackNudge VERSION 2.16.0 LANGUAGES CXX) # x-release-please-version
 
 set(CMAKE_CXX_STANDARD 20)
 set(CMAKE_CXX_STANDARD_REQUIRED ON)
@@ -36,6 +36,7 @@ qt_add_library(nudge_core STATIC
     core/sessionlaunch.cpp core/sessionlaunch.h
     core/sessionstore.cpp core/sessionstore.h
     core/settingsmodel.cpp core/settingsmodel.h
+    core/update.cpp core/update.h
     core/usage.cpp core/usage.h
     core/usagehistory.cpp core/usagehistory.h
 )
@@ -60,6 +61,7 @@ if(WIN32)
         app/outcomeprobe.cpp app/outcomeprobe.h
         app/panelcontroller.cpp app/panelcontroller.h
         app/processchain.cpp app/processchain.h
+        app/runningapp.cpp app/runningapp.h
         app/sessionlauncher.cpp app/sessionlauncher.h
         app/sessionscanner.cpp app/sessionscanner.h
         app/speaker.cpp app/speaker.h
@@ -68,10 +70,12 @@ if(WIN32)
         app/terminalfocus.cpp app/terminalfocus.h
         app/toast.cpp app/toast.h
         app/tokenhistory.cpp app/tokenhistory.h
+        app/updater.cpp app/updater.h
         app/usageprobe.cpp app/usageprobe.h
         app/wsl.cpp app/wsl.h
     )
     target_include_directories(nudge_app PUBLIC app)
+    target_compile_definitions(nudge_app PRIVATE STACKNUDGE_VERSION="${PROJECT_VERSION}")
     qt_add_resources(nudge_app icons PREFIX / BASE ../assets FILES ../assets/logo.png)
     qt_add_resources(nudge_app phrases PREFIX /phrases BASE ../phrases FILES
         ../phrases/en.sh ../phrases/fr.sh ../phrases/hi.sh ../phrases/it.sh ../phrases/pt.sh)
@@ -84,7 +88,9 @@ if(WIN32)
     target_link_libraries(nudge_app PUBLIC
         nudge_core Qt6::Gui Qt6::Qml Qt6::Quick Qt6::Widgets ole32 oleaut32 uuid sapi winmm ntdll shell32)
 
-    qt_add_executable(stack-nudge WIN32 app/main.cpp)
+    configure_file(app/app.rc.in app.rc @ONLY)
+    configure_file(installer/stack-nudge.iss.in stack-nudge.iss @ONLY)
+    qt_add_executable(stack-nudge WIN32 app/main.cpp ${CMAKE_CURRENT_BINARY_DIR}/app.rc)
     target_link_libraries(stack-nudge PRIVATE nudge_app nudge_appplugin)
 
     qt_add_executable(test_app tests/test_app.cpp)

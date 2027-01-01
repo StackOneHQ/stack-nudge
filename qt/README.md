@@ -22,7 +22,24 @@ A floating widget can show your limits and who's running while the panel is
 closed.
 
 **Not yet:** the animated companion, filters on Events, reading a selection
-aloud, extensions, Slack, MCP, an installer and updates.
+aloud, extensions, Slack and MCP.
+
+## Installing
+
+Run `stack-nudge-<version>-windows-x64-setup.exe` from the
+[latest release](https://github.com/StackOneHQ/stack-nudge/releases/latest). It
+installs for you alone, in `%LOCALAPPDATA%\Programs\StackNudge`, and needs no
+admin rights. It isn't signed yet, so Windows warns about it: **More info**, then
+**Run anyway**.
+
+It looks for a new version every two hours. **Settings → App → Updates** shows
+one that's out, and `⏎` offers to install it: StackNudge downloads the
+installer, checks it against the published checksum, then closes and opens
+again. Prompts waiting at that moment go back to the agent's own.
+
+Uninstalling, from Windows' own list of apps, takes the hooks out of your agents'
+settings in Windows and in WSL distros that are running. In one that isn't,
+they stay. `~/.stack-nudge` is kept.
 
 ## Building
 
@@ -38,8 +55,13 @@ venv\Scripts\python -m aqt install-tool windows desktop tools_mingw1310 -O Qt
 ```
 
 From WSL, `STACKNUDGE_WIN_DEV=/mnt/c/stack-nudge-dev qt/build-windows.sh` then
-builds, runs the tests and leaves a runnable copy in `dist\`. A StackNudge
+builds, runs the tests and leaves a runnable copy in `dist\`; on Windows itself
+that's `qt\build.cmd C:\stack-nudge-dev`. A StackNudge
 that's running keeps running the old version until you restart it.
+
+With `installer` after either, it makes `dist-installer\` too. That needs
+[Inno Setup](https://jrsoftware.org/isdl.php) in `inno\`, which its own installer
+puts there with `/PORTABLE=1 /CURRENTUSER /DIR=C:\stack-nudge-dev\inno`.
 
 `stack-nudge.exe --screenshot out.png [page]` renders a page with sample data.
 
@@ -49,10 +71,10 @@ copy in use.
 
 ## Connecting agents
 
-Start `dist\stack-nudge.exe`, press `Ctrl+,`, open **Agents** and press `⏎` on
+Start StackNudge, press `Ctrl+,`, open **Agents** and press `⏎` on
 one. That adds its hooks to `~/.claude/settings.json` or `~/.codex/hooks.json`,
 in Windows or in WSL, and first saves the file as `*.stack-nudge-backup`. `⏎`
-again takes them out; do that before deleting StackNudge. After moving it, a row
+again takes them out; do that before deleting a copy you built. After moving it, a row
 reads "Needs updating" until you press `⏎` on it.
 
 What it adds in WSL, if you'd rather do it by hand or try it with
