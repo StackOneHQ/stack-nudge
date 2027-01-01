@@ -23,10 +23,20 @@ using Keys::Page;
 
 namespace {
 
+const QString widgetPositionKey = QStringLiteral("widget/position");
 const QString positionKey = QStringLiteral("panel/position");
 constexpr int maxReminders = 3;
 constexpr int gitHubSeconds = 180;
 constexpr int outcomeDays[] = {1, 7, 30, 90};
+
+// Where there's room on each screen, clear of the taskbar.
+QList<QRect> freeScreens()
+{
+    QList<QRect> screens;
+    for (const QScreen *screen : QGuiApplication::screens())
+        screens.append(screen->availableGeometry());
+    return screens;
+}
 
 QString statusColor(Outcomes::Status status)
 {
@@ -103,6 +113,15 @@ PanelController::PanelController(QObject *parent)
         m_settings.setOptions(key, Speaker::sounds());
     m_settings.setOptions("STACKNUDGE_VOICE_NAME", m_speaker.voices());
     m_settings.setOptions("STACKNUDGE_VOICE_SPEED", {"0.6", "0.7", "0.8", "0.9", "1.0", "1.1", "1.2", "1.3", "1.4", "1.5", "1.6"});
+    m_settings.setOptions("STACKNUDGE_FLOATING_WIDGET", {"off", "pill"});
+    m_settings.setOptions("STACKNUDGE_COMPACT_CONTENT", {"sessions", "usage"});
+    m_settings.setOptions("STACKNUDGE_COMPACT_CORNER", {"tl", "tr", "bl", "br"});
+    m_settings.setOptions("STACKNUDGE_COMPACT_ALPHA", {"0.4", "0.5", "0.6", "0.7", "0.8", "0.9", "1.0"});
+    connect(this, &PanelController::usageChanged, this, &PanelController::widgetChanged);
+    connect(this, &PanelController::muteChanged, this, &PanelController::widgetChanged);
+    connect(&m_store, &EventStore::eventsChanged, this, &PanelController::widgetChanged);
+    connect(&m_sessions, &SessionStore::sessionsChanged, this, &PanelController::widgetChanged);
+    connect(&m_sessions, &SessionStore::namesChanged, this, &PanelController::widgetChanged);
     loadPhrases();
     connect(this, &PanelController::phrasesChanged, this, &PanelController::hintsChanged);
     connect(this, &PanelController::phraseIndexChanged, this, &PanelController::hintsChanged);
@@ -200,6 +219,7 @@ bool PanelController::listen()
     m_tick.start(1s);
     updateTray();
     m_tray.show();
+    updateWidget();
     if (m_hotkeyLabel.isEmpty())
         toast(tr("StackNudge"), tr("The panel shortcut is invalid or taken. Open the panel from this icon."));
     return true;
@@ -212,6 +232,105 @@ void PanelController::setWindow(QQuickWindow *window)
     window->installEventFilter(this);
     connect(window, &QWindow::xChanged, this, &PanelController::windowMoved);
     connect(window, &QWindow::yChanged, this, &PanelController::windowMoved);
+    connect(window, &QWindow::visibleChanged, this, &PanelController::updateWidget);
+}
+
+void PanelController::setWidget(QQuickWindow *window)
+{
+    m_widget = window;
+    connect(window, &QWindow::widthChanged, this, &PanelController::placeWidget);
+}
+
+bool PanelController::wantsWidget() const
+{
+    return !m_sample && m_settings.text("STACKNUDGE_FLOATING_WIDGET") == "pill" && !(m_window && m_window->isVisible());
+}
+
+void PanelController::updateWidget()
+{
+    if (!m_widget)
+        return;
+    m_widget->setOpacity(m_settings.text("STACKNUDGE_COMPACT_ALPHA").toDouble());
+    emit widgetChanged();
+    if (wantsWidget() && !m_widget->isVisible())
+        placeWidget();
+    m_widget->setVisible(wantsWidget());
+}
+
+void PanelController::placeWidget()
+{
+    using namespace PanelPlacement;
+    const QRect primary = QGuiApplication::primaryScreen()->availableGeometry();
+    const Corner corner = cornerFrom(m_settings.text("STACKNUDGE_COMPACT_CORNER"));
+    const QVariant saved = m_state.value(widgetPositionKey);
+    const QRect widget(saved.canConvert<QPoint>() ? saved.toPoint() : inCorner(corner, m_widget->size(), primary), m_widget->size());
+    const QRect screen = screenOf(widget, freeScreens(), primary);
+    m_widget->setPosition(m_settings.flag("STACKNUDGE_COMPACT_SNAP") ? inCorner(corner, widget.size(), screen)
+                                                                    : inside(widget, screen));
+}
+
+void PanelController::grabWidget()
+{
+    m_widgetGrip = QCursor::pos() - m_widget->position();
+}
+
+void PanelController::dragWidget()
+{
+    m_widget->setPosition(QCursor::pos() - m_widgetGrip);
+}
+
+void PanelController::dropWidget()
+{
+    using namespace PanelPlacement;
+    const QRect widget = m_widget->geometry();
+    m_state.setValue(widgetPositionKey, widget.topLeft());
+    if (m_settings.flag("STACKNUDGE_COMPACT_SNAP")) {
+        const QRect screen = screenOf(widget, freeScreens(), QGuiApplication::primaryScreen()->availableGeometry());
+        m_config.set("STACKNUDGE_COMPACT_CORNER", cornerName(nearestCorner(widget, screen)));
+    }
+    placeWidget();
+}
+
+QVariantMap PanelController::widget() const
+{
+    const QDateTime now = QDateTime::currentDateTime();
+    QStringList names;
+    bool busy = false;
+    for (const AgentSession &session : m_sessions.sessions()) {
+        if (session.isFinished())
+            continue;
+        names.append(m_sessions.displayName(session));
+        busy = busy || session.status == "busy";
+    }
+    const auto waiting = std::count_if(m_store.events().cbegin(), m_store.events().cend(),
+                                       [](const NudgeEvent &event) { return event.isBlocking; });
+    QVariantMap shown{{"names", names}, {"busy", busy}, {"waiting", int(waiting)}, {"muted", isMuted()},
+                      {"full", m_settings.text("STACKNUDGE_COMPACT_CONTENT") != "usage"},
+                      {"shortUsed", 0.0}, {"longUsed", -1.0}, {"shortLabel", QStringLiteral("\u2013")}, {"longLabel", QString()},
+                      {"reset", QString()}};
+    for (const UsageReading &reading : m_usage.readings()) {
+        const auto [first, next] = Usage::shortAndLong(reading);
+        if (!first)
+            continue;
+        const auto percent = [this, &now](const QuotaTier &tier) {
+            const double used = tier.resetsAt.isValid() && tier.resetsAt <= now ? 0 : tier.used;
+            return QString::number(qRound(m_settings.flag("STACKNUDGE_QUOTA_SHOW_REMAINING") ? std::max(0.0, 100 - used) : used)) + u'%';
+        };
+        const auto used = [&now](const QuotaTier &tier) { return tier.resetsAt.isValid() && tier.resetsAt <= now ? 0.0 : tier.used / 100; };
+        shown["shortUsed"] = used(*first);
+        shown["shortLabel"] = percent(*first);
+        if (next) {
+            shown["longUsed"] = used(*next);
+            shown["longLabel"] = Usage::shortWindow(*next) + u' ' + percent(*next);
+        } else {
+            shown["longLabel"] = Usage::shortWindow(*first);
+        }
+        // "in 2h 5m", without the clock time.
+        if (first->resetsAt > now)
+            shown["reset"] = first->resetLabel(now).section(QStringLiteral(" \u00B7 "), 0, 0).remove("in ");
+        break;
+    }
+    return shown;
 }
 
 QString PanelController::muteLabel() const
@@ -432,14 +551,11 @@ void PanelController::show()
 
 void PanelController::placeWindow()
 {
-    QList<QRect> screens;
-    for (const QScreen *screen : QGuiApplication::screens())
-        screens.append(screen->availableGeometry());
     const QScreen *current = QGuiApplication::screenAt(QCursor::pos());
     if (!current)
         current = QGuiApplication::primaryScreen();
     m_window->setPosition(
-        PanelPlacement::position(m_position, m_window->size(), screens, current->availableGeometry()));
+        PanelPlacement::position(m_position, m_window->size(), freeScreens(), current->availableGeometry()));
 }
 
 // Our own placement happens while hidden, so a move while visible is the user's.
@@ -1224,6 +1340,11 @@ void PanelController::changeSetting(const QString &key)
 {
     if (key == "STACKNUDGE_EVENTS_PER_SESSION")
         m_store.setMaxPerSession(m_settings.choice(key));
+    if (key.startsWith("STACKNUDGE_COMPACT_") || key == "STACKNUDGE_FLOATING_WIDGET") {
+        updateWidget();
+        if (m_widget)
+            placeWidget();
+    }
     if (key == "STACKNUDGE_VOICE_NAME")
         loadPhrases();
     if (!m_sample)
@@ -1392,9 +1513,10 @@ void PanelController::tick()
     const auto due = [&now](const QDateTime &last, int seconds) { return !last.isValid() || last.secsTo(now) >= seconds; };
     const bool visible = m_window && m_window->isVisible();
 
-    // Nothing is scanned for while the panel is hidden, or WSL could never go
-    // idle and shut down.
-    if (visible && due(m_lastScan, m_page == Page::Sessions ? 3 : 10)) {
+    // Nothing is scanned for while neither is showing, and not often for the
+    // widget, or WSL could never go idle and shut down.
+    const bool floating = m_widget && m_widget->isVisible();
+    if ((visible && due(m_lastScan, m_page == Page::Sessions ? 3 : 10)) || (floating && due(m_lastScan, 30))) {
         m_lastScan = now;
         m_scanner.scan();
     }
@@ -1420,6 +1542,8 @@ void PanelController::tick()
             m_store.refreshAges();
         if (isMuted())
             emit muteChanged();
+        if (floating)
+            emit widgetChanged();
         remind();
     }
 }

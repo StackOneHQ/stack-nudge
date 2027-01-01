@@ -19,7 +19,7 @@ Item {
                 required property string modelData
                 readonly property bool current: index === page.settings.category
                 width: sidebar.width
-                height: 29
+                height: 26
                 radius: 6
                 color: current ? (page.settings.inRows ? "#333333" : "#22325a") : over.hovered ? "#282828" : "transparent"
                 PanelText {

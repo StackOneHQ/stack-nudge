@@ -1058,6 +1058,29 @@ git rev-parse main~1; git branch -qD gone
         QVERIFY(!Outcomes::parseCapture(run(Outcomes::captureScript(dir.path(), "claude", {}))));
     }
 
+    void widgetStaysOnItsScreen()
+    {
+        using namespace PanelPlacement;
+        const QRect main(0, 0, 1920, 1040);
+        const QRect left(-1920, 0, 1920, 1040);
+        const QSize size(290, 54);
+        QCOMPARE(screenOf({QPoint(-900, 20), size}, {main, left}, main), left);
+        QCOMPARE(screenOf({QPoint(-900, 20), size}, {main}, main), main);
+        QCOMPARE(nearestCorner({QPoint(100, 900), size}, main), Corner::BottomLeft);
+        QCOMPARE(inCorner(Corner::BottomRight, size, main), QPoint(1618, 974));
+        QCOMPARE(inside({QPoint(1900, -20), size}, main), QPoint(1618, 12));
+        for (const Corner corner : {Corner::TopLeft, Corner::TopRight, Corner::BottomLeft, Corner::BottomRight})
+            QCOMPARE(cornerFrom(cornerName(corner)), corner);
+
+        UsageReading reading;
+        QVERIFY(!Usage::shortAndLong(reading).first);
+        reading.tiers = {{"Week", 20, {}, 7 * 86400}, {"Session", 50, {}, 5 * 3600}, {"Week, Opus", 90, {}, 7 * 86400}};
+        const auto [first, next] = Usage::shortAndLong(reading);
+        QCOMPARE(Usage::shortWindow(*first), QString("5h"));
+        QCOMPARE(Usage::shortWindow(*next), QString("7d"));
+        QCOMPARE(next->used, 20.0);
+    }
+
     void panelOpensWhereItWasLeft()
     {
         const QRect main(0, 0, 1920, 1040);

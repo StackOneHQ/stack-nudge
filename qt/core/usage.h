@@ -51,6 +51,12 @@ QByteArray codexRequests();
 // False until every answer is in `output`.
 bool parseCodex(const QByteArray &output, const QDateTime &now, UsageReading &reading);
 
+// The two limits the widget has room for: the shortest, which runs out first,
+// and the next longer one. Either is null when there's none.
+std::pair<const QuotaTier *, const QuotaTier *> shortAndLong(const UsageReading &reading);
+// "5h" or "7d"; empty when the window isn't known.
+QString shortWindow(const QuotaTier &tier);
+
 // One reading per account, for a login used in Windows and in WSL.
 QList<UsageReading> distinct(const QList<UsageReading> &readings);
 

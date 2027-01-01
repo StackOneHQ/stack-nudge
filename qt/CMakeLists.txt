@@ -79,7 +79,7 @@ if(WIN32)
         app/qml/EventRow.qml app/qml/HistoryPane.qml app/qml/SessionsPage.qml app/qml/UsagePage.qml
         app/qml/SettingsPage.qml app/qml/ChoiceMenu.qml app/qml/TokenGraph.qml
         app/qml/OutcomesOverview.qml app/qml/TicketsPage.qml app/qml/PullRequestsPage.qml
-        app/qml/PhrasesPage.qml)
+        app/qml/PhrasesPage.qml app/qml/Widget.qml)
     target_link_libraries(nudge_app PUBLIC
         nudge_core Qt6::Gui Qt6::Qml Qt6::Quick Qt6::Widgets ole32 oleaut32 uuid sapi winmm ntdll shell32)
 

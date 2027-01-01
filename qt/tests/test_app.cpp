@@ -50,6 +50,9 @@ private slots:
         QVERIFY(!m_engine->rootObjects().isEmpty());
         m_window = qobject_cast<QQuickWindow *>(m_engine->rootObjects().first());
         m_panel->setWindow(m_window);
+        m_engine->loadFromModule("StackNudge", "Widget");
+        QCOMPARE(m_engine->rootObjects().size(), 2);
+        m_panel->setWidget(qobject_cast<QQuickWindow *>(m_engine->rootObjects().last()));
 
         AgentSession busy{1, "Ubuntu", "claude", "/src/app"};
         busy.sessionId = "s-1";

@@ -4,6 +4,7 @@
 #include <QPoint>
 #include <QRect>
 #include <QSize>
+#include <QString>
 
 #include <optional>
 
@@ -16,5 +17,16 @@ inline constexpr int headerHeight = 40;
 // on a screen to drag it by, otherwise centered in `fallback`. Unplugging a
 // monitor can leave a saved position pointing nowhere.
 QPoint position(std::optional<QPoint> saved, QSize size, const QList<QRect> &screens, const QRect &fallback);
+
+// The floating widget, kept whole and clear of the edges of one screen: the one
+// its middle is on, or `fallback`.
+enum class Corner { TopLeft, TopRight, BottomLeft, BottomRight };
+QRect screenOf(const QRect &widget, const QList<QRect> &screens, const QRect &fallback);
+Corner nearestCorner(const QRect &widget, const QRect &screen);
+QPoint inCorner(Corner corner, QSize size, const QRect &screen);
+QPoint inside(const QRect &widget, const QRect &screen);
+// "tl", as the config has it. Anything else is the top right.
+Corner cornerFrom(const QString &name);
+QString cornerName(Corner corner);
 
 }

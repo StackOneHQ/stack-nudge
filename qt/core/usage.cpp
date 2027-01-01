@@ -271,3 +271,23 @@ QList<UsageReading> Usage::distinct(const QList<UsageReading> &readings)
     }
     return kept;
 }
+
+std::pair<const QuotaTier *, const QuotaTier *> Usage::shortAndLong(const UsageReading &reading)
+{
+    const QuotaTier *first = nullptr, *next = nullptr;
+    for (const QuotaTier &tier : reading.tiers) {
+        if (!first || tier.windowSecs < first->windowSecs)
+            first = &tier;
+    }
+    for (const QuotaTier &tier : reading.tiers) {
+        if (tier.windowSecs > first->windowSecs && (!next || tier.windowSecs < next->windowSecs))
+            next = &tier;
+    }
+    return {first, next};
+}
+
+QString Usage::shortWindow(const QuotaTier &tier)
+{
+    const qint64 hours = tier.windowSecs / 3600;
+    return hours <= 0 ? QString() : hours % 24 ? QString("%1h").arg(hours) : QString("%1d").arg(hours / 24);
+}

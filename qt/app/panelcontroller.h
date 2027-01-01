@@ -61,6 +61,7 @@ class PanelController : public QObject
     Q_PROPERTY(QVariantList phrases READ phrases NOTIFY phrasesChanged)
     Q_PROPERTY(int phraseIndex READ phraseIndex NOTIFY phraseIndexChanged)
     Q_PROPERTY(QString phraseHelp READ phraseHelp NOTIFY phraseIndexChanged)
+    Q_PROPERTY(QVariantMap widget READ widget NOTIFY widgetChanged)
     Q_PROPERTY(bool menuOpen READ isMenuOpen NOTIFY menuChanged)
     Q_PROPERTY(QString menuTitle READ menuTitle NOTIFY menuChanged)
     Q_PROPERTY(QString menuNote READ menuNote NOTIFY menuChanged)
@@ -74,6 +75,7 @@ public:
 
     bool listen();
     void setWindow(QQuickWindow *window);
+    void setWidget(QQuickWindow *window);
 
     EventStore *store() { return &m_store; }
     EventLog *history() { return &m_history; }
@@ -107,6 +109,7 @@ public:
     QVariantList phrases() const;
     int phraseIndex() const { return m_phraseIndex; }
     QString phraseHelp() const;
+    QVariantMap widget() const;
     bool isMenuOpen() const { return !m_menuTitle.isEmpty(); }
     QString menuTitle() const { return m_menuTitle; }
     QString menuNote() const { return m_menuNote; }
@@ -120,6 +123,10 @@ public:
     Q_INVOKABLE void clickRow(int row);
     Q_INVOKABLE void clickCategory(int index);
     Q_INVOKABLE void clickMenu(int index);
+    Q_INVOKABLE void openFromWidget() { show(); }
+    Q_INVOKABLE void grabWidget();
+    Q_INVOKABLE void dragWidget();
+    Q_INVOKABLE void dropWidget();
     Q_INVOKABLE void clickComment(int row, int comment);
 
     void show();
@@ -144,6 +151,7 @@ signals:
     void pullIndexChanged();
     void phrasesChanged();
     void phraseIndexChanged();
+    void widgetChanged();
     void menuChanged();
     void menuIndexChanged();
     void setupChanged();
@@ -211,6 +219,9 @@ private:
     void tick();
     void hide();
     void placeWindow();
+    bool wantsWidget() const;
+    void updateWidget();
+    void placeWidget();
     void windowMoved();
     void savePosition();
     void updateTray();
@@ -236,6 +247,8 @@ private:
     QString m_hotkeyLabel;
     QSystemTrayIcon m_tray;
     QPointer<QQuickWindow> m_window;
+    QPointer<QQuickWindow> m_widget;
+    QPoint m_widgetGrip;
 
     Keys::Page m_page = Keys::Page::Events;
     QString m_field;

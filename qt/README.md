@@ -18,7 +18,11 @@ them shows in Events.
 
 Each kind of nudge has a sound you can choose, or is said aloud.
 
-**Not yet:** the floating widget, extensions, Slack, MCP, an installer and updates.
+A floating widget can show your limits and who's running while the panel is
+closed.
+
+**Not yet:** the animated companion, filters on Events, reading a selection
+aloud, extensions, Slack, MCP, an installer and updates.
 
 ## Building
 
@@ -144,6 +148,13 @@ e.g. `https://linear.app/acme/issue/{key}`.
 | `Ctrl+⌫` | Remove one you added |
 | `←` | Back to Settings |
 
+**Settings → Appearance → Floating widget** shows a small pill while the panel is
+closed: the limit that runs out first as the inner ring, the longer one as the
+outer, and the running sessions in turn, or how many prompts are waiting. Click
+it to open the panel, or drag it; it snaps to the nearest corner unless **Snap to
+corners** is off. It's off by default, because sessions are then checked every 30
+seconds all the time, in Windows and in distros that are running.
+
 Sounds and voices are Windows' own, so nothing is downloaded. Settings, Time &
 language, Speech in Windows adds voices. Turning on **Settings → Voice** says a
 phrase with the project's name in place of the sound; **Edit phrases** there
@@ -173,8 +184,8 @@ restart; the position is kept in `windows-state.ini` in the same folder.
 
 Sessions in WSL come from a short script run in each distro, and limits from
 `claude /usage` and `codex app-server`, run where you're signed in. Only distros
-already running are asked, and sessions only while the panel is open, so WSL can
-still shut down. StackNudge never reads a token.
+already running are asked, and sessions only while the panel or the widget is
+showing, so WSL can still shut down. StackNudge never reads a token.
 
 Windows can't tell which tab a WSL session is in, so opening one writes a unique
 title to its terminal for a moment, finds the tab showing it and puts the old

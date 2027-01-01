@@ -41,6 +41,11 @@ const QList<Spec> &specs()
         {"Usage", "STACKNUDGE_CONTEXT_ALERT_THRESHOLD", "Context alert at", Spec::Choice, 0,
          {0, 100, 150, 175, 200, 300, 500, 750}, "K tokens"},
         {"Usage", "STACKNUDGE_QUOTA_SHOW_REMAINING", "Show what's left", Spec::Toggle, 0},
+        {"Appearance", "STACKNUDGE_FLOATING_WIDGET", "Floating widget", Spec::Named, 0, {}, "", "off"},
+        {"Appearance", "STACKNUDGE_COMPACT_CONTENT", "Widget shows", Spec::Named, 0, {}, "", "sessions"},
+        {"Appearance", "STACKNUDGE_COMPACT_SNAP", "Snap to corners", Spec::Toggle, 1},
+        {"Appearance", "STACKNUDGE_COMPACT_CORNER", "Widget corner", Spec::Named, 0, {}, "", "tr"},
+        {"Appearance", "STACKNUDGE_COMPACT_ALPHA", "Widget opacity", Spec::Named, 0, {}, "%", "1.0"},
         {"Panel", "hotkey", "Shortcut", Spec::Action},
         {"Panel", "login", "Start at login", Spec::Action},
         {"Panel", "STACKNUDGE_KEEP_OPEN_WHEN_EMPTY", "Keep open when empty", Spec::Toggle, 0},
@@ -93,6 +98,15 @@ int SettingsModel::choice(const QString &key) const
     return spec ? m_config.choice(key, spec->options, spec->fallback) : 0;
 }
 
+// How a named choice reads in its row.
+static QString shownAs(const Spec &spec, const QString &value)
+{
+    static const QHash<QString, QString> names{
+        {"off", "Off"}, {"pill", "Pill"}, {"sessions", "Usage and sessions"}, {"usage", "Usage"},
+        {"tl", "Top left"}, {"tr", "Top right"}, {"bl", "Bottom left"}, {"br", "Bottom right"}};
+    return *spec.unit == '%' ? QString::number(qRound(value.toDouble() * 100)) + u'%' : names.value(value, value);
+}
+
 QString SettingsModel::text(const QString &key) const
 {
     const QStringList options = m_options.value(key);
@@ -136,7 +150,7 @@ QList<SettingsModel::Row> SettingsModel::currentRows() const
             row.value = value == 0 ? QStringLiteral("Off") : QString::number(value) + QLatin1String(spec.unit);
         } else if (spec.kind == Spec::Named) {
             row.kind = Row::Kind::Choice;
-            row.value = m_options.value(id).isEmpty() ? QStringLiteral("None installed") : text(id);
+            row.value = m_options.value(id).isEmpty() ? QStringLiteral("None installed") : shownAs(spec, text(id));
         } else if (m_external.contains(id)) {
             row.value = m_external[id].value;
             row.on = m_external[id].on;

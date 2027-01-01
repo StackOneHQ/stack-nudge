@@ -27,7 +27,7 @@ bool handOffToRunningApp()
 }
 
 // Renders a page with sample data and exits:
-// --screenshot <file.png> [events|history|sessions|resume|usage|graph|outcomes|tickets|pulls|settings|sounds|phrases].
+// --screenshot <file.png> [events|history|sessions|resume|usage|graph|outcomes|tickets|pulls|settings|sounds|phrases|widget].
 void scheduleScreenshot(PanelController &controller, QQuickWindow *window, const QString &path, const QString &page)
 {
     controller.history()->clear();
@@ -131,9 +131,17 @@ int main(int argc, char *argv[])
     if (!window)
         return 1;
     controller.setWindow(window);
+    engine.loadFromModule("StackNudge", "Widget");
+    auto *widget = qobject_cast<QQuickWindow *>(engine.rootObjects().last());
+    if (widget)
+        controller.setWidget(widget);
 
     if (takingScreenshot) {
-        scheduleScreenshot(controller, window, args[screenshot + 1], args.value(screenshot + 2, "events"));
+        const QString page = args.value(screenshot + 2, "events");
+        const bool floating = page == "widget" && widget;
+        if (floating)
+            widget->show();
+        scheduleScreenshot(controller, floating ? widget : window, args[screenshot + 1], page);
     } else if (!controller.listen()) {
         std::fputs("stack-nudge: could not open its pipe\n", stderr);
         return 1;
