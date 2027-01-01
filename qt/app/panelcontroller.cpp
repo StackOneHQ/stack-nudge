@@ -1,0 +1,886 @@
+#include "panelcontroller.h"
+
+#include "panelplacement.h"
+#include "startup.h"
+#include "terminalfocus.h"
+
+#include <QApplication>
+#include <QDesktopServices>
+#include <QDir>
+#include <QFile>
+#include <QKeyEvent>
+#include <QMenu>
+#include <QProcess>
+#include <QScreen>
+#include <QUrl>
+
+#include <chrono>
+
+using namespace std::chrono_literals;
+using Keys::Action;
+using Keys::Page;
+
+namespace {
+
+const QString positionKey = QStringLiteral("panel/position");
+constexpr int maxReminders = 3;
+
+QVariantMap hint(const QString &label, const QString &key, bool available = true)
+{
+    return {{"label", label}, {"key", key}, {"available", available}};
+}
+
+QString capitalized(const QString &text)
+{
+    return text.isEmpty() ? text : text.front().toUpper() + text.mid(1);
+}
+
+}
+
+PanelController::PanelController(QObject *parent)
+    : QObject(parent), m_config(Config::load()), m_settings(m_config), m_history(stackNudgeDir() + "/events.jsonl"),
+      m_sessions(stackNudgeDir() + "/sessions.json"),
+      m_state(stackNudgeDir() + "/windows-state.ini", QSettings::IniFormat)
+{
+    if (const QVariant saved = m_state.value(positionKey); saved.canConvert<QPoint>())
+        m_position = saved.toPoint();
+    m_savePosition.setSingleShot(true);
+    m_savePosition.setInterval(500ms);
+    connect(&m_savePosition, &QTimer::timeout, this, &PanelController::savePosition);
+    connect(qApp, &QCoreApplication::aboutToQuit, this, [this] {
+        if (m_savePosition.isActive())
+            savePosition();
+    });
+
+    connect(&m_server, &EventServer::received, this, &PanelController::receive);
+    connect(&m_server, &EventServer::hookGone, this, [this](const QUuid &id) { m_store.setBlocking(id, false); });
+    connect(&m_server, &EventServer::showRequested, this, &PanelController::show);
+    connect(&m_store, &EventStore::eventsChanged, this, &PanelController::updateTray);
+    connect(&m_store, &EventStore::dropped, this,
+            [this](const QUuid &id) { m_server.reply(id, EventServer::Reply::Release); });
+    m_store.setNamer([this](const NudgeEvent &event) { return m_sessions.nameFor(event); });
+    m_store.setMaxPerSession(m_settings.choice("STACKNUDGE_EVENTS_PER_SESSION"));
+
+    connect(&m_scanner, &SessionScanner::scanned, this, [this](const QList<AgentSession> &found) {
+        // Not under a name being typed.
+        if (m_field != "rename")
+            m_sessions.update(found);
+        m_store.refreshAges();
+    });
+    connect(&m_sessions, &SessionStore::namesChanged, &m_store, &EventStore::refreshAges);
+    connect(&m_usage, &UsageProbe::updated, this, [this] {
+        emit usageChanged();
+        if (!m_usage.isBusy() && !m_sample)
+            checkQuotas();
+    });
+    connect(&m_hooks, &HookInstaller::updated, this, &PanelController::updateAgents);
+    connect(&m_hooks, &HookInstaller::failed, this, &PanelController::say);
+    connect(&m_settings, &SettingsModel::configChanged, this, &PanelController::changeSetting);
+    connect(&m_settings, &SettingsModel::triggered, this, &PanelController::triggerSetting);
+
+    // Everything a footer hint can depend on.
+    connect(&m_store, &EventStore::selectionChanged, this, &PanelController::hintsChanged);
+    connect(&m_history, &EventLog::changed, this, &PanelController::hintsChanged);
+    connect(&m_sessions, &SessionStore::selectionChanged, this, &PanelController::hintsChanged);
+    connect(&m_settings, &SettingsModel::changed, this, &PanelController::hintsChanged);
+    connect(this, &PanelController::pageChanged, this, &PanelController::hintsChanged);
+    connect(this, &PanelController::muteChanged, this, &PanelController::hintsChanged);
+    connect(this, &PanelController::muteChanged, this, [this] {
+        m_settings.setRow("mute", isMuted() ? tr("%1 left").arg(muteLabel()) : tr("Off"));
+    });
+
+    m_mute.setSingleShot(true);
+    connect(&m_mute, &QTimer::timeout, this, [this] { emit muteChanged(); updateTray(); });
+    m_noticeTimer.setSingleShot(true);
+    connect(&m_noticeTimer, &QTimer::timeout, this, [this] { m_notice.clear(); emit noticeChanged(); });
+    connect(&m_tick, &QTimer::timeout, this, &PanelController::tick);
+
+    connect(&m_hotkey, &GlobalHotkey::triggered, this, &PanelController::toggle);
+    emit muteChanged();
+
+    auto *menu = new QMenu;
+    connect(this, &QObject::destroyed, menu, &QObject::deleteLater);
+    menu->addAction(tr("Open panel"), this, &PanelController::show);
+    QAction *mute = menu->addAction(tr("Mute notifications"), this, &PanelController::toggleMute);
+    connect(menu, &QMenu::aboutToShow, this, [this, mute] {
+        mute->setText(isMuted() ? tr("Resume notifications (%1 left)").arg(muteLabel()) : tr("Mute notifications"));
+    });
+    menu->addAction(tr("Settings"), this, [this] {
+        openPage(Page::Settings);
+        show();
+    });
+    menu->addSeparator();
+    menu->addAction(tr("Quit StackNudge"), qApp, &QCoreApplication::quit);
+    m_tray.setIcon(QIcon(QStringLiteral(":/logo.png")));
+    m_tray.setContextMenu(menu);
+    connect(&m_tray, &QSystemTrayIcon::activated, this, [this](QSystemTrayIcon::ActivationReason reason) {
+        if (reason == QSystemTrayIcon::Trigger)
+            show();
+    });
+    connect(&m_tray, &QSystemTrayIcon::messageClicked, this, [this] {
+        if (m_store.find(m_toastEvent))
+            openTerminal(m_toastEvent);
+        else
+            show();
+    });
+}
+
+bool PanelController::listen()
+{
+    if (!m_server.listen(EventServer::pipeName()))
+        return false;
+    setHotkey();
+    m_settings.setRow("login", {}, Startup::isEnabled());
+    m_hooks.refresh();
+    m_tick.start(1s);
+    updateTray();
+    m_tray.show();
+    if (m_hotkeyLabel.isEmpty())
+        toast(tr("StackNudge"), tr("The panel shortcut is invalid or taken. Open the panel from this icon."));
+    return true;
+}
+
+void PanelController::setWindow(QQuickWindow *window)
+{
+    m_window = window;
+    // On the window, so a key is ours before any item in it sees it.
+    window->installEventFilter(this);
+    connect(window, &QWindow::xChanged, this, &PanelController::windowMoved);
+    connect(window, &QWindow::yChanged, this, &PanelController::windowMoved);
+}
+
+QString PanelController::muteLabel() const
+{
+    return isMuted() ? tr("%1m").arg((m_mute.remainingTime() + 59'999) / 60'000) : QString();
+}
+
+QString PanelController::pageName() const
+{
+    switch (m_page) {
+    case Page::Events:   return "events";
+    case Page::History:  return "history";
+    case Page::Sessions: return "sessions";
+    case Page::Usage:    return "usage";
+    case Page::Settings: return "settings";
+    }
+    return {};
+}
+
+int PanelController::tab() const
+{
+    return m_page == Page::Sessions ? 1 : m_page == Page::Usage ? 2 : m_page == Page::Settings ? 3 : 0;
+}
+
+QVariantList PanelController::hints() const
+{
+    const QString enter = QStringLiteral("\u23CE");
+    const QString erase = QStringLiteral("\u232B");
+    const QString left = QStringLiteral("\u2190");
+    const QString right = QStringLiteral("\u2192");
+    if (m_recording)
+        return {hint(tr("Press the new shortcut"), QStringLiteral("Ctrl+\u2026"))};
+    if (m_field == "rename")
+        return {hint(tr("Save"), enter)};
+
+    switch (m_page) {
+    case Page::Events: {
+        const NudgeEvent *event = m_store.selected();
+        const bool waiting = event && event->isBlocking;
+        return {hint(waiting ? tr("Approve") : tr("Open"), enter, event),
+                hint(tr("Terminal"), "O", event),
+                hint(waiting ? tr("Deny") : tr("Dismiss"), erase, event),
+                hint(tr("Snooze"), "S", waiting),
+                hint(tr("Read"), "U", event && event->isReadable()),
+                hint(isMuted() ? tr("Resume") : tr("Mute"), "M"),
+                hint(tr("History"), "H")};
+    }
+    case Page::History: {
+        const EventRecord *record = m_history.selected();
+        return {hint(tr("Open session"), enter, record && m_sessions.sessionFor(record->toEvent())),
+                hint(tr("Search"), "/"),
+                hint(tr("Events"), left, m_field.isEmpty())};
+    }
+    case Page::Sessions: {
+        const AgentSession *session = m_sessions.selected();
+        const bool running = session && !session->isFinished();
+        return {hint(tr("Open"), enter, running), hint(tr("Rename"), "N", session),
+                hint(session && m_sessions.isMuted(*session) ? tr("Unmute") : tr("Mute"), "M", session),
+                hint(tr("End"), "Ctrl+" + erase, running)};
+    }
+    case Page::Usage:
+        return {hint(tr("Scroll"), QStringLiteral("\u2191\u2193")), hint(tr("Refresh"), "R", !m_usage.isBusy())};
+    case Page::Settings:
+        if (!m_settings.inRows())
+            return {hint(tr("Open"), enter)};
+        if (m_settings.isPicking())
+            return {hint(tr("Change"), left + right), hint(tr("Done"), enter)};
+        return {hint(tr("Change"), enter, m_settings.row() < m_settings.currentRows().size()),
+                hint(tr("Categories"), left)};
+    }
+    return {};
+}
+
+void PanelController::openTab(int index)
+{
+    static constexpr Page pages[] = {Page::Events, Page::Sessions, Page::Usage, Page::Settings};
+    if (index >= 0 && index < 4)
+        openPage(pages[index]);
+}
+
+void PanelController::openPage(Page page)
+{
+    if (!m_field.isEmpty() || m_recording)
+        cancelField();
+    if (page == Page::Settings && m_page != page)
+        m_settings.leave();
+    if (m_page == Page::History && page != m_page) {
+        m_history.setQuery({});
+        setFieldText({});
+    }
+    m_page = page;
+    emit pageChanged();
+    // What the page shows may be from a while ago.
+    m_lastScan = {};
+    if (page == Page::Settings && !m_sample)
+        m_hooks.refresh();
+    tick();
+}
+
+// A click only ever goes to the agent: approving takes a deliberate key press.
+void PanelController::clickRow(int row)
+{
+    if (m_page == Page::Events) {
+        m_store.setSelectedIndex(row);
+        if (const NudgeEvent *event = m_store.selected())
+            openTerminal(event->id);
+    } else if (m_page == Page::History) {
+        m_history.setSelectedIndex(row);
+    } else if (m_page == Page::Sessions) {
+        m_sessions.setSelectedIndex(row);
+    } else if (m_page == Page::Settings) {
+        // A second click on a value moves it on, since there's nothing to drag.
+        const bool same = m_settings.inRows() && m_settings.row() == row && m_settings.isPicking();
+        if (!m_settings.inRows())
+            m_settings.enter();
+        if (m_settings.row() != row)
+            m_settings.selectRow(row);
+        if (same)
+            m_settings.step(1);
+        else
+            m_settings.activate();
+    }
+}
+
+void PanelController::clickCategory(int index)
+{
+    m_settings.leave();
+    m_settings.setCategory(index);
+}
+
+void PanelController::show()
+{
+    if (!m_window)
+        return;
+    if (!m_window->isVisible())
+        placeWindow();
+    m_store.refreshAges();
+    m_lastScan = {};
+    m_window->show();
+    m_window->raise();
+    m_window->requestActivate();
+    tick();
+}
+
+void PanelController::placeWindow()
+{
+    QList<QRect> screens;
+    for (const QScreen *screen : QGuiApplication::screens())
+        screens.append(screen->availableGeometry());
+    const QScreen *current = QGuiApplication::screenAt(QCursor::pos());
+    if (!current)
+        current = QGuiApplication::primaryScreen();
+    m_window->setPosition(
+        PanelPlacement::position(m_position, m_window->size(), screens, current->availableGeometry()));
+}
+
+// Our own placement happens while hidden, so a move while visible is the user's.
+void PanelController::windowMoved()
+{
+    if (!m_window->isVisible())
+        return;
+    m_position = m_window->position();
+    m_savePosition.start();
+}
+
+void PanelController::savePosition()
+{
+    m_savePosition.stop();
+    m_state.setValue(positionKey, *m_position);
+    m_state.sync();
+}
+
+void PanelController::toggle()
+{
+    if (m_window && m_window->isVisible() && m_window->isActive())
+        hide();
+    else
+        show();
+}
+
+void PanelController::hide()
+{
+    if (!m_field.isEmpty() || m_recording)
+        cancelField();
+    if (m_window)
+        m_window->hide();
+}
+
+bool PanelController::eventFilter(QObject *watched, QEvent *event)
+{
+    if (watched == m_window && event->type() == QEvent::KeyPress && handleKey(*static_cast<QKeyEvent *>(event)))
+        return true;
+    if (watched == m_window && event->type() == QEvent::KeyRelease && !static_cast<QKeyEvent *>(event)->isAutoRepeat())
+        m_ignoreRepeatsOf = 0;
+    return QObject::eventFilter(watched, event);
+}
+
+bool PanelController::handleKey(const QKeyEvent &key)
+{
+    if (key.isAutoRepeat() && key.key() == m_ignoreRepeatsOf)
+        return true;
+    m_ignoreRepeatsOf = 0;
+
+    const Keys::Focus focus{!m_field.isEmpty(), m_fieldText.isEmpty(), m_recording};
+    if (const auto action = Keys::global(key.key(), key.modifiers(), focus)) {
+        if (*action == Action::CancelField)
+            m_ignoreRepeatsOf = key.key();
+        perform(*action);
+        return true;
+    }
+    if (m_recording) {
+        recordHotkey(key);
+        return true;
+    }
+    if (!m_field.isEmpty()) {
+        const bool enter = key.key() == Qt::Key_Return || key.key() == Qt::Key_Enter;
+        if (enter && !key.isAutoRepeat()) {
+            m_ignoreRepeatsOf = key.key();
+            commitField();
+        }
+        // The list under a filter still moves.
+        if (m_field == "filter" && (key.key() == Qt::Key_Up || key.key() == Qt::Key_Down)) {
+            if (const auto action = Keys::history(key.key(), key.modifiers(), key.isAutoRepeat(), {}))
+                perform(*action);
+            return true;
+        }
+        return enter;
+    }
+    if (const int tab = Keys::tabNumber(key.key(), key.modifiers()); tab >= 0) {
+        openTab(tab);
+        return true;
+    }
+
+    std::optional<Action> action;
+    switch (m_page) {
+    case Page::Events:   action = Keys::events(key.key(), key.modifiers(), key.isAutoRepeat()); break;
+    case Page::History:  action = Keys::history(key.key(), key.modifiers(), key.isAutoRepeat(), key.text()); break;
+    case Page::Sessions: action = Keys::sessions(key.key(), key.modifiers(), key.isAutoRepeat()); break;
+    case Page::Usage:    action = Keys::usage(key.key(), key.modifiers(), key.isAutoRepeat()); break;
+    case Page::Settings:
+        action = Keys::settings(key.key(), key.modifiers(), key.isAutoRepeat(), m_settings.inRows(), m_settings.isPicking());
+        break;
+    }
+    if (!action)
+        return false;
+    if (*action == Action::TypeInFilter)
+        openField("filter", m_fieldText + key.text());
+    else
+        perform(*action);
+    return true;
+}
+
+void PanelController::perform(Action action)
+{
+    switch (action) {
+    case Action::Hide:         hide(); return;
+    case Action::CancelField:  cancelField(); return;
+    case Action::PreviousTab:  openTab(tab() - 1); return;
+    case Action::NextTab:      openTab(tab() + 1); return;
+    case Action::OpenSettings: openPage(Page::Settings); return;
+    case Action::MoveUp:
+    case Action::MoveDown:
+    case Action::JumpFirst:
+    case Action::JumpLast:     move(action); return;
+    default: break;
+    }
+    switch (m_page) {
+    case Page::Events:   performOnEvents(action); break;
+    case Page::Sessions: performOnSessions(action); break;
+    case Page::Settings: performOnSettings(action); break;
+    case Page::Usage:
+        if (action == Action::Refresh) {
+            m_lastUsage = QDateTime::currentDateTime();
+            m_usage.refresh();
+            emit hintsChanged();
+        }
+        break;
+    case Page::History:
+        if (action == Action::Back) {
+            openPage(Page::Events);
+        } else if (action == Action::FocusFilter) {
+            openField("filter", m_fieldText);
+        } else if (action == Action::Primary && m_history.selected()) {
+            if (const AgentSession *session = m_sessions.sessionFor(m_history.selected()->toEvent()))
+                openSession(*session);
+        }
+        break;
+    }
+}
+
+void PanelController::move(Action action)
+{
+    const bool jump = action == Action::JumpFirst || action == Action::JumpLast;
+    const int direction = action == Action::MoveUp || action == Action::JumpFirst ? -1 : 1;
+    // Selections clamp, so a jump is a very long step.
+    const int delta = jump ? direction * 1'000'000 : direction;
+    switch (m_page) {
+    case Page::Events:   m_store.moveSelection(delta); break;
+    case Page::History:  m_history.moveSelection(delta); break;
+    case Page::Sessions: m_sessions.moveSelection(delta); break;
+    case Page::Usage:    emit scrollUsage(direction, jump ? direction : 0); break;
+    case Page::Settings:
+        // Jumping changes category from either side, as on the Mac.
+        if (!m_settings.inRows() || jump)
+            m_settings.moveCategory(m_settings.inRows() ? direction : delta);
+        else
+            m_settings.moveRow(delta);
+        break;
+    }
+}
+
+void PanelController::performOnEvents(Action action)
+{
+    const NudgeEvent *event = m_store.selected();
+    switch (action) {
+    case Action::Primary:
+        if (event && event->isBlocking)
+            answer(EventServer::Reply::Allow);
+        else if (event)
+            openTerminal(event->id);
+        break;
+    case Action::OpenTerminal:
+        if (event)
+            openTerminal(event->id);
+        break;
+    // On an event nothing waits for, the reply goes nowhere and it's a dismissal.
+    case Action::Dismiss:     answer(EventServer::Reply::Deny); break;
+    case Action::Snooze5:     snooze(5); break;
+    case Action::Snooze15:    snooze(15); break;
+    case Action::Mute:        toggleMute(); break;
+    case Action::ToggleRead:
+        if (event)
+            m_store.toggleRead(event->id);
+        break;
+    case Action::MarkAllRead: m_store.markAllRead(); break;
+    case Action::History:     openPage(Page::History); break;
+    default: break;
+    }
+}
+
+void PanelController::performOnSessions(Action action)
+{
+    if (!m_sessions.selected())
+        return;
+    const AgentSession session = *m_sessions.selected();
+    switch (action) {
+    case Action::Primary:
+        if (!session.isFinished())
+            openSession(session);
+        break;
+    case Action::Mute:
+        m_sessions.toggleMuted(session);
+        break;
+    case Action::Rename:
+        m_renaming = session;
+        openField("rename", m_sessions.displayName(session));
+        break;
+    case Action::Kill:
+        if (!session.isFinished()) {
+            m_scanner.stop(session);
+            say(tr("Asked %1 to end.").arg(m_sessions.displayName(session)));
+            QTimer::singleShot(1s, &m_scanner, &SessionScanner::scan);
+        }
+        break;
+    default: break;
+    }
+}
+
+void PanelController::performOnSettings(Action action)
+{
+    switch (action) {
+    case Action::Enter:       m_settings.enter(); break;
+    case Action::Back:        m_settings.leave(); break;
+    case Action::Primary:     m_settings.activate(); break;
+    case Action::StepBack:    m_settings.step(-1); break;
+    case Action::StepForward: m_settings.step(1); break;
+    default: break;
+    }
+}
+
+void PanelController::setFieldText(const QString &text)
+{
+    if (text == m_fieldText)
+        return;
+    m_fieldText = text;
+    if (m_field == "filter")
+        m_history.setQuery(text);
+    emit fieldTextChanged();
+}
+
+void PanelController::openField(const QString &name, const QString &text)
+{
+    m_field = name;
+    setFieldText(text);
+    emit hintsChanged();
+}
+
+// Enter keeps what was typed; for a filter that means going on with its list.
+void PanelController::commitField()
+{
+    const QString name = std::exchange(m_field, {});
+    if (name == "rename") {
+        // The name it already goes by isn't a choice of one.
+        if (m_fieldText.trimmed() != m_sessions.displayName(m_renaming))
+            m_sessions.rename(m_renaming, m_fieldText);
+        setFieldText({});
+    }
+    emit hintsChanged();
+}
+
+void PanelController::cancelField()
+{
+    if (std::exchange(m_recording, false))
+        setHotkey();
+    // Cleared while it's still the filter, so the list comes back whole.
+    setFieldText({});
+    m_field.clear();
+    emit hintsChanged();
+}
+
+void PanelController::recordHotkey(const QKeyEvent &key)
+{
+    const auto spec = HotkeySpec::fromKey(key.key(), key.modifiers());
+    // Modifiers on their way to a combination, or one that can't be global.
+    if (!spec)
+        return;
+    m_ignoreRepeatsOf = key.key();
+    m_recording = false;
+    if (m_hotkey.registerKey(*spec))
+        m_config.set("STACKNUDGE_PANEL_HOTKEY", spec->spec());
+    else
+        say(tr("%1 is taken by another app.").arg(spec->label()));
+    setHotkey();
+    emit hintsChanged();
+}
+
+void PanelController::setHotkey()
+{
+    const auto spec = HotkeySpec::parse(m_config.text("STACKNUDGE_PANEL_HOTKEY", "ctrl+alt+n"));
+    m_hotkeyLabel = spec && m_hotkey.registerKey(*spec) ? spec->label() : QString();
+    m_settings.setRow("hotkey", m_hotkeyLabel.isEmpty() ? tr("Not set") : m_hotkeyLabel);
+    emit hotkeyChanged();
+}
+
+void PanelController::changeSetting(const QString &key)
+{
+    if (key == "STACKNUDGE_EVENTS_PER_SESSION")
+        m_store.setMaxPerSession(m_settings.choice(key));
+    emit usageChanged();
+}
+
+void PanelController::triggerSetting(const QString &id)
+{
+    if (id == "mute") {
+        toggleMute();
+    } else if (id == "hotkey") {
+        // Ours too: pressing it again has to reach the recorder.
+        m_hotkey.unregisterKey();
+        m_recording = true;
+        m_settings.setRow("hotkey", tr("Press a shortcut\u2026"));
+    } else if (id == "login") {
+        Startup::setEnabled(!Startup::isEnabled());
+        m_settings.setRow("login", {}, Startup::isEnabled());
+    } else if (id == "clear-history") {
+        m_history.clear();
+    } else if (id == "config") {
+        const QString path = Config::defaultPath();
+        QDir().mkpath(QFileInfo(path).path());
+        QFile file(path);
+        // So there's something to open. Append, in case there is already.
+        if (file.open(QIODevice::Append))
+            file.close();
+        QProcess::startDetached("notepad.exe", {QDir::toNativeSeparators(path)});
+        hide();
+    } else if (id == "website") {
+        QDesktopServices::openUrl(QUrl("https://github.com/StackOneHQ/stack-nudge"));
+        hide();
+    } else if (id == "quit") {
+        qApp->quit();
+    } else {
+        m_hooks.toggle(id);
+    }
+}
+
+void PanelController::updateAgents()
+{
+    QList<SettingsModel::Row> rows;
+    for (auto it = m_hooks.targets().cbegin(); it != m_hooks.targets().cend(); ++it) {
+        SettingsModel::Row row{it.key(), it->label, SettingsModel::Row::Kind::Action, {}, false};
+        switch (it->state) {
+        case HookSetup::State::Missing:    row.value = tr("Not connected"); break;
+        case HookSetup::State::Outdated:   row.value = tr("Needs updating"); break;
+        case HookSetup::State::Connected:  row.value = tr("Connected"); row.on = true; break;
+        case HookSetup::State::Unreadable: row.value = tr("Settings file isn't valid"); break;
+        }
+        rows.append(row);
+    }
+    m_settings.setAgentRows(rows);
+    m_needsSetup = !rows.isEmpty() && !m_hooks.isAnyConnected();
+    emit setupChanged();
+}
+
+QVariantList PanelController::usage() const
+{
+    const QDateTime now = QDateTime::currentDateTime();
+    const bool showLeft = m_settings.flag("STACKNUDGE_QUOTA_SHOW_REMAINING");
+    QVariantList cards;
+    for (const UsageReading &reading : m_usage.readings()) {
+        QVariantList tiers;
+        for (const QuotaTier &tier : reading.tiers) {
+            const bool over = tier.resetsAt.isValid() && tier.resetsAt <= now;
+            QStringList notes;
+            if (over)
+                notes.append(tr("Has reset since"));
+            else if (const QString reset = tier.resetLabel(now); !reset.isEmpty())
+                notes.append(tr("Resets ") + reset);
+            if (const QString pace = tier.paceWarning(now); !pace.isEmpty())
+                notes.append(pace);
+            tiers.append(QVariantMap{
+                {"name", tier.name},
+                {"label", showLeft ? tr("%1% left").arg(qRound(std::max(0.0, 100 - tier.used)))
+                                   : tr("%1% used").arg(qRound(tier.used))},
+                {"used", tier.used / 100}, {"elapsed", tier.elapsed(now)},
+                {"note", notes.join(QStringLiteral(" \u00B7 "))}});
+        }
+        const bool stale = reading.measuredAt.secsTo(now) > 120;
+        cards.append(QVariantMap{
+            {"title", reading.agent == "codex" ? "Codex" : "Claude"}, {"plan", capitalized(reading.plan)},
+            {"account", reading.account}, {"problem", reading.problem}, {"tiers", tiers},
+            {"age", stale ? EventStore::ageLabel(reading.measuredAt, now) : QString()}});
+    }
+    return cards;
+}
+
+QString PanelController::usageNote() const
+{
+    if (!m_settings.flag("STACKNUDGE_QUOTA_TRACKING"))
+        return tr("Quota tracking is off. Turn it on in Settings, under Usage.");
+    if (!m_usage.hasAnswered())
+        return tr("Asking Claude and Codex\u2026");
+    return tr("Nothing to show. Sign in to Claude Code or Codex, and keep WSL running if they're in there.");
+}
+
+// One toast for each limit each time it fills past the threshold, remembered
+// by when it resets so a restart doesn't repeat it.
+void PanelController::checkQuotas()
+{
+    if (!m_settings.flag("STACKNUDGE_QUOTA_ALERTS") || !m_settings.flag("STACKNUDGE_BANNER") || isMuted())
+        return;
+    const QDateTime now = QDateTime::currentDateTime();
+    const int threshold = m_settings.choice("STACKNUDGE_QUOTA_THRESHOLD");
+    for (const UsageReading &reading : m_usage.readings()) {
+        for (const QuotaTier &tier : reading.tiers) {
+            if (tier.used < threshold || (tier.resetsAt.isValid() && tier.resetsAt <= now))
+                continue;
+            const QString key = QString("quota/%1 %2 %3").arg(reading.agent, reading.accountId, tier.name)
+                                    .replace(u'/', u'-').replace("quota-", "quota/");
+            const qint64 period = tier.resetsAt.isValid() ? tier.resetsAt.toSecsSinceEpoch() / 3600 : now.date().toJulianDay();
+            const QStringList last = m_state.value(key).toStringList();
+            // Reset times wobble by a few minutes between readings.
+            if (last.size() == 2 && std::abs(last[0].toLongLong() - period) <= 1 && last[1].toInt() >= threshold)
+                continue;
+            m_state.setValue(key, QStringList{QString::number(period), QString::number(threshold)});
+            toast(tr("%1 \u00B7 %2 at %3%").arg(reading.agent == "codex" ? "Codex" : "Claude", tier.name).arg(qRound(tier.used)),
+                  tier.resetsAt.isValid() ? tr("Resets ") + tier.resetLabel(now) : QString());
+        }
+    }
+}
+
+void PanelController::say(const QString &notice)
+{
+    m_notice = notice;
+    emit noticeChanged();
+    m_noticeTimer.start(5s);
+}
+
+// Once a second, but it mostly only looks at the clock.
+void PanelController::tick()
+{
+    if (m_sample)
+        return;
+    const QDateTime now = QDateTime::currentDateTime();
+    const auto due = [&now](const QDateTime &last, int seconds) { return !last.isValid() || last.secsTo(now) >= seconds; };
+    const bool visible = m_window && m_window->isVisible();
+
+    // Nothing is scanned for while the panel is hidden, or WSL could never go
+    // idle and shut down.
+    if (visible && due(m_lastScan, m_page == Page::Sessions ? 3 : 10)) {
+        m_lastScan = now;
+        m_scanner.scan();
+    }
+    const int pollSeconds = visible && m_page == Page::Usage ? 60 : m_settings.choice("STACKNUDGE_USAGE_POLL_MIN") * 60;
+    if (m_settings.flag("STACKNUDGE_QUOTA_TRACKING") && due(m_lastUsage, pollSeconds)) {
+        m_lastUsage = now;
+        m_usage.refresh();
+    }
+    if (now.time().second() % 5 == 0) {
+        if (visible)
+            m_store.refreshAges();
+        if (isMuted())
+            emit muteChanged();
+        remind();
+    }
+}
+
+void PanelController::showSample(const QString &page)
+{
+    m_sample = true;
+    openTab(int(tabs().indexOf(capitalized(page))));
+    if (page == "history")
+        openPage(Page::History);
+    show();
+}
+
+// The panel stays up while other events remain, so a queue of prompts can be
+// worked through.
+void PanelController::answer(EventServer::Reply reply)
+{
+    const NudgeEvent *event = m_store.selected();
+    if (!event)
+        return;
+    const QUuid id = event->id;
+    m_server.reply(id, reply);
+    m_store.remove(id);
+    if (m_store.count() == 0 && !m_settings.flag("STACKNUDGE_KEEP_OPEN_WHEN_EMPTY"))
+        hide();
+}
+
+// Also hands a waiting prompt back to the agent: Codex draws its own only once
+// the hook returns.
+void PanelController::openTerminal(const QUuid &id)
+{
+    const NudgeEvent *found = m_store.find(id);
+    if (!found)
+        return;
+    const NudgeEvent event = *found;
+    m_server.reply(id, EventServer::Reply::Release);
+    m_store.remove(id);
+    // Before hiding, while we hold the foreground and may give it away.
+    TerminalFocus::focus(event);
+    hide();
+}
+
+void PanelController::openSession(const AgentSession &session)
+{
+    const QString name = m_sessions.displayName(session);
+    TerminalFocus::focus(session, this, [this, name](bool found) {
+        if (found)
+            hide();
+        else
+            say(tr("Couldn't find the terminal for %1.").arg(name));
+    });
+}
+
+void PanelController::snooze(int minutes)
+{
+    const NudgeEvent *event = m_store.selected();
+    if (!event || !event->isBlocking)
+        return;
+    const QUuid id = event->id;
+    const QDateTime until = QDateTime::currentDateTime().addSecs(minutes * 60);
+    m_store.setSnoozedUntil(id, until);
+    QTimer::singleShot(std::chrono::minutes(minutes), this, [this, id, until] {
+        const NudgeEvent *snoozed = m_store.find(id);
+        // Snoozed again since, or no longer waiting.
+        if (!snoozed || !snoozed->isBlocking || snoozed->snoozedUntil != until)
+            return;
+        m_store.setSnoozedUntil(id, {});
+        notify(*m_store.find(id));
+    });
+}
+
+void PanelController::toggleMute()
+{
+    if (isMuted())
+        m_mute.stop();
+    else
+        m_mute.start(std::chrono::minutes(m_settings.choice("STACKNUDGE_MUTE_DURATION_MIN")));
+    emit muteChanged();
+    updateTray();
+}
+
+void PanelController::receive(const NudgeEvent &event)
+{
+    if (!m_store.append(event))
+        return;
+    if (m_settings.flag("STACKNUDGE_EVENT_HISTORY"))
+        m_history.append(EventRecord::from(event));
+    if (event.isBlocking)
+        m_reminders.insert(event.id, {QDateTime::currentDateTime()});
+    notify(event);
+}
+
+void PanelController::notify(const NudgeEvent &event, const QString &prefix)
+{
+    if (isMuted() || !m_settings.flag("STACKNUDGE_BANNER") || m_sessions.isMuted(event)
+        || (m_settings.flag("STACKNUDGE_MUTE_WHEN_FOCUSED") && TerminalFocus::isFocused(event)))
+        return;
+    const QString name = m_sessions.nameFor(event);
+    toast(name.isEmpty() ? event.title : event.title + QStringLiteral(" \u00B7 ") + name, prefix + event.message, event.id);
+}
+
+void PanelController::toast(const QString &title, const QString &message, const QUuid &event)
+{
+    m_toastEvent = event;
+    m_tray.showMessage(title, message, m_tray.icon());
+}
+
+// A prompt that's still waiting gets mentioned again, a few times.
+void PanelController::remind()
+{
+    const int minutes = m_settings.choice("STACKNUDGE_REMIND_MIN");
+    const QDateTime now = QDateTime::currentDateTime();
+    for (auto it = m_reminders.begin(); it != m_reminders.end();) {
+        const NudgeEvent *event = m_store.find(it.key());
+        if (!event || !event->isBlocking || it->sent >= maxReminders) {
+            it = m_reminders.erase(it);
+            continue;
+        }
+        const bool snoozed = event->snoozedUntil > now;
+        if (snoozed)
+            it->lastShown = now;
+        else if (minutes > 0 && it->lastShown.secsTo(now) >= minutes * 60) {
+            it->lastShown = now;
+            ++it->sent;
+            notify(*event, tr("Still waiting after %1 min \u00B7 ").arg(event->timestamp.secsTo(now) / 60));
+        }
+        ++it;
+    }
+}
+
+void PanelController::updateTray()
+{
+    const int pending = m_store.pendingCount();
+    m_tray.setToolTip(isMuted() ? tr("StackNudge: muted")
+                      : pending ? tr("StackNudge: %1 waiting").arg(pending) : tr("StackNudge"));
+}

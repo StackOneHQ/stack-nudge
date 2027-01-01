@@ -1,0 +1,139 @@
+# StackNudge for Windows (Qt)
+
+An early Windows version of the panel, in C++ and Qt 6. The macOS app in
+`panel/` is unaffected and shares no code with it.
+
+**Works today:** tray icon, notifications and reminders, a global hotkey;
+approving and denying Claude Code and Codex prompts; jumping to an agent's
+terminal, on the right tab in Windows Terminal; the Events (with history),
+Sessions, Usage and Settings pages; connecting agents from Settings; starting at
+login. Agents can run in Windows or in WSL.
+
+**Not yet:** the Outcomes and PRs tabs, token history graphs, starting and
+resuming sessions, context and stalled alerts, sounds, voice, the floating
+widget, extensions, Slack, MCP, an installer and updates.
+
+## Building
+
+Needs Qt 6.5+ and a C++20 compiler. Everything can live in one folder, with no
+admin rights:
+
+```bat
+mkdir C:\stack-nudge-dev && cd C:\stack-nudge-dev
+python -m venv venv
+venv\Scripts\python -m pip install aqtinstall cmake ninja
+venv\Scripts\python -m aqt install-qt windows desktop 6.8.3 win64_mingw -O Qt
+venv\Scripts\python -m aqt install-tool windows desktop tools_mingw1310 -O Qt
+```
+
+From WSL, `STACKNUDGE_WIN_DEV=/mnt/c/stack-nudge-dev qt/build-windows.sh` then
+builds, runs the tests and leaves a runnable copy in `dist\`. A StackNudge
+that's running keeps running the old version until you restart it.
+
+`stack-nudge.exe --screenshot out.png [page]` renders a page with sample data.
+
+`STACKNUDGE_HOME`, `STACKNUDGE_PIPE` and `STACKNUDGE_WSL_HOME` move its
+settings, its pipe and the WSL home folder it looks in, for testing beside a
+copy in use.
+
+## Connecting agents
+
+Start `dist\stack-nudge.exe`, press `Ctrl+,`, open **Agents** and press `⏎` on
+one. That adds its hooks to `~/.claude/settings.json` or `~/.codex/hooks.json`,
+in Windows or in WSL, and first saves the file as `*.stack-nudge-backup`. `⏎`
+again takes them out; do that before deleting StackNudge. After moving it, a row
+reads "Needs updating" until you press `⏎` on it.
+
+What it adds in WSL, if you'd rather do it by hand or try it with
+`claude --settings <file>`:
+
+```json
+{
+  "hooks": {
+    "Stop": [{ "hooks": [{ "type": "command", "timeout": 30,
+      "command": "WSLENV=\"$WSLENV:WSL_DISTRO_NAME:CLAUDE_CODE_ENTRYPOINT\" /mnt/c/stack-nudge-dev/dist/stack-nudge-hook.exe claude-code stop" }] }],
+    "PermissionRequest": [{ "hooks": [{ "type": "command", "timeout": 600,
+      "command": "WSLENV=\"$WSLENV:WSL_DISTRO_NAME:CLAUDE_CODE_ENTRYPOINT\" /mnt/c/stack-nudge-dev/dist/stack-nudge-hook.exe claude-code permission" }] }]
+  }
+}
+```
+
+`WSLENV` is what carries those two variables into a Windows program. Without
+them, headless runs nudge too, and a turn that only launched a background
+subagent reads as finished. On Windows itself the command is just the path and
+its two arguments.
+
+## Keys
+
+`Ctrl` stands in for `⌘`. The rules in [AGENTS.md](../AGENTS.md) apply.
+
+| Key | On every page |
+|-----|--------|
+| `Ctrl+Alt+N` | Show the panel; hide it when it has focus |
+| `Ctrl+←` / `Ctrl+→`, `Ctrl+1`…`4` | Change tab |
+| `Ctrl+,` | Settings |
+| `↑ ↓`, `Ctrl+↑ ↓` | Move or scroll; first / last |
+| `Esc` | Cancel a text field or a recording, otherwise hide the panel |
+
+| Key | On Events |
+|-----|--------|
+| `⏎` | Approve a waiting prompt, otherwise open the terminal |
+| `O` | Open the terminal; a waiting prompt goes back to the agent |
+| `⌫` / `Delete` / `R` | Deny a waiting prompt, otherwise dismiss |
+| `S` / `⇧S` | Snooze a waiting prompt for 5 / 15 minutes |
+| `U` / `A` | Toggle read; mark all read |
+| `M` | Mute, or resume |
+| `H` | History. There, type or `/` to search, `⏎` opens the session if it's running, `←` goes back |
+
+| Key | On Sessions |
+|-----|--------|
+| `⏎` | Open its terminal |
+| `N` | Rename |
+| `M` | Mute or unmute its notifications |
+| `Ctrl+⌫` | End it |
+
+On Usage, `R` refreshes. In Settings, `→` or `⏎` opens a category and `←` leaves
+it; `⏎` or `Space` changes a row, and on a value starts picking, when `←` and
+`→` step through it.
+
+Clicking an event or a notification opens the terminal. It never approves.
+
+Settings are kept in `%USERPROFILE%\.stack-nudge\config`, in the macOS app's
+format, next to the history (`events.jsonl`) and session names
+(`sessions.json`).
+
+Drag the panel by its header. It opens where you left it, including after a
+restart; the position is kept in `windows-state.ini` in the same folder.
+
+## How it fits together
+
+- `core/`: events, sessions, usage, settings, key routing, payload rules and the
+  pipe server. No UI or Windows calls.
+- `hook/`: `stack-nudge-hook.exe`, which agents run.
+- `app/`: the tray app and everything that calls Windows or WSL.
+
+Sessions in WSL come from a short script run in each distro, and limits from
+`claude /usage` and `codex app-server`, run where you're signed in. Only distros
+already running are asked, and sessions only while the panel is open, so WSL can
+still shut down. StackNudge never reads a token.
+
+Windows can't tell which tab a WSL session is in, so opening one writes a unique
+title to its terminal for a moment, finds the tab showing it and puts the old
+title back.
+
+`core/hookpayload.cpp` and `core/agentquestion.cpp` are ports of rules in
+`notify.sh` and `panel/AgentQuestion.swift`. Change them together.
+
+### Protocol
+
+The app listens on the named pipe `stack-nudge-panel-<user>`, open to that user
+only. A hook connects and writes one line of JSON, with the field names
+`notify.sh` uses, plus `tab_pid`: the process the terminal started for the tab.
+
+- `has_action_button` false: the app reads the line and hangs up.
+- `has_action_button` true: the hook keeps the connection open, and the app
+  writes `allow`, `deny` or `release` and hangs up. `release` means "use your own
+  prompt", and so does hanging up without a word.
+
+The open connection takes the place of the macOS version's FIFO and hook pid:
+when a hook dies, its connection drops and the prompt stops being answerable.

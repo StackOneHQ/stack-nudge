@@ -1,0 +1,98 @@
+import QtQuick
+
+Item {
+    id: page
+
+    required property var controller
+    readonly property var settings: controller.settings
+
+    Column {
+        id: sidebar
+        width: 140
+        y: 2
+        spacing: 2
+        Repeater {
+            model: page.settings.categories
+            Rectangle {
+                id: entry
+                required property int index
+                required property string modelData
+                readonly property bool current: index === page.settings.category
+                width: sidebar.width
+                height: 29
+                radius: 6
+                color: current ? (page.settings.inRows ? "#333333" : "#22325a") : over.hovered ? "#282828" : "transparent"
+                PanelText {
+                    text: entry.modelData
+                    color: entry.current ? "#f0f0f0" : "#b0b0b0"
+                    anchors { left: parent.left; leftMargin: 12; verticalCenter: parent.verticalCenter }
+                }
+                HoverHandler { id: over }
+                TapHandler { onTapped: page.controller.clickCategory(entry.index) }
+            }
+        }
+    }
+    Rectangle { id: divider; x: sidebar.width + 6; width: 1; height: parent.height; color: "#333333" }
+
+    Column {
+        anchors { left: divider.right; leftMargin: 6; right: parent.right }
+        y: 2
+        spacing: 2
+        Repeater {
+            model: page.settings.rows
+            Rectangle {
+                id: row
+                required property int index
+                required property var modelData
+                readonly property bool current: page.settings.inRows && index === page.settings.row
+                readonly property bool picking: current && page.settings.picking
+                width: parent.width
+                height: 33
+                radius: 6
+                color: current ? "#22325a" : over.hovered ? "#282828" : "transparent"
+                PanelText {
+                    text: row.modelData.label
+                    anchors { left: parent.left; leftMargin: 12; verticalCenter: parent.verticalCenter }
+                }
+                Rectangle {
+                    visible: row.modelData.kind === "toggle"
+                    width: 32
+                    height: 18
+                    radius: 9
+                    color: row.modelData.on ? "#3b82e0" : "#4a4a4a"
+                    anchors { right: parent.right; rightMargin: 12; verticalCenter: parent.verticalCenter }
+                    Rectangle {
+                        width: 14
+                        height: 14
+                        radius: 7
+                        color: "#f0f0f0"
+                        x: row.modelData.on ? 16 : 2
+                        y: 2
+                    }
+                }
+                PanelText {
+                    visible: row.modelData.kind !== "toggle"
+                    text: row.picking ? "\u2039  " + row.modelData.value + "  \u203A" : row.modelData.value
+                    color: row.picking ? "#f0f0f0" : row.modelData.on ? "#5ac85a" : "#a0a0a0"
+                    font.weight: row.picking ? Font.DemiBold : Font.Normal
+                    anchors { right: parent.right; rightMargin: 12; verticalCenter: parent.verticalCenter }
+                }
+                HoverHandler { id: over }
+                TapHandler { onTapped: page.controller.clickRow(row.index) }
+            }
+        }
+        PanelText {
+            visible: page.settings.categories[page.settings.category] === "Agents"
+            x: 12
+            width: parent.width - 24
+            topPadding: 8
+            wrapMode: Text.WordWrap
+            maximumLineCount: 4
+            color: "#808080"
+            font.pixelSize: 12
+            text: page.settings.rows.length
+                ? "Connecting adds StackNudge's hooks to the agent's settings, after saving a copy of the file. Sessions already open may need restarting. Agents in WSL show while it's running."
+                : "No Claude Code or Codex found. Agents in WSL show while it's running."
+        }
+    }
+}

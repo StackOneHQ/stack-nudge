@@ -1,0 +1,646 @@
+#include "agentquestion.h"
+#include "agentsession.h"
+#include "config.h"
+#include "eventlog.h"
+#include "eventserver.h"
+#include "eventstore.h"
+#include "hookpayload.h"
+#include "hooksetup.h"
+#include "keyactions.h"
+#include "panelplacement.h"
+#include "sessionstore.h"
+#include "settingsmodel.h"
+#include "usage.h"
+
+#include <QJsonDocument>
+#include <QLocalSocket>
+#include <QSignalSpy>
+#include <QTemporaryDir>
+#include <QTest>
+#include <QTimeZone>
+
+using Keys::Action;
+
+class TestCore : public QObject
+{
+    Q_OBJECT
+
+private:
+    static NudgeEvent event(const QString &message, const QString &session = QStringLiteral("s"),
+                            NudgeEvent::Kind kind = NudgeEvent::Kind::Stop)
+    {
+        NudgeEvent e;
+        e.agent = QStringLiteral("claude-code");
+        e.title = QStringLiteral("Claude Code");
+        e.message = message;
+        e.sessionId = session;
+        e.kind = kind;
+        e.isBlocking = kind == NudgeEvent::Kind::Permission;
+        e.timestamp = QDateTime::currentDateTime();
+        return e;
+    }
+
+private slots:
+    // The cases in Tests/StackNudgePanelCoreTests/AgentQuestionTests.swift.
+    void question_data()
+    {
+        QTest::addColumn<QString>("reply");
+        QTest::addColumn<QString>("expected");
+        QTest::newRow("whole") << "Should I raise it?" << "Should I raise it?";
+        QTest::newRow("last sentence") << "Tests pass. Want me to open the PR?\n\n" << "Want me to open the PR?";
+        QTest::newRow("asked then moved on") << "Which one did you mean?\n\nI went with the first. Done." << "";
+        QTest::newRow("statement") << "Raised #291." << "";
+        QTest::newRow("empty") << "" << "";
+        QTest::newRow("bare mark") << "?" << "";
+        QTest::newRow("bold") << "**Want me to go ahead?**" << "Want me to go ahead?";
+        QTest::newRow("list") << "Options:\n- Rebase now\n- Or wait for CI?" << "Or wait for CI?";
+        QTest::newRow("numbered") << "1. Merge it?" << "Merge it?";
+        QTest::newRow("quote") << "> Ship it?" << "Ship it?";
+        QTest::newRow("parens") << "(Or should I leave it?)" << "Or should I leave it?";
+        QTest::newRow("code block") << "Shall I run this?\n\n```bash\nmake release\n```\n" << "Shall I run this?";
+        QTest::newRow("only code") << "```\nonly code?\n```" << "";
+        QTest::newRow("cut mid-block") << "cut off mid-block\nis this?\n```" << "";
+        QTest::newRow("crlf") << "Done.\r\nShip it?\r\n" << "Ship it?";
+    }
+    void question()
+    {
+        QFETCH(QString, reply);
+        QTEST(AgentQuestion::question(reply), "expected");
+    }
+    void longQuestionIsCut()
+    {
+        const QString cut = AgentQuestion::question(QStringLiteral("word ").repeated(60) + QStringLiteral("ok?"));
+        QCOMPARE(cut.size(), AgentQuestion::maxLength);
+        QVERIFY(cut.endsWith(QChar(0x2026)));
+    }
+
+    void blockable_data()
+    {
+        QTest::addColumn<QString>("agent");
+        QTest::addColumn<QString>("kind");
+        QTest::addColumn<QByteArray>("json");
+        QTest::addColumn<bool>("expected");
+        QTest::newRow("tool") << "claude-code" << "permission" << QByteArray(R"({"tool_name":"Bash"})") << true;
+        QTest::newRow("codex") << "codex" << "permission" << QByteArray(R"({"tool_name":"shell"})") << true;
+        QTest::newRow("question") << "claude-code" << "permission" << QByteArray(R"({"tool_name":"AskUserQuestion"})") << false;
+        QTest::newRow("plan") << "claude-code" << "permission" << QByteArray(R"({"tool_name":"ExitPlanMode"})") << false;
+        QTest::newRow("no tool name") << "claude-code" << "permission" << QByteArray("{}") << false;
+        QTest::newRow("tool name isn't a string") << "claude-code" << "permission" << QByteArray(R"({"tool_name":7})") << false;
+        QTest::newRow("truncated") << "claude-code" << "permission" << QByteArray("{\"tool_name\":\"Ba") << false;
+        QTest::newRow("gemini can't take an answer") << "gemini" << "permission" << QByteArray(R"({"tool_name":"x"})") << false;
+        QTest::newRow("stop") << "claude-code" << "stop" << QByteArray(R"({"tool_name":"Bash"})") << false;
+    }
+    void blockable()
+    {
+        QFETCH(QString, agent);
+        QFETCH(QString, kind);
+        QFETCH(QByteArray, json);
+        const HookPayload payload(agent, kind, json);
+        QTEST(payload.isBlockable(), "expected");
+        QCOMPARE(payload.toWire({}).value(QLatin1String("has_action_button")).toBool(), payload.isBlockable());
+    }
+
+    void permissionMessage_data()
+    {
+        QTest::addColumn<QByteArray>("json");
+        QTest::addColumn<QString>("expected");
+        QTest::newRow("bash") << QByteArray(R"({"tool_name":"Bash","tool_input":{"command":"npm test\nrm x"}})") << "npm test";
+        QTest::newRow("edit") << QByteArray(R"({"tool_name":"Edit","tool_input":{"file_path":"/a/b/c.txt"}})") << "Edit: c.txt";
+        QTest::newRow("windows path") << QByteArray(R"({"tool_name":"Write","tool_input":{"file_path":"C:\\a\\c.txt"}})") << "Write: c.txt";
+        QTest::newRow("patch") << QByteArray(R"({"tool_name":"apply_patch","tool_input":"*** Begin Patch\n*** Update File: src/x.rs\n@@"})") << "apply_patch: x.rs";
+        QTest::newRow("question") << QByteArray(R"({"tool_name":"AskUserQuestion","tool_input":{"questions":[{"question":"Which?"}]}})") << "Which?";
+        QTest::newRow("other") << QByteArray(R"({"tool_name":"WebFetch"})") << "WebFetch";
+        QTest::newRow("nothing") << QByteArray() << "Waiting for your approval";
+    }
+    void permissionMessage()
+    {
+        QFETCH(QByteArray, json);
+        QTEST(HookPayload(QStringLiteral("claude-code"), QStringLiteral("permission"), json).message(), "expected");
+    }
+
+    void subagentIsNamed()
+    {
+        const auto title = [](const char *json) {
+            return HookPayload(QStringLiteral("claude-code"), QStringLiteral("permission"), json).title();
+        };
+        QCOMPARE(title(R"({"agent_id":"1","agent_type":"plugin:reviewer"})"), QStringLiteral("Claude Code \u00B7 reviewer"));
+        QCOMPARE(title(R"({"agent_id":"1"})"), QStringLiteral("Claude Code \u00B7 subagent"));
+        QCOMPARE(title(R"({"agent_type":"main"})"), QStringLiteral("Claude Code"));
+    }
+
+    void backgroundSubagent()
+    {
+        const HookPayload stop(QStringLiteral("claude-code"), QStringLiteral("stop"), "{}");
+        const QByteArray launch = R"({"message":{"content":[{"type":"tool_use","name":"Task","id":"t1"}]}})";
+        const QByteArray finished = R"({"message":{"content":"<task-notification><tool-use-id>t1</tool-use-id>"}})";
+        const QByteArray other = R"({"message":{"content":[{"type":"tool_use","name":"Bash","id":"b"}]}})";
+        QVERIFY(stop.backgroundSubagentPending(launch));
+        QVERIFY(!stop.backgroundSubagentPending(launch + '\n' + finished));
+        QVERIFY(!stop.backgroundSubagentPending(launch + '\n' + other));
+        QVERIFY(!stop.backgroundSubagentPending("not json"));
+    }
+
+    void wslPaths()
+    {
+        QCOMPARE(HookPayload::windowsPath(QStringLiteral("/home/a/t.jsonl"), QStringLiteral("Ubuntu")),
+                 QStringLiteral("\\\\wsl$\\Ubuntu\\home\\a\\t.jsonl"));
+        QCOMPARE(HookPayload::windowsPath(QStringLiteral("C:\\a"), QStringLiteral("Ubuntu")), QStringLiteral("C:\\a"));
+        QCOMPARE(HookPayload::windowsPath(QStringLiteral("/a"), {}), QStringLiteral("/a"));
+    }
+
+    void headless()
+    {
+        QVERIFY(HookPayload::isHeadless(QStringLiteral("claude-code"), QStringLiteral("sdk-cli")));
+        QVERIFY(!HookPayload::isHeadless(QStringLiteral("claude-code"), QStringLiteral("cli")));
+        QVERIFY(!HookPayload::isHeadless(QStringLiteral("codex"), QStringLiteral("sdk-cli")));
+    }
+
+    void wireRoundTrip()
+    {
+        const HookPayload payload(QStringLiteral("claude-code"), QStringLiteral("stop"),
+            R"({"cwd":"/home/a/web-app","session_id":"abc","last_assistant_message":"Done. Ship it?"})");
+        const auto parsed = NudgeEvent::parse(QJsonDocument(payload.toWire({})).toJson(QJsonDocument::Compact));
+        QVERIFY(parsed);
+        QCOMPARE(parsed->projectName(), QStringLiteral("web-app"));
+        QCOMPARE(parsed->message, QStringLiteral("Ship it?"));
+        QVERIFY(parsed->asksQuestion);
+        QVERIFY(!parsed->isBlocking);
+    }
+
+    void malformedLinesAreRefused()
+    {
+        QVERIFY(!NudgeEvent::parse("nonsense"));
+        QVERIFY(!NudgeEvent::parse(R"({"agent":"a","event":"stop","title":"t"})"));
+        const auto badPids = NudgeEvent::parse(
+            R"({"agent":"a","event":"stop","title":"t","message":"m","tab_pid":-1,"terminal_pid":99999999999})");
+        QVERIFY(badPids);
+        QCOMPARE(badPids->tabPid, 0u);
+        QCOMPARE(badPids->terminalPid, 0u);
+        // Only a permission prompt can block, whatever it claims.
+        QVERIFY(!NudgeEvent::parse(R"({"agent":"a","event":"stop","title":"t","message":"m","has_action_button":true})")->isBlocking);
+    }
+
+    void storeDropsRepeatsButNotPrompts()
+    {
+        EventStore store;
+        QVERIFY(store.append(event(QStringLiteral("Done"))));
+        QVERIFY(!store.append(event(QStringLiteral("Done"))));
+        QVERIFY(store.append(event(QStringLiteral("ls"), QStringLiteral("s"), NudgeEvent::Kind::Permission)));
+        QVERIFY(store.append(event(QStringLiteral("ls"), QStringLiteral("s"), NudgeEvent::Kind::Permission)));
+        QCOMPARE(store.count(), 3);
+    }
+
+    void storeCapsEachSession()
+    {
+        EventStore store;
+        QSignalSpy dropped(&store, &EventStore::dropped);
+        store.append(event(QStringLiteral("other"), QStringLiteral("quiet")));
+        for (int i = 0; i < 7; ++i)
+            store.append(event(QString::number(i), QStringLiteral("chatty")));
+        QCOMPARE(store.count(), 6);
+        QCOMPARE(dropped.count(), 2);
+    }
+
+    void storeSelection()
+    {
+        EventStore store;
+        store.append(event(QStringLiteral("old")));
+        store.append(event(QStringLiteral("new")));
+        QCOMPARE(store.selectedIndex(), 0);
+        store.moveSelection(5);
+        QCOMPARE(store.selectedIndex(), 1);
+        store.remove(store.selected()->id);
+        QCOMPARE(store.selected()->message, QStringLiteral("new"));
+        store.remove(store.selected()->id);
+        QVERIFY(!store.selected());
+        store.moveSelection(1);
+        QCOMPARE(store.selectedIndex(), -1);
+    }
+
+    void storePending()
+    {
+        EventStore store;
+        store.append(event(QStringLiteral("done")));
+        store.append(event(QStringLiteral("ls"), QStringLiteral("s"), NudgeEvent::Kind::Permission));
+        QCOMPARE(store.pendingCount(), 2);
+        store.markAllRead();
+        QCOMPARE(store.pendingCount(), 1);
+        store.setBlocking(store.selected()->id, false);
+        QCOMPARE(store.pendingCount(), 0);
+    }
+
+    void eventKeys_data()
+    {
+        QTest::addColumn<int>("key");
+        QTest::addColumn<int>("modifiers");
+        QTest::addColumn<bool>("repeat");
+        QTest::addColumn<int>("expected");   // -1: left to Qt
+        const auto row = [](const char *name, int key, Qt::KeyboardModifiers modifiers, bool repeat,
+                            std::optional<Action> action) {
+            QTest::newRow(name) << key << int(modifiers) << repeat << (action ? int(*action) : -1);
+        };
+        row("enter", Qt::Key_Return, {}, false, Action::Primary);
+        row("numpad enter", Qt::Key_Enter, Qt::KeypadModifier, false, Action::Primary);
+        row("held enter", Qt::Key_Return, {}, true, Action::Swallow);
+        row("held backspace", Qt::Key_Backspace, {}, true, Action::Swallow);
+        row("held arrow", Qt::Key_Down, {}, true, Action::MoveDown);
+        row("ctrl up", Qt::Key_Up, Qt::ControlModifier, false, Action::JumpFirst);
+        row("ctrl enter", Qt::Key_Return, Qt::ControlModifier, false, std::nullopt);
+        row("shift enter", Qt::Key_Return, Qt::ShiftModifier, false, std::nullopt);
+        row("s", Qt::Key_S, {}, false, Action::Snooze5);
+        row("shift s", Qt::Key_S, Qt::ShiftModifier, false, Action::Snooze15);
+        row("ctrl s", Qt::Key_S, Qt::ControlModifier, false, std::nullopt);
+        row("unbound", Qt::Key_X, {}, false, std::nullopt);
+    }
+    void eventKeys()
+    {
+        QFETCH(int, key);
+        QFETCH(int, modifiers);
+        QFETCH(bool, repeat);
+        const auto action = Keys::events(key, Qt::KeyboardModifiers(modifiers), repeat);
+        QTEST(action ? int(*action) : -1, "expected");
+    }
+
+    void hotkeys()
+    {
+        QCOMPARE(HotkeySpec::parse(QStringLiteral("cmd+opt+n"))->label(), QStringLiteral("Ctrl+Alt+N"));
+        QCOMPARE(HotkeySpec::parse(QStringLiteral("Ctrl + Shift + 7"))->label(), QStringLiteral("Ctrl+Shift+7"));
+        for (const char *bad : {"", "n", "shift+n", "ctrl", "ctrl+f99", "ctrl+a+b"})
+            QVERIFY2(!HotkeySpec::parse(QLatin1String(bad)), bad);
+    }
+
+    void globalKeysComeBeforeTheField()
+    {
+        using namespace Qt;
+        const Keys::Focus field{true, false, false};
+        const Keys::Focus emptyField{true, true, false};
+        const Keys::Focus recording{false, false, true};
+        QCOMPARE(Keys::global(Key_Escape, NoModifier), Action::Hide);
+        QCOMPARE(Keys::global(Key_Escape, NoModifier, field), Action::CancelField);
+        QCOMPARE(Keys::global(Key_Escape, NoModifier, recording), Action::CancelField);
+        QVERIFY(!Keys::global(Key_Escape, ControlModifier, recording));
+        QVERIFY(!Keys::global(Key_Backspace, NoModifier, field));
+        QCOMPARE(Keys::global(Key_Backspace, NoModifier, emptyField), Action::CancelField);
+        QVERIFY(!Keys::global(Key_Backspace, NoModifier));
+        QCOMPARE(Keys::global(Key_Right, ControlModifier, field), Action::NextTab);
+        QVERIFY(!Keys::global(Key_Right, ControlModifier, recording));
+        QVERIFY(!Keys::global(Key_Right, NoModifier));
+        QCOMPARE(Keys::global(Key_Comma, ControlModifier), Action::OpenSettings);
+        QCOMPARE(Keys::tabNumber(Key_3, ControlModifier), 2);
+        QCOMPARE(Keys::tabNumber(Key_3, NoModifier), -1);
+    }
+
+    // Only Events may answer a prompt, so no other page may leave ⏎ to it.
+    void pagesKeepTheirKeys()
+    {
+        using namespace Qt;
+        QCOMPARE(Keys::sessions(Key_Backspace, ControlModifier, false), Action::Kill);
+        QCOMPARE(Keys::sessions(Key_Backspace, ControlModifier, true), Action::Swallow);
+        QCOMPARE(Keys::sessions(Key_Backspace, NoModifier, false), Action::Swallow);
+        QCOMPARE(Keys::sessions(Key_N, NoModifier, false), Action::Rename);
+        QCOMPARE(Keys::sessions(Key_M, NoModifier, true), Action::Swallow);
+        QCOMPARE(Keys::usage(Key_R, NoModifier, false), Action::Refresh);
+        QCOMPARE(Keys::usage(Key_R, NoModifier, true), Action::Swallow);
+        QCOMPARE(Keys::usage(Key_Return, NoModifier, false), Action::Swallow);
+        QCOMPARE(Keys::history(Key_M, NoModifier, false, "m"), Action::TypeInFilter);
+        QCOMPARE(Keys::history(Key_Left, NoModifier, false, {}), Action::Back);
+        QCOMPARE(Keys::history(Key_Right, NoModifier, false, {}), Action::Swallow);
+        QCOMPARE(Keys::history(Key_Slash, NoModifier, false, "/"), Action::FocusFilter);
+        QCOMPARE(Keys::history(Key_Return, NoModifier, true, "\r"), Action::Swallow);
+        QCOMPARE(Keys::events(Key_H, NoModifier, false), Action::History);
+        // Arrows never change a value that isn't being picked.
+        QCOMPARE(Keys::settings(Key_Right, NoModifier, false, true, false), Action::Swallow);
+        QCOMPARE(Keys::settings(Key_Right, NoModifier, false, true, true), Action::StepForward);
+        QCOMPARE(Keys::settings(Key_Left, NoModifier, false, true, true), Action::StepBack);
+        QCOMPARE(Keys::settings(Key_Left, NoModifier, false, true, false), Action::Back);
+        QCOMPARE(Keys::settings(Key_Return, NoModifier, false, false, false), Action::Enter);
+        QCOMPARE(Keys::settings(Key_Space, NoModifier, true, true, false), Action::Swallow);
+        QCOMPARE(Keys::settings(Key_Backtab, ShiftModifier, false, true, false), Action::MoveUp);
+    }
+
+    void configKeepsWhatItDoesntKnow()
+    {
+        QTemporaryDir folder;
+        const QString path = folder.filePath("sub/config");
+        Config config = Config::load(path);
+        QVERIFY(config.set("A", "1"));
+        QFile file(path);
+        QVERIFY(file.open(QIODevice::WriteOnly));
+        file.write("# mine\nA=1\n\nB=\"two words\"\n");
+        file.close();
+        QVERIFY(config.set("A", "2"));
+        QVERIFY(config.set("C", "false"));
+        QVERIFY(file.open(QIODevice::ReadOnly));
+        QCOMPARE(file.readAll(), QByteArray("# mine\nA=2\n\nB=\"two words\"\nC=false\n"));
+        config = Config::load(path);
+        QCOMPARE(config.text("B"), QString("two words"));
+        QVERIFY(!config.flag("C", true));
+        QVERIFY(config.flag("D", true));
+        QCOMPARE(config.choice("A", {1, 5, 9}, 9), 1);
+        QCOMPARE(config.choice("Z", {1, 5, 9}, 9), 9);
+    }
+
+    void agentsInTheProcessList()
+    {
+        using AgentSessions::detectAgent;
+        QCOMPARE(detectAgent({"claude", "--resume", "abc"}), QString("claude"));
+        QCOMPARE(detectAgent({"C:\\Users\\me\\.local\\bin\\claude.exe"}), QString("claude"));
+        QCOMPARE(detectAgent({"node", "/usr/lib/node_modules/@openai/codex/bin/codex.js"}), QString("codex"));
+        QCOMPARE(detectAgent({"node", "--no-warnings", "/opt/gemini-cli/dist/index.js"}), QString("gemini"));
+        QCOMPARE(detectAgent({"codex", "-c", "features.x=true", "app-server"}), QString());
+        QCOMPARE(detectAgent({"claude", "daemon", "run"}), QString());
+        QCOMPARE(detectAgent({"/bin/bash", "-c", "claude"}), QString());
+        QCOMPARE(detectAgent({"node", "server.js", "codex"}), QString());
+        QCOMPARE(detectAgent({}), QString());
+    }
+
+    void sessionsInADistro()
+    {
+        const QByteArray scan =
+            "H\t/home/me\n"
+            "P\t10\t/dev/pts/1\t/home/me/src/app\tclaude\x1f--resume\x1f" "abc\n"
+            "J\t10\t{\"sessionId\":\"s-1\",\"status\":\"busy\",\"updatedAt\":1700000000000,\"name\":\"app-12\",\"nameSource\":\"derived\"}\n"
+            "U\t10\t{\"type\":\"assistant\",\"message\":{\"model\":\"claude-haiku-4-5-20251001\",\"usage\":"
+            "{\"input_tokens\":3,\"cache_creation_input_tokens\":1000,\"cache_read_input_tokens\":47000}}}\x1f"
+            "{\"type\":\"assistant\",\"message\":{\"model\":\"<synthetic>\",\"usage\":{\"input_tokens\":0}}}\x1f\n"
+            "P\t11\t/dev/pts/2\t/srv\tclaude\x1f-p\n"
+            "J\t11\t{\"sessionId\":\"s-2\",\"entrypoint\":\"sdk-cli\"}\n"
+            "P\t12\t/dev/pts/3\t/srv/x\tnode\x1f/usr/bin/codex\n"
+            "P\t13\t/dev/pts/3\t/srv/x\t/usr/lib/codex/codex\n"
+            "P\t14\t/dev/pts/4\t/srv/y\tvim\x1f" "claude.md\n";
+        const QList<AgentSession> sessions = AgentSessions::parseScan(scan, "Ubuntu");
+        QCOMPARE(sessions.size(), 2);
+        QCOMPARE(sessions[0].sessionId, QString("s-1"));
+        QCOMPARE(sessions[0].displayPath(), QString("~/src/app"));
+        QCOMPARE(sessions[0].agentName, QString());
+        QCOMPARE(sessions[0].contextLabel(), QStringLiteral("48K tokens \u00B7 haiku-4-5"));
+        QCOMPARE(sessions[1].pid, 12);
+        QCOMPARE(sessions[1].agent, QString("codex"));
+    }
+
+    void sessionsComeAndGo()
+    {
+        const QDateTime now = QDateTime::currentDateTime();
+        AgentSession a{1, "Ubuntu", "claude", "/a"};
+        AgentSession b{2, "Ubuntu", "claude", "/b"};
+        a.lastActivity = b.lastActivity = now;
+        b.status = "busy";
+        SessionStore store;
+        store.update({a, b}, now);
+        QCOMPARE(store.selected()->pid, 2);     // busy first
+        store.moveSelection(1);
+        QCOMPARE(store.selected()->pid, 1);
+        store.update({a}, now.addSecs(5));
+        QCOMPARE(store.count(), 2);
+        QCOMPARE(store.liveCount(), 1);
+        QCOMPARE(store.selected()->pid, 1);     // the selection follows its row
+        store.update({a}, now.addSecs(40));
+        QCOMPARE(store.count(), 1);
+        store.update({a}, now.addDays(2));
+        QVERIFY(store.selected()->isDormant(now.addDays(2)));
+    }
+
+    void sessionNamesAndMutes()
+    {
+        QTemporaryDir folder;
+        const QString path = folder.filePath("sessions.json");
+        AgentSession first{1, "Ubuntu", "claude", "/src/app"};
+        first.sessionId = "s-1";
+        AgentSession second = first;
+        second.pid = 2;
+        second.sessionId = "s-2";
+        NudgeEvent event = *NudgeEvent::parse(
+            R"({"agent":"claude-code","event":"stop","title":"t","message":"m","project_path":"/src/app","claude_session_id":"s-1"})");
+        {
+            SessionStore store(path);
+            store.update({first, second});
+            store.rename(first, " parser ");
+            store.toggleMuted(first);
+            QCOMPARE(store.displayName(second), QString("app"));
+            QVERIFY(!store.isMuted(second));
+        }
+        SessionStore store(path);
+        QCOMPARE(store.nameFor(event), QString("parser"));
+        QVERIFY(store.isMuted(event));
+        store.update({first, second});
+        // It has changed folder since, but it's still that session.
+        event.projectPath = "/src/app/sub";
+        QCOMPARE(store.nameFor(event), QString("parser"));
+        QVERIFY(store.isMuted(event));
+        store.toggleMuted(first);
+        store.rename(first, "");
+        QCOMPARE(store.displayName(first), QString("app"));
+        QVERIFY(!store.isMuted(event));
+    }
+
+    void claudeUsageText()
+    {
+        const QTimeZone london("Europe/London");
+        QVERIFY(london.isValid());
+        const QDateTime now(QDate(2027, 1, 1), QTime(20, 0), london);
+        const auto tiers = Usage::parseClaudeText(QStringLiteral(
+            "You are using your subscription\n\n"
+            "Current session: 1% used \u00B7 30m of 5h \u00B7 resets Jan 2, 12:30am (Europe/London)\n"
+            "Current week (all models): 23% used \u00B7 resets Jan 7 at 10pm (Europe/London)\n"
+            "Current week (Fable): 0% used\n"), now);
+        QCOMPARE(tiers.size(), 3);
+        QCOMPARE(tiers[0].resetsAt, QDateTime(QDate(2027, 1, 2), QTime(0, 30), london));
+        QCOMPARE(tiers[1].resetsAt, QDateTime(QDate(2027, 1, 7), QTime(22, 0), london));
+        QCOMPARE(tiers[1].name, QString("Current week (all models)"));
+        QVERIFY(!tiers[2].resetsAt.isValid());
+        QCOMPARE(qRound(tiers[0].elapsed(now) * 100), 10);
+        QCOMPARE(tiers[1].paceWarning(now), QString("10% ahead of pace"));
+        QCOMPARE(tiers[0].paceWarning(now), QString());
+        // Last year's, read just after midnight.
+        QCOMPARE(Usage::parseReset("Dec 31, 11pm (Europe/London)", now).date(), QDate(2026, 12, 31));
+        QCOMPARE(Usage::parseReset("12:30am (Europe/London)", now), tiers[0].resetsAt);
+        QVERIFY(!Usage::parseReset("soon", now).isValid());
+    }
+
+    void claudeUsageFallsBackToItsOwnCache()
+    {
+        const QDateTime now = QDateTime::currentDateTime();
+        const auto output = [](const char *owner) {
+            return QByteArray("\x1e" "config\n{\"oauthAccount\":{\"accountUuid\":\"a\",\"emailAddress\":\"me@x.com\",\"organizationName\":\"Acme\"},"
+                              "\"cachedUsageUtilization\":{\"fetchedAtMs\":1700000000000,\"accountUuid\":\"") + owner
+                + "\",\"utilization\":{\"five_hour\":{\"utilization\":31,\"resets_at\":\"2027-01-02T00:30:00.123456+00:00\"},\"seven_day\":null}}}\n"
+                  "\x1e" "found\nyes\n\x1e" "auth\n{\"subscriptionType\":\"max\"}\n\x1e" "usage\n\n";
+        };
+        const UsageReading reading = Usage::parseClaude(output("a"), now);
+        QCOMPARE(reading.account, QStringLiteral("me@x.com \u00B7 Acme"));
+        QCOMPARE(reading.plan, QString("max"));
+        QCOMPARE(reading.tiers.size(), 1);
+        QCOMPARE(reading.tiers[0].used, 31.0);
+        QVERIFY(reading.tiers[0].resetsAt.isValid());
+        QVERIFY(reading.measuredAt != now);
+        QVERIFY(!Usage::parseClaude(output("b"), now).problem.isEmpty());
+    }
+
+    void codexUsage()
+    {
+        const QDateTime now = QDateTime::currentDateTime();
+        const QByteArray account = R"({"id":4,"result":{"account":{"type":"chatgpt","email":"me@x.com","planType":"plus"}}})" "\n";
+        const QByteArray refused = R"({"id":2,"error":{"code":-32600,"message":"expected unit"}})" "\n";
+        const QByteArray limits = R"({"id":3,"result":{"rateLimits":{"primary":{"usedPercent":12,"windowDurationMins":300,"resetsAt":1900000000},"secondary":{"usedPercent":40,"windowDurationMins":10080}}}})" "\n";
+        UsageReading reading;
+        QVERIFY(!Usage::parseCodex(account + refused, now, reading));
+        QVERIFY(Usage::parseCodex(account + limits + refused, now, reading));
+        QCOMPARE(reading.tiers.size(), 2);
+        QCOMPARE(reading.tiers[0].name, QString("Current session"));
+        QCOMPARE(reading.tiers[1].name, QString("Current week"));
+        UsageReading expired;
+        QVERIFY(Usage::parseCodex(account + refused + R"({"id":3,"error":{"message":"401 Unauthorized"}})" "\n", now, expired));
+        QVERIFY(expired.problem.contains("codex login"));
+        // The same account in Windows and WSL is one card, the one that answered.
+        const auto merged = Usage::distinct({expired, reading});
+        QCOMPARE(merged.size(), 1);
+        QCOMPARE(merged[0].tiers.size(), 2);
+    }
+
+    void historyKeepsSearchesAndExpires()
+    {
+        QTemporaryDir folder;
+        const QString path = folder.filePath("events.jsonl");
+        NudgeEvent event = *NudgeEvent::parse(
+            R"({"agent":"codex","event":"stop","title":"Codex","message":"m","project_path":"/src/api","last_message":"All done. Shall I push?"})");
+        {
+            EventLog log(path);
+            EventRecord old = EventRecord::from(event);
+            old.at = QDateTime::currentDateTime().addDays(-40);
+            log.append(old);
+            event.timestamp = QDateTime::currentDateTime().addSecs(-5);
+            log.append(EventRecord::from(event));
+            event.message = "Fix the lexer";
+            event.asksQuestion = false;
+            event.timestamp = QDateTime::currentDateTime();
+            log.append(EventRecord::from(event));
+        }
+        QFile file(path);
+        QVERIFY(file.open(QIODevice::Append));
+        file.write("{\"at\":17000");      // a line cut short by a crash
+        file.close();
+        EventLog log(path);
+        QCOMPARE(log.total(), 2);
+        QCOMPARE(log.selected()->message, QString("Fix the lexer"));
+        log.setQuery("QUESTION");
+        QCOMPARE(log.count(), 1);
+        QVERIFY(log.selected()->question);
+        log.setQuery("nope");
+        QVERIFY(!log.selected());
+        log.clear();
+        QVERIFY(!file.exists());
+    }
+
+    void hooksGoInAndComeOut()
+    {
+        using namespace HookSetup;
+        const QString program = wslProgram("/mnt/c/Program Files/StackNudge/stack-nudge-hook.exe");
+        const QByteArray mine = R"({"model":"opus","hooks":{"Stop":[{"hooks":[{"type":"command","command":"say done"}]}],"PreToolUse":[]}})";
+        QCOMPARE(state(mine, "claude-code", program), State::Missing);
+        const QByteArray with = connected(mine, "claude-code", program);
+        QCOMPARE(state(with, "claude-code", program), State::Connected);
+        QVERIFY(with.contains("say done"));
+        QCOMPARE(connected(with, "claude-code", program), with);
+        // Moved since.
+        const QString moved = wslProgram("/mnt/c/new/stack-nudge-hook.exe");
+        QCOMPARE(state(with, "claude-code", moved), State::Outdated);
+        QCOMPARE(connected(with, "claude-code", moved).count("stack-nudge-hook.exe"), 2);
+        QCOMPARE(QJsonDocument::fromJson(disconnected(with, "claude-code")), QJsonDocument::fromJson(mine));
+        QCOMPARE(QJsonDocument::fromJson(disconnected(connected({}, "codex", program), "codex")).object(), QJsonObject());
+        // A wrapper around ours is the user's.
+        const QByteArray wrapped = R"({"hooks":{"Stop":[{"hooks":[{"command":"/x/stack-nudge-hook.exe claude-code stop >> log"}]}]}})";
+        QCOMPARE(state(wrapped, "claude-code", program), State::Missing);
+        QVERIFY(disconnected(wrapped, "claude-code").contains(">> log"));
+        for (const char *bad : {"not json", "[]", R"({"hooks":[]})", R"({"hooks":{"Stop":{}}})"}) {
+            QCOMPARE(state(bad, "claude-code", program), State::Unreadable);
+            QVERIFY(connected(bad, "claude-code", program).isEmpty());
+        }
+        QCOMPARE(windowsProgram("C:\\a b\\stack-nudge-hook.exe"), QString("\"C:/a b/stack-nudge-hook.exe\""));
+    }
+
+    void settingsChangeOnlyWhenAsked()
+    {
+        Config config;
+        SettingsModel settings(config);
+        QSignalSpy triggered(&settings, &SettingsModel::triggered);
+        settings.activate();        // the sidebar has the keyboard
+        QVERIFY(settings.flag("STACKNUDGE_BANNER"));
+        settings.enter();
+        settings.activate();
+        QVERIFY(!settings.flag("STACKNUDGE_BANNER"));
+        settings.moveRow(3);
+        settings.step(1);
+        QCOMPARE(settings.choice("STACKNUDGE_MUTE_DURATION_MIN"), 30);
+        settings.activate();
+        settings.step(1);
+        settings.step(1);
+        settings.step(1);
+        QCOMPARE(settings.choice("STACKNUDGE_MUTE_DURATION_MIN"), 120);
+        settings.moveRow(1);        // settles it
+        settings.step(-1);
+        QVERIFY(!settings.isPicking());
+        QCOMPARE(triggered.count(), 0);
+        // Clearing the history takes two presses in a row.
+        settings.setCategory(int(settings.categories().indexOf("Events")));
+        settings.moveRow(2);
+        settings.activate();
+        settings.moveRow(-1);
+        settings.moveRow(1);
+        settings.activate();
+        QCOMPARE(triggered.count(), 0);
+        settings.activate();
+        QCOMPARE(triggered.count(), 1);
+    }
+
+    void panelOpensWhereItWasLeft()
+    {
+        const QRect main(0, 0, 1920, 1040);
+        const QRect left(-1920, 0, 1920, 1040);
+        const QSize size(620, 340);
+        const QPoint centered = main.center() - QPoint(310, 170);
+        const auto at = [&](std::optional<QPoint> saved, const QList<QRect> &screens) {
+            return PanelPlacement::position(saved, size, screens, main);
+        };
+        QCOMPARE(at({}, {main}), centered);
+        QCOMPARE(at(QPoint(100, 50), {main}), QPoint(100, 50));
+        QCOMPARE(at(QPoint(-1000, 50), {main, left}), QPoint(-1000, 50));
+        // That monitor is gone.
+        QCOMPARE(at(QPoint(-1000, 50), {main}), centered);
+        // Partly off an edge is fine while the header can still be grabbed.
+        QCOMPARE(at(QPoint(-500, 50), {main}), QPoint(-500, 50));
+        QCOMPARE(at(QPoint(-600, 50), {main}), centered);
+        QCOMPARE(at(QPoint(100, 1030), {main}), centered);
+        QCOMPARE(at(QPoint(100, -30), {main}), centered);
+    }
+
+    void serverAnswersAWaitingHook()
+    {
+        EventServer server;
+        const QString name = QStringLiteral("stack-nudge-test-%1").arg(QCoreApplication::applicationPid());
+        QVERIFY(server.listen(name));
+        QList<NudgeEvent> received;
+        connect(&server, &EventServer::received, this, [&received](const NudgeEvent &e) { received.append(e); });
+        QSignalSpy gone(&server, &EventServer::hookGone);
+        const QByteArray prompt =
+            R"({"agent":"codex","event":"permission","title":"t","message":"m","has_action_button":true})" "\n";
+
+        QLocalSocket answered;
+        answered.connectToServer(name);
+        answered.write(prompt);
+        QTRY_COMPARE(received.size(), 1);
+        server.reply(received[0].id, EventServer::Reply::Deny);
+        QTRY_VERIFY(answered.canReadLine());
+        QCOMPARE(answered.readLine(), QByteArray("deny\n"));
+
+        QLocalSocket killed;
+        killed.connectToServer(name);
+        killed.write(prompt);
+        QTRY_COMPARE(received.size(), 2);
+        killed.abort();
+        QTRY_COMPARE(gone.count(), 1);
+        QCOMPARE(gone[0][0].toUuid(), received[1].id);
+    }
+};
+
+QTEST_GUILESS_MAIN(TestCore)
+#include "test_core.moc"

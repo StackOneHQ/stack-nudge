@@ -1,0 +1,172 @@
+#pragma once
+
+#include "config.h"
+#include "eventlog.h"
+#include "eventserver.h"
+#include "eventstore.h"
+#include "globalhotkey.h"
+#include "hookinstaller.h"
+#include "sessionscanner.h"
+#include "sessionstore.h"
+#include "settingsmodel.h"
+#include "usageprobe.h"
+
+#include <QObject>
+#include <QPointer>
+#include <QQuickWindow>
+#include <QSettings>
+#include <QSystemTrayIcon>
+#include <QTimer>
+
+#include <optional>
+
+// Owns the stores, the panel window and the tray icon, and turns keys, clicks
+// and hook traffic into actions on them.
+class PanelController : public QObject
+{
+    Q_OBJECT
+    Q_PROPERTY(EventStore *store READ store CONSTANT)
+    Q_PROPERTY(EventLog *history READ history CONSTANT)
+    Q_PROPERTY(SessionStore *sessions READ sessions CONSTANT)
+    Q_PROPERTY(SettingsModel *settings READ settings CONSTANT)
+    Q_PROPERTY(QString page READ pageName NOTIFY pageChanged)
+    Q_PROPERTY(int tab READ tab NOTIFY pageChanged)
+    Q_PROPERTY(QStringList tabs READ tabs CONSTANT)
+    Q_PROPERTY(QString hotkeyLabel READ hotkeyLabel NOTIFY hotkeyChanged)
+    Q_PROPERTY(QString muteLabel READ muteLabel NOTIFY muteChanged)
+    Q_PROPERTY(QVariantList hints READ hints NOTIFY hintsChanged)
+    Q_PROPERTY(bool canCancel READ canCancel NOTIFY hintsChanged)
+    // The text field in use ("rename" or "filter"), and what's in it.
+    Q_PROPERTY(QString field READ field NOTIFY hintsChanged)
+    Q_PROPERTY(QString fieldText READ fieldText WRITE setFieldText NOTIFY fieldTextChanged)
+    Q_PROPERTY(QVariantList usage READ usage NOTIFY usageChanged)
+    Q_PROPERTY(QString usageNote READ usageNote NOTIFY usageChanged)
+    Q_PROPERTY(QString notice READ notice NOTIFY noticeChanged)
+    Q_PROPERTY(bool needsSetup READ needsSetup NOTIFY setupChanged)
+
+public:
+    explicit PanelController(QObject *parent = nullptr);
+
+    bool listen();
+    void setWindow(QQuickWindow *window);
+
+    EventStore *store() { return &m_store; }
+    EventLog *history() { return &m_history; }
+    SessionStore *sessions() { return &m_sessions; }
+    SettingsModel *settings() { return &m_settings; }
+    UsageProbe *usageProbe() { return &m_usage; }
+    QString pageName() const;
+    int tab() const;
+    QStringList tabs() const { return {"Events", "Sessions", "Usage", "Settings"}; }
+    QString hotkeyLabel() const { return m_hotkeyLabel; }
+    QString muteLabel() const;
+    QVariantList hints() const;
+    bool canCancel() const { return m_recording || !m_field.isEmpty(); }
+    QString field() const { return m_field; }
+    QString fieldText() const { return m_fieldText; }
+    void setFieldText(const QString &text);
+    QVariantList usage() const;
+    QString usageNote() const;
+    QString notice() const { return m_notice; }
+    bool needsSetup() const { return m_needsSetup; }
+
+    Q_INVOKABLE void openTab(int index);
+    Q_INVOKABLE void clickRow(int row);
+    Q_INVOKABLE void clickCategory(int index);
+
+    void show();
+    void toggle();
+    void showSample(const QString &page);
+
+    bool eventFilter(QObject *watched, QEvent *event) override;
+
+signals:
+    void pageChanged();
+    void hotkeyChanged();
+    void muteChanged();
+    void hintsChanged();
+    void fieldTextChanged();
+    void usageChanged();
+    void noticeChanged();
+    void setupChanged();
+    // The Usage page scrolls rather than selects. `edge` is -1 for the top, 1
+    // for the bottom and 0 for a step of `delta` rows.
+    void scrollUsage(int delta, int edge);
+
+private:
+    struct Reminder { QDateTime lastShown; int sent = 0; };
+
+    bool handleKey(const QKeyEvent &key);
+    void perform(Keys::Action action);
+    void performOnEvents(Keys::Action action);
+    void performOnSessions(Keys::Action action);
+    void performOnSettings(Keys::Action action);
+    void move(Keys::Action action);
+    void openPage(Keys::Page page);
+    void openField(const QString &name, const QString &text);
+    void commitField();
+    void cancelField();
+    void recordHotkey(const QKeyEvent &key);
+    void setHotkey();
+    void changeSetting(const QString &key);
+    void triggerSetting(const QString &id);
+    void updateAgents();
+
+    void answer(EventServer::Reply reply);
+    void openTerminal(const QUuid &id);
+    void openSession(const AgentSession &session);
+    void snooze(int minutes);
+    void toggleMute();
+    bool isMuted() const { return m_mute.isActive(); }
+    void receive(const NudgeEvent &event);
+    void notify(const NudgeEvent &event, const QString &prefix = {});
+    void toast(const QString &title, const QString &message, const QUuid &event = {});
+    void remind();
+    void checkQuotas();
+    void say(const QString &notice);
+    void tick();
+    void hide();
+    void placeWindow();
+    void windowMoved();
+    void savePosition();
+    void updateTray();
+
+    Config m_config;
+    SettingsModel m_settings;
+    EventStore m_store;
+    EventLog m_history;
+    SessionStore m_sessions;
+    EventServer m_server;
+    SessionScanner m_scanner;
+    UsageProbe m_usage;
+    HookInstaller m_hooks;
+    GlobalHotkey m_hotkey;
+    QString m_hotkeyLabel;
+    QSystemTrayIcon m_tray;
+    QPointer<QQuickWindow> m_window;
+
+    Keys::Page m_page = Keys::Page::Events;
+    QString m_field;
+    QString m_fieldText;
+    AgentSession m_renaming;
+    bool m_recording = false;
+    // The key that closed a field may still be held; its repeats aren't meant
+    // for the page behind.
+    int m_ignoreRepeatsOf = 0;
+    QString m_notice;
+    bool m_needsSetup = false;
+    bool m_sample = false;
+
+    // Where the user last left the panel. Written once a move settles.
+    QSettings m_state;
+    std::optional<QPoint> m_position;
+    QTimer m_savePosition;
+    QTimer m_mute;
+    QTimer m_tick;
+    QTimer m_noticeTimer;
+    QDateTime m_lastScan;
+    QDateTime m_lastUsage;
+    QHash<QUuid, Reminder> m_reminders;
+    // What a click on the toast now showing is about.
+    QUuid m_toastEvent;
+};

@@ -1,0 +1,82 @@
+cmake_minimum_required(VERSION 3.21)
+project(StackNudge VERSION 0.1.0 LANGUAGES CXX)
+
+set(CMAKE_CXX_STANDARD 20)
+set(CMAKE_CXX_STANDARD_REQUIRED ON)
+
+find_package(Qt6 6.5 REQUIRED COMPONENTS Core Network Gui Qml Quick Widgets Test)
+qt_standard_project_setup(REQUIRES 6.5)
+if(QT_KNOWN_POLICY_QTP0004)
+    qt_policy(SET QTP0004 NEW)
+endif()
+
+add_compile_definitions(QT_NO_CAST_TO_ASCII)
+if(MSVC)
+    add_compile_options(/W4 /utf-8)
+else()
+    add_compile_options(-Wall -Wextra)
+endif()
+
+# Portable: no UI and no Windows calls, so it builds and tests anywhere.
+qt_add_library(nudge_core STATIC
+    core/agentquestion.cpp core/agentquestion.h
+    core/agentsession.cpp core/agentsession.h
+    core/config.cpp core/config.h
+    core/eventlog.cpp core/eventlog.h
+    core/eventstore.cpp core/eventstore.h
+    core/hookpayload.cpp core/hookpayload.h
+    core/hooksetup.cpp core/hooksetup.h
+    core/keyactions.cpp core/keyactions.h
+    core/nudgeevent.cpp core/nudgeevent.h
+    core/eventserver.cpp core/eventserver.h
+    core/panelplacement.cpp core/panelplacement.h
+    core/sessionstore.cpp core/sessionstore.h
+    core/settingsmodel.cpp core/settingsmodel.h
+    core/usage.cpp core/usage.h
+)
+target_include_directories(nudge_core PUBLIC core)
+target_link_libraries(nudge_core PUBLIC Qt6::Core Qt6::Network)
+
+enable_testing()
+qt_add_executable(test_core tests/test_core.cpp)
+target_link_libraries(test_core PRIVATE nudge_core Qt6::Test)
+add_test(NAME core COMMAND test_core)
+
+if(WIN32)
+    qt_add_executable(stack-nudge-hook hook/main.cpp app/processchain.cpp app/processchain.h)
+    target_include_directories(stack-nudge-hook PRIVATE app)
+    target_link_libraries(stack-nudge-hook PRIVATE nudge_core ntdll shell32)
+
+    # A library, so that the tests can drive the panel too.
+    qt_add_library(nudge_app STATIC
+        app/globalhotkey.cpp app/globalhotkey.h
+        app/hookinstaller.cpp app/hookinstaller.h
+        app/panelcontroller.cpp app/panelcontroller.h
+        app/processchain.cpp app/processchain.h
+        app/sessionscanner.cpp app/sessionscanner.h
+        app/startup.cpp app/startup.h
+        app/terminalfocus.cpp app/terminalfocus.h
+        app/usageprobe.cpp app/usageprobe.h
+        app/wsl.cpp app/wsl.h
+    )
+    target_include_directories(nudge_app PUBLIC app)
+    qt_add_resources(nudge_app icons PREFIX / BASE ../assets FILES ../assets/logo.png)
+    qt_add_qml_module(nudge_app URI StackNudge QML_FILES
+        app/qml/Panel.qml app/qml/TabStrip.qml app/qml/KeyHint.qml app/qml/PanelText.qml
+        app/qml/EventRow.qml app/qml/HistoryPane.qml app/qml/SessionsPage.qml app/qml/UsagePage.qml
+        app/qml/SettingsPage.qml)
+    target_link_libraries(nudge_app PUBLIC
+        nudge_core Qt6::Gui Qt6::Qml Qt6::Quick Qt6::Widgets ole32 oleaut32 uuid ntdll shell32)
+
+    qt_add_executable(stack-nudge WIN32 app/main.cpp)
+    target_link_libraries(stack-nudge PRIVATE nudge_app nudge_appplugin)
+
+    qt_add_executable(test_app tests/test_app.cpp)
+    target_link_libraries(test_app PRIVATE nudge_app nudge_appplugin Qt6::Test)
+    add_test(NAME app COMMAND test_app)
+    set_tests_properties(app PROPERTIES ENVIRONMENT "QT_QPA_PLATFORM=offscreen;QT_QUICK_BACKEND=software")
+
+    qt_add_executable(test_hook tests/test_hook.cpp)
+    target_link_libraries(test_hook PRIVATE nudge_core Qt6::Test)
+    add_test(NAME hook COMMAND test_hook $<TARGET_FILE:stack-nudge-hook>)
+endif()

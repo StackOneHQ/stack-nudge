@@ -1,0 +1,69 @@
+#pragma once
+
+#include "nudgeevent.h"
+
+#include <QDateTime>
+#include <QList>
+#include <QString>
+
+#include <optional>
+
+// One agent running in a terminal, in a WSL distro or in Windows itself.
+struct AgentSession
+{
+    qint64 pid = 0;
+    QString distro = {};         // empty in Windows itself
+    QString agent = {};          // claude, codex or gemini
+    QString path = {};
+    QString home = {};           // to shorten `path` with
+    // How to find its tab: the tty in WSL, the processes in Windows.
+    QString tty = {};
+    quint32 terminalPid = 0;
+    quint32 tabPid = 0;
+
+    // From Claude Code's ~/.claude/sessions/<pid>.json.
+    QString sessionId = {};
+    QString agentName = {};      // only a name somebody chose
+    QString status = {};         // "busy", "idle", or empty when the agent doesn't say
+    QDateTime lastActivity = {};
+
+    qint64 contextTokens = 0;
+    QString model = {};
+
+    QDateTime finishedAt = {};   // valid once the process is gone
+
+    bool isFinished() const { return finishedAt.isValid(); }
+    bool isDormant(const QDateTime &now) const;
+    bool isSameProcess(const AgentSession &other) const { return pid == other.pid && distro == other.distro; }
+    bool owns(const NudgeEvent &event) const;
+
+    QString projectName() const;
+    QString displayPath() const;
+    QString contextLabel() const;
+    QString statusLabel(const QDateTime &now) const;
+};
+
+namespace AgentSessions {
+
+// "claude-code" on the wire is "claude" in the process list.
+QString canonicalAgent(const QString &agent);
+
+// The agent a command line runs, or empty. Helpers an agent starts for itself
+// (daemons, app servers) aren't sessions.
+QString detectAgent(const QStringList &arguments);
+
+// Fills in what a Claude Code session file says. False for a headless run.
+bool applySidecar(AgentSession &session, const QByteArray &json);
+
+// Context size and model at the last turn, from the end of a transcript.
+void applyTranscript(AgentSession &session, const QByteArray &tail);
+
+// A shell script listing a distro's agents, and the parser for what it prints.
+QByteArray scanScript();
+QList<AgentSession> parseScan(const QByteArray &output, const QString &distro);
+
+// The list to show next: what's running, then what stopped in the last 30s.
+QList<AgentSession> reconcile(const QList<AgentSession> &previous, const QList<AgentSession> &found,
+                              const QDateTime &now);
+
+}

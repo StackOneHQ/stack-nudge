@@ -1,0 +1,227 @@
+// Drives the real panel, off-screen, by sending keys to its window. Settings
+// live in a temporary folder and nothing is scanned or notified.
+
+#include "panelcontroller.h"
+
+#include <QApplication>
+#include <QQmlApplicationEngine>
+#include <QSignalSpy>
+#include <QTemporaryDir>
+#include <QTest>
+
+class TestApp : public QObject
+{
+    Q_OBJECT
+
+private:
+    QTemporaryDir m_home;
+    std::unique_ptr<PanelController> m_panel;
+    std::unique_ptr<QQmlApplicationEngine> m_engine;
+    QQuickWindow *m_window = nullptr;
+
+    void press(Qt::Key key, Qt::KeyboardModifiers modifiers = Qt::NoModifier) { QTest::keyClick(m_window, key, modifiers); }
+
+    void type(const char *text)
+    {
+        for (; *text; ++text)
+            QTest::keyClick(m_window, *text);
+    }
+
+    void addEvent(const QByteArray &message, bool prompt)
+    {
+        m_panel->store()->append(*NudgeEvent::parse(
+            R"({"agent":"claude-code","title":"Claude Code","project_path":"/src/app","message":")" + message
+            + R"(","event":")" + (prompt ? "permission" : "stop") + R"(","has_action_button":)" + (prompt ? "true" : "false") + "}"));
+    }
+
+private slots:
+    void init()
+    {
+        qputenv("STACKNUDGE_HOME", m_home.path().toUtf8());
+        for (const char *file : {"config", "sessions.json", "events.jsonl", "windows-state.ini"})
+            QFile::remove(m_home.filePath(file));
+        m_panel = std::make_unique<PanelController>();
+        m_engine = std::make_unique<QQmlApplicationEngine>();
+        QSignalSpy warnings(m_engine.get(), &QQmlEngine::warnings);
+        m_engine->setInitialProperties({{"controller", QVariant::fromValue(m_panel.get())}});
+        m_engine->loadFromModule("StackNudge", "Panel");
+        QVERIFY(!m_engine->rootObjects().isEmpty());
+        m_window = qobject_cast<QQuickWindow *>(m_engine->rootObjects().first());
+        m_panel->setWindow(m_window);
+
+        AgentSession busy{1, "Ubuntu", "claude", "/src/app"};
+        busy.sessionId = "s-1";
+        busy.status = "busy";
+        busy.contextTokens = 48'000;
+        const AgentSession other{2, {}, "codex", "C:\\src\\infra"};
+        m_panel->sessions()->update({busy, other});
+        m_panel->showSample("events");
+        QVERIFY(QTest::qWaitForWindowExposed(m_window));
+        QCOMPARE(warnings.count(), 0);
+    }
+
+    void cleanup()
+    {
+        m_engine.reset();
+        m_panel.reset();
+    }
+
+    void tabs()
+    {
+        QSignalSpy warnings(m_engine.get(), &QQmlEngine::warnings);
+        press(Qt::Key_Left, Qt::ControlModifier);
+        QCOMPARE(m_panel->pageName(), QString("events"));
+        for (const char *page : {"sessions", "usage", "settings", "settings"}) {
+            press(Qt::Key_Right, Qt::ControlModifier);
+            QCOMPARE(m_panel->pageName(), QString(page));
+        }
+        press(Qt::Key_2, Qt::ControlModifier);
+        QCOMPARE(m_panel->pageName(), QString("sessions"));
+        press(Qt::Key_Comma, Qt::ControlModifier);
+        QCOMPARE(m_panel->pageName(), QString("settings"));
+        press(Qt::Key_Escape);
+        QVERIFY(!m_window->isVisible());
+        QCOMPARE(warnings.count(), 0);
+    }
+
+    void onlyEventsAnswersAPrompt()
+    {
+        addEvent("first", true);
+        addEvent("second", true);
+        press(Qt::Key_3, Qt::ControlModifier);
+        press(Qt::Key_Return);
+        press(Qt::Key_Backspace);
+        press(Qt::Key_1, Qt::ControlModifier);
+        press(Qt::Key_H);
+        press(Qt::Key_Return);
+        press(Qt::Key_Left);
+        QCOMPARE(m_panel->store()->count(), 2);
+        press(Qt::Key_Return);
+        QCOMPARE(m_panel->store()->count(), 1);
+        QVERIFY(m_window->isVisible());
+        press(Qt::Key_Backspace);
+        QCOMPARE(m_panel->store()->count(), 0);
+        QVERIFY(!m_window->isVisible());
+    }
+
+    void renamingASession()
+    {
+        addEvent("done", false);
+        press(Qt::Key_2, Qt::ControlModifier);
+        press(Qt::Key_N);
+        QCOMPARE(m_panel->field(), QString("rename"));
+        type("lexer m");
+        QCOMPARE(m_panel->fieldText(), QString("lexer m"));
+        press(Qt::Key_Return);
+        QCOMPARE(m_panel->sessions()->displayName(*m_panel->sessions()->selected()), QString("lexer m"));
+        QVERIFY(m_panel->field().isEmpty());
+
+        // Cancelling keeps the name, and a held Esc doesn't go on to hide.
+        press(Qt::Key_N);
+        type("zzz");
+        QTest::keyPress(m_window, Qt::Key_Escape);
+        QKeyEvent held(QEvent::KeyPress, Qt::Key_Escape, Qt::NoModifier, {}, true);
+        QCoreApplication::sendEvent(m_window, &held);
+        QVERIFY(m_window->isVisible());
+        QTest::keyRelease(m_window, Qt::Key_Escape);
+        QCOMPARE(m_panel->sessions()->displayName(*m_panel->sessions()->selected()), QString("lexer m"));
+        press(Qt::Key_M);
+        QVERIFY(m_panel->sessions()->isMuted(*m_panel->sessions()->selected()));
+        press(Qt::Key_Escape);
+        QVERIFY(!m_window->isVisible());
+    }
+
+    void searchingTheHistory()
+    {
+        for (const char *message : {"alpha", "beta", "alphabet"}) {
+            addEvent(message, false);
+            m_panel->history()->append(EventRecord::from(*m_panel->store()->selected()));
+        }
+        press(Qt::Key_H);
+        QCOMPARE(m_panel->pageName(), QString("history"));
+        type("alpha");
+        QCOMPARE(m_panel->fieldText(), QString("alpha"));
+        QCOMPARE(m_panel->history()->count(), 2);
+        press(Qt::Key_Down);
+        QCOMPARE(m_panel->history()->selected()->message, QString("alpha"));
+        press(Qt::Key_Escape);
+        QCOMPARE(m_panel->history()->count(), 3);
+        QVERIFY(m_window->isVisible());
+        press(Qt::Key_Slash);
+        QCOMPARE(m_panel->field(), QString("filter"));
+        press(Qt::Key_Backspace);
+        QVERIFY(m_panel->field().isEmpty());
+        press(Qt::Key_Left);
+        QCOMPARE(m_panel->pageName(), QString("events"));
+    }
+
+    void changingASetting()
+    {
+        press(Qt::Key_Comma, Qt::ControlModifier);
+        press(Qt::Key_Down);
+        press(Qt::Key_Down);
+        press(Qt::Key_Right);
+        press(Qt::Key_Down);
+        press(Qt::Key_Down);
+        press(Qt::Key_Right);
+        QCOMPARE(m_panel->settings()->choice("STACKNUDGE_QUOTA_THRESHOLD"), 80);
+        press(Qt::Key_Space);
+        press(Qt::Key_Right);
+        press(Qt::Key_Space);
+        QCOMPARE(m_panel->settings()->choice("STACKNUDGE_QUOTA_THRESHOLD"), 90);
+        QCOMPARE(Config::load().text("STACKNUDGE_QUOTA_THRESHOLD"), QString("90"));
+        press(Qt::Key_Left);
+        QVERIFY(!m_panel->settings()->inRows());
+    }
+
+    // Against this machine's own agents, which are only looked at; the hooks go
+    // into the folder STACKNUDGE_WSL_HOME names. Run by hand:
+    //   set STACKNUDGE_LIVE_TEST=1 & test_app liveData
+    void liveData()
+    {
+        if (!qEnvironmentVariableIsSet("STACKNUDGE_LIVE_TEST"))
+            QSKIP("STACKNUDGE_LIVE_TEST isn't set");
+
+        const QByteArray fakeHome = qgetenv("STACKNUDGE_WSL_HOME");
+        qunsetenv("STACKNUDGE_WSL_HOME");
+        SessionScanner scanner;
+        QSignalSpy scanned(&scanner, &SessionScanner::scanned);
+        scanner.scan();
+        QVERIFY(scanned.wait(8000));
+        for (const AgentSession &session : scanned[0][0].value<QList<AgentSession>>())
+            qInfo() << session.agent << session.distro << session.pid << session.displayPath() << session.status
+                    << session.contextLabel();
+
+        UsageProbe usage;
+        usage.refresh();
+        QTRY_VERIFY_WITH_TIMEOUT(usage.hasAnswered(), 60'000);
+        for (const UsageReading &reading : usage.readings()) {
+            qInfo() << reading.agent << reading.place << reading.plan << reading.problem;
+            for (const QuotaTier &tier : reading.tiers)
+                qInfo() << "   " << tier.name << tier.used << tier.resetLabel(QDateTime::currentDateTime());
+        }
+
+        if (fakeHome.isEmpty())
+            return;
+        qputenv("STACKNUDGE_WSL_HOME", fakeHome);
+        HookInstaller hooks;
+        QSignalSpy failed(&hooks, &HookInstaller::failed);
+        hooks.refresh();
+        QTest::qWait(1500);
+        QString id;
+        for (auto it = hooks.targets().cbegin(); it != hooks.targets().cend(); ++it) {
+            qInfo() << it.key() << int(it->state);
+            if (it->agent == "claude-code" && !it->distro.isEmpty())
+                id = it.key();
+        }
+        QVERIFY(!id.isEmpty());
+        using HookSetup::State;
+        QCOMPARE(hooks.targets()[id].state, State::Missing);
+        hooks.toggle(id);
+        QTRY_COMPARE(hooks.targets()[id].state, State::Connected);
+        QCOMPARE(failed.count(), 0);
+    }
+};
+
+QTEST_MAIN(TestApp)
+#include "test_app.moc"

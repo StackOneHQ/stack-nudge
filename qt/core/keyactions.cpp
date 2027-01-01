@@ -1,0 +1,207 @@
+#include "keyactions.h"
+
+#include <QStringList>
+
+namespace {
+
+Qt::KeyboardModifiers relevant(Qt::KeyboardModifiers modifiers)
+{
+    return modifiers & (Qt::ControlModifier | Qt::AltModifier | Qt::ShiftModifier | Qt::MetaModifier);
+}
+
+// ↑ ↓ and Ctrl+↑ ↓, which every page shares.
+std::optional<Keys::Action> movement(int key, Qt::KeyboardModifiers modifiers)
+{
+    if (modifiers == Qt::NoModifier) {
+        if (key == Qt::Key_Up)   return Keys::Action::MoveUp;
+        if (key == Qt::Key_Down) return Keys::Action::MoveDown;
+    } else if (modifiers == Qt::ControlModifier) {
+        if (key == Qt::Key_Up)   return Keys::Action::JumpFirst;
+        if (key == Qt::Key_Down) return Keys::Action::JumpLast;
+    }
+    return std::nullopt;
+}
+
+bool isReturn(int key)
+{
+    return key == Qt::Key_Return || key == Qt::Key_Enter;
+}
+
+}
+
+std::optional<Keys::Action> Keys::global(int key, Qt::KeyboardModifiers modifiers, Focus focus)
+{
+    modifiers = relevant(modifiers);
+    if (focus.recording) {
+        if (key == Qt::Key_Escape && modifiers == Qt::NoModifier)
+            return Action::CancelField;
+        return std::nullopt;
+    }
+    if (key == Qt::Key_Escape)
+        return focus.field ? Action::CancelField : Action::Hide;
+    if (focus.field && focus.fieldEmpty && key == Qt::Key_Backspace && modifiers == Qt::NoModifier)
+        return Action::CancelField;
+    if (modifiers == Qt::ControlModifier) {
+        if (key == Qt::Key_Left)  return Action::PreviousTab;
+        if (key == Qt::Key_Right) return Action::NextTab;
+        if (key == Qt::Key_Comma) return Action::OpenSettings;
+    }
+    return std::nullopt;
+}
+
+int Keys::tabNumber(int key, Qt::KeyboardModifiers modifiers)
+{
+    return relevant(modifiers) == Qt::ControlModifier && key >= Qt::Key_1 && key <= Qt::Key_9 ? key - Qt::Key_1 : -1;
+}
+
+std::optional<Keys::Action> Keys::events(int key, Qt::KeyboardModifiers modifiers, bool isRepeat)
+{
+    modifiers = relevant(modifiers);
+    if (const auto move = movement(key, modifiers))
+        return move;
+    if (modifiers == Qt::ShiftModifier && key == Qt::Key_S)
+        return isRepeat ? Action::Swallow : Action::Snooze15;
+    if (modifiers != Qt::NoModifier)
+        return std::nullopt;
+
+    // Everything below acts on an event, and the next one slides into its
+    // place: a held key must not run on and answer that too.
+    if (isRepeat)
+        return Action::Swallow;
+    switch (key) {
+    case Qt::Key_Return:
+    case Qt::Key_Enter:     return Action::Primary;
+    case Qt::Key_O:         return Action::OpenTerminal;
+    case Qt::Key_Backspace:
+    case Qt::Key_Delete:
+    case Qt::Key_R:         return Action::Dismiss;
+    case Qt::Key_S:         return Action::Snooze5;
+    case Qt::Key_M:         return Action::Mute;
+    case Qt::Key_U:         return Action::ToggleRead;
+    case Qt::Key_A:         return Action::MarkAllRead;
+    case Qt::Key_H:         return Action::History;
+    default:                return std::nullopt;
+    }
+}
+
+// Typing searches, so this page has no single-letter commands.
+std::optional<Keys::Action> Keys::history(int key, Qt::KeyboardModifiers modifiers, bool isRepeat, const QString &text)
+{
+    modifiers = relevant(modifiers);
+    if (const auto move = movement(key, modifiers))
+        return move;
+    if (modifiers & ~Qt::KeyboardModifiers(Qt::ShiftModifier))
+        return std::nullopt;
+    if (key == Qt::Key_Left)
+        return Action::Back;
+    if (isReturn(key))
+        return isRepeat ? Action::Swallow : Action::Primary;
+    if (key == Qt::Key_Slash)
+        return Action::FocusFilter;
+    if (!text.isEmpty() && text.front().isPrint() && !text.front().isSpace())
+        return Action::TypeInFilter;
+    return Action::Swallow;
+}
+
+std::optional<Keys::Action> Keys::sessions(int key, Qt::KeyboardModifiers modifiers, bool isRepeat)
+{
+    modifiers = relevant(modifiers);
+    if (const auto move = movement(key, modifiers))
+        return move;
+    // No confirmation, so not the bare key, and never from holding it.
+    if (modifiers == Qt::ControlModifier && (key == Qt::Key_Backspace || key == Qt::Key_Delete))
+        return isRepeat ? Action::Swallow : Action::Kill;
+    if (modifiers != Qt::NoModifier)
+        return std::nullopt;
+    if (isRepeat)
+        return Action::Swallow;
+    if (isReturn(key))      return Action::Primary;
+    if (key == Qt::Key_N)   return Action::Rename;
+    if (key == Qt::Key_M)   return Action::Mute;
+    return Action::Swallow;
+}
+
+std::optional<Keys::Action> Keys::usage(int key, Qt::KeyboardModifiers modifiers, bool isRepeat)
+{
+    modifiers = relevant(modifiers);
+    if (const auto move = movement(key, modifiers))
+        return move;
+    if (modifiers != Qt::NoModifier)
+        return std::nullopt;
+    return key == Qt::Key_R && !isRepeat ? Action::Refresh : Action::Swallow;
+}
+
+std::optional<Keys::Action> Keys::settings(int key, Qt::KeyboardModifiers modifiers, bool isRepeat,
+                                           bool inRows, bool picking)
+{
+    modifiers = relevant(modifiers);
+    // Qt reports ⇧Tab as its own key.
+    if (key == Qt::Key_Backtab)
+        return inRows ? Action::MoveUp : Action::Swallow;
+    if (const auto move = movement(key, modifiers))
+        return move;
+    if (modifiers != Qt::NoModifier)
+        return std::nullopt;
+    const bool acts = isReturn(key) || key == Qt::Key_Space;
+    if (!inRows) {
+        if (key == Qt::Key_Right || key == Qt::Key_Tab || isReturn(key))
+            return isRepeat ? Action::Swallow : Action::Enter;
+        return Action::Swallow;
+    }
+    if (key == Qt::Key_Tab)
+        return Action::MoveDown;
+    if (key == Qt::Key_Left)
+        return picking ? Action::StepBack : Action::Back;
+    if (key == Qt::Key_Right)
+        return picking ? Action::StepForward : Action::Swallow;
+    if (acts)
+        return isRepeat ? Action::Swallow : Action::Primary;
+    return Action::Swallow;
+}
+
+std::optional<HotkeySpec> HotkeySpec::parse(const QString &spec)
+{
+    HotkeySpec parsed;
+    const QStringList parts = spec.toLower().split(QLatin1Char('+'));
+    for (const QString &raw : parts) {
+        const QString part = raw.trimmed();
+        if (part == QLatin1String("ctrl") || part == QLatin1String("control")
+            || part == QLatin1String("cmd") || part == QLatin1String("command"))
+            parsed.modifiers |= Qt::ControlModifier;
+        else if (part == QLatin1String("alt") || part == QLatin1String("opt") || part == QLatin1String("option"))
+            parsed.modifiers |= Qt::AltModifier;
+        else if (part == QLatin1String("shift"))
+            parsed.modifiers |= Qt::ShiftModifier;
+        else if (part == QLatin1String("win"))
+            parsed.modifiers |= Qt::MetaModifier;
+        else if (parsed.key == 0 && part.size() == 1
+                 && ((part[0] >= u'a' && part[0] <= u'z') || (part[0] >= u'0' && part[0] <= u'9')))
+            parsed.key = part[0].toUpper().unicode();
+        else
+            return std::nullopt;
+    }
+    // Without a modifier the key would be taken from every other app.
+    if (parsed.key == 0 || !(parsed.modifiers & ~Qt::KeyboardModifiers(Qt::ShiftModifier)))
+        return std::nullopt;
+    return parsed;
+}
+
+std::optional<HotkeySpec> HotkeySpec::fromKey(int key, Qt::KeyboardModifiers modifiers)
+{
+    modifiers = relevant(modifiers);
+    const bool usable = (key >= Qt::Key_A && key <= Qt::Key_Z) || (key >= Qt::Key_0 && key <= Qt::Key_9);
+    if (!usable || !(modifiers & ~Qt::KeyboardModifiers(Qt::ShiftModifier)))
+        return std::nullopt;
+    return HotkeySpec{modifiers, char16_t(key)};
+}
+
+QString HotkeySpec::label() const
+{
+    QStringList parts;
+    if (modifiers & Qt::ControlModifier) parts << QStringLiteral("Ctrl");
+    if (modifiers & Qt::AltModifier)     parts << QStringLiteral("Alt");
+    if (modifiers & Qt::ShiftModifier)   parts << QStringLiteral("Shift");
+    if (modifiers & Qt::MetaModifier)    parts << QStringLiteral("Win");
+    parts << QString(QChar(key));
+    return parts.join(QLatin1Char('+'));
+}
