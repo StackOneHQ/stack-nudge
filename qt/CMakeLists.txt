@@ -31,6 +31,7 @@ qt_add_library(nudge_core STATIC
     core/nudgeevent.cpp core/nudgeevent.h
     core/eventserver.cpp core/eventserver.h
     core/outcomes.cpp core/outcomes.h
+    core/phrases.cpp core/phrases.h
     core/panelplacement.cpp core/panelplacement.h
     core/sessionlaunch.cpp core/sessionlaunch.h
     core/sessionstore.cpp core/sessionstore.h
@@ -61,21 +62,26 @@ if(WIN32)
         app/processchain.cpp app/processchain.h
         app/sessionlauncher.cpp app/sessionlauncher.h
         app/sessionscanner.cpp app/sessionscanner.h
+        app/speaker.cpp app/speaker.h
         app/startup.cpp app/startup.h
         app/terminalfocus.cpp app/terminalfocus.h
+        app/toast.cpp app/toast.h
         app/tokenhistory.cpp app/tokenhistory.h
         app/usageprobe.cpp app/usageprobe.h
         app/wsl.cpp app/wsl.h
     )
     target_include_directories(nudge_app PUBLIC app)
     qt_add_resources(nudge_app icons PREFIX / BASE ../assets FILES ../assets/logo.png)
+    qt_add_resources(nudge_app phrases PREFIX /phrases BASE ../phrases FILES
+        ../phrases/en.sh ../phrases/fr.sh ../phrases/hi.sh ../phrases/it.sh ../phrases/pt.sh)
     qt_add_qml_module(nudge_app URI StackNudge QML_FILES
         app/qml/Panel.qml app/qml/TabStrip.qml app/qml/KeyHint.qml app/qml/PanelText.qml
         app/qml/EventRow.qml app/qml/HistoryPane.qml app/qml/SessionsPage.qml app/qml/UsagePage.qml
         app/qml/SettingsPage.qml app/qml/ChoiceMenu.qml app/qml/TokenGraph.qml
-        app/qml/OutcomesOverview.qml app/qml/TicketsPage.qml app/qml/PullRequestsPage.qml)
+        app/qml/OutcomesOverview.qml app/qml/TicketsPage.qml app/qml/PullRequestsPage.qml
+        app/qml/PhrasesPage.qml)
     target_link_libraries(nudge_app PUBLIC
-        nudge_core Qt6::Gui Qt6::Qml Qt6::Quick Qt6::Widgets ole32 oleaut32 uuid ntdll shell32)
+        nudge_core Qt6::Gui Qt6::Qml Qt6::Quick Qt6::Widgets ole32 oleaut32 uuid sapi winmm ntdll shell32)
 
     qt_add_executable(stack-nudge WIN32 app/main.cpp)
     target_link_libraries(stack-nudge PRIVATE nudge_app nudge_appplugin)

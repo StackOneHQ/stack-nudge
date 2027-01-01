@@ -12,6 +12,7 @@ REPO="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 DEV_WIN="$(wslpath -w "$DEV")"
 
 mkdir -p "$DEV/src/assets"
+rsync -a --delete "$REPO/phrases/" "$DEV/src/phrases/"
 rsync -a --delete "$REPO/qt/" "$DEV/src/qt/"
 cp "$REPO/assets/logo.png" "$DEV/src/assets/"
 

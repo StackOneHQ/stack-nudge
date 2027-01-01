@@ -57,6 +57,9 @@ public:
 
     bool flag(const QString &key) const;
     int choice(const QString &key) const;
+    // A choice by name. What there is to choose from depends on the computer.
+    QString text(const QString &key) const;
+    void setOptions(const QString &key, const QStringList &options);
 
 signals:
     void changed();
@@ -67,6 +70,7 @@ private:
     Config &m_config;
     QHash<QString, Row> m_external;
     QList<Row> m_agents;
+    QHash<QString, QStringList> m_options;
     int m_category = 0;
     int m_row = 0;
     bool m_inRows = false;

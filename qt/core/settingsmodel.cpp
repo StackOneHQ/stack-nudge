@@ -9,10 +9,11 @@ struct Spec
     const char *category;
     const char *id;
     const char *label;
-    enum { Toggle, Choice, Action, Info } kind;
+    enum { Toggle, Choice, Named, Action, Info } kind;
     int fallback = 0;
     QList<int> options = {};
     const char *unit = "";
+    const char *name = "";  // a named choice's fallback
 };
 
 const QList<Spec> &specs()
@@ -25,6 +26,13 @@ const QList<Spec> &specs()
         // Nothing past 5: an agent takes a prompt back after nine minutes.
         {"Notifications", "STACKNUDGE_REMIND_MIN", "Remind unanswered", Spec::Choice, 2, {0, 1, 2, 5}, " min"},
         {"Notifications", "STACKNUDGE_STALLED_MIN", "Flag stalled after", Spec::Choice, 0, {0, 10, 20, 30, 60}, " min"},
+        {"Notifications", "STACKNUDGE_SOUND", "Sound", Spec::Toggle, 1},
+        {"Notifications", "STACKNUDGE_SOUND_STOP", "When an agent is done", Spec::Named, 0, {}, "", "Windows Notify System Generic"},
+        {"Notifications", "STACKNUDGE_SOUND_PERMISSION", "When it needs approval", Spec::Named, 0, {}, "", "Windows Message Nudge"},
+        {"Voice", "STACKNUDGE_VOICE", "Say it aloud, instead of a sound", Spec::Toggle, 0},
+        {"Voice", "STACKNUDGE_VOICE_NAME", "Voice", Spec::Named},
+        {"Voice", "STACKNUDGE_VOICE_SPEED", "Speed", Spec::Named, 0, {}, "", "1.1"},
+        {"Voice", "phrases", "Edit phrases", Spec::Action},
         {"Agents", "agents", "", Spec::Info},
         {"Usage", "STACKNUDGE_QUOTA_TRACKING", "Quota tracking", Spec::Toggle, 1},
         {"Usage", "STACKNUDGE_QUOTA_ALERTS", "Quota alerts", Spec::Toggle, 1},
@@ -85,6 +93,29 @@ int SettingsModel::choice(const QString &key) const
     return spec ? m_config.choice(key, spec->options, spec->fallback) : 0;
 }
 
+QString SettingsModel::text(const QString &key) const
+{
+    const QStringList options = m_options.value(key);
+    const QString saved = m_config.text(key);
+    if (options.contains(saved))
+        return saved;
+    // A number may be spelled another way, "1.10" by the macOS app.
+    bool isNumber = false;
+    const double number = saved.toDouble(&isNumber);
+    for (const QString &option : options) {
+        if (isNumber && qFuzzyCompare(option.toDouble(), number))
+            return option;
+    }
+    const QString fallback = specFor(key) ? QLatin1String(specFor(key)->name) : QString();
+    return options.contains(fallback) ? fallback : options.value(0);
+}
+
+void SettingsModel::setOptions(const QString &key, const QStringList &options)
+{
+    m_options.insert(key, options);
+    emit changed();
+}
+
 QList<SettingsModel::Row> SettingsModel::currentRows() const
 {
     QList<Row> rows;
@@ -103,6 +134,9 @@ QList<SettingsModel::Row> SettingsModel::currentRows() const
             row.kind = Row::Kind::Choice;
             const int value = choice(id);
             row.value = value == 0 ? QStringLiteral("Off") : QString::number(value) + QLatin1String(spec.unit);
+        } else if (spec.kind == Spec::Named) {
+            row.kind = Row::Kind::Choice;
+            row.value = m_options.value(id).isEmpty() ? QStringLiteral("None installed") : text(id);
         } else if (m_external.contains(id)) {
             row.value = m_external[id].value;
             row.on = m_external[id].on;
@@ -204,11 +238,15 @@ void SettingsModel::step(int delta)
     if (!m_picking || !selectedIsChoice())
         return;
     const QString key = currentRows()[m_row].id;
-    const QList<int> options = specFor(key)->options;
-    const int next = std::clamp(int(options.indexOf(choice(key))) + delta, 0, int(options.size()) - 1);
-    if (options[next] == choice(key))
+    const Spec *spec = specFor(key);
+    QStringList options = m_options.value(key);
+    for (const int option : spec->options)
+        options.append(QString::number(option));
+    const QString current = spec->kind == Spec::Named ? text(key) : QString::number(choice(key));
+    const QString next = options.value(std::clamp(int(options.indexOf(current)) + delta, 0, std::max(0, int(options.size()) - 1)));
+    if (next.isEmpty() || next == current)
         return;
-    m_config.set(key, QString::number(options[next]));
+    m_config.set(key, next);
     emit configChanged(key);
     emit changed();
 }

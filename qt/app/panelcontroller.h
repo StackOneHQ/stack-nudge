@@ -8,10 +8,12 @@
 #include "globalhotkey.h"
 #include "hookinstaller.h"
 #include "outcomeprobe.h"
+#include "phrases.h"
 #include "sessionlauncher.h"
 #include "sessionscanner.h"
 #include "sessionstore.h"
 #include "settingsmodel.h"
+#include "speaker.h"
 #include "tokenhistory.h"
 #include "usageprobe.h"
 
@@ -56,6 +58,9 @@ class PanelController : public QObject
     Q_PROPERTY(int pullIndex READ pullIndex NOTIFY pullIndexChanged)
     // What the page says when there's nothing in it.
     Q_PROPERTY(QString pullNote READ pullNote NOTIFY pullsChanged)
+    Q_PROPERTY(QVariantList phrases READ phrases NOTIFY phrasesChanged)
+    Q_PROPERTY(int phraseIndex READ phraseIndex NOTIFY phraseIndexChanged)
+    Q_PROPERTY(QString phraseHelp READ phraseHelp NOTIFY phraseIndexChanged)
     Q_PROPERTY(bool menuOpen READ isMenuOpen NOTIFY menuChanged)
     Q_PROPERTY(QString menuTitle READ menuTitle NOTIFY menuChanged)
     Q_PROPERTY(QString menuNote READ menuNote NOTIFY menuChanged)
@@ -99,6 +104,9 @@ public:
     QVariantList pullRequests() const;
     int pullIndex() const { return m_pullIndex; }
     QString pullNote() const;
+    QVariantList phrases() const;
+    int phraseIndex() const { return m_phraseIndex; }
+    QString phraseHelp() const;
     bool isMenuOpen() const { return !m_menuTitle.isEmpty(); }
     QString menuTitle() const { return m_menuTitle; }
     QString menuNote() const { return m_menuNote; }
@@ -134,6 +142,8 @@ signals:
     void tabsChanged();
     void pullsChanged();
     void pullIndexChanged();
+    void phrasesChanged();
+    void phraseIndexChanged();
     void menuChanged();
     void menuIndexChanged();
     void setupChanged();
@@ -155,6 +165,9 @@ private:
     void performOnSettings(Keys::Action action);
     void performOnUsage(Keys::Action action);
     void performOnOutcomes(Keys::Action action);
+    void performOnPhrases(Keys::Action action);
+    bool addsToPrompts() const;
+    void loadPhrases();
     void updateTickets();
     void updatePulls();
     void openLink(const QString &url);
@@ -185,6 +198,12 @@ private:
     bool add(const NudgeEvent &event);
     void notify(const NudgeEvent &event, const QString &prefix = {});
     void toast(const QString &title, const QString &message, const QUuid &event = {});
+    // One with a sound of its own, for what no agent said.
+    void alert(const QString &title, const QString &message);
+    void chime(bool permission);
+    void speak(const QString &name, bool permission);
+    bool speaks() const;
+    void previewSound(const QString &key);
     void remind();
     void checkQuotas();
     void checkContexts();
@@ -210,6 +229,9 @@ private:
     SessionLauncher m_launcher;
     ContextAlerts m_contexts;
     HookInstaller m_hooks;
+    Speaker m_speaker;
+    PhraseBook m_phrases;
+    int m_phraseIndex = 0;
     GlobalHotkey m_hotkey;
     QString m_hotkeyLabel;
     QSystemTrayIcon m_tray;

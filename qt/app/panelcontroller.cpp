@@ -3,6 +3,7 @@
 #include "panelplacement.h"
 #include "startup.h"
 #include "terminalfocus.h"
+#include "toast.h"
 
 #include <QApplication>
 #include <QDesktopServices>
@@ -71,6 +72,7 @@ PanelController::PanelController(QObject *parent)
     : QObject(parent), m_config(Config::load()), m_settings(m_config), m_history(stackNudgeDir() + "/events.jsonl"),
       m_sessions(stackNudgeDir() + "/sessions.json"), m_outcomes(stackNudgeDir() + "/handoffs.jsonl"),
       m_gitHub(stackNudgeDir() + "/github-feed.json"),
+      m_phrases(stackNudgeDir() + "/phrases.user.json"),
       m_state(stackNudgeDir() + "/windows-state.ini", QSettings::IniFormat)
 {
     if (const QVariant saved = m_state.value(positionKey); saved.canConvert<QPoint>())
@@ -96,6 +98,14 @@ PanelController::PanelController(QObject *parent)
         m_store.restoreFeed(m_history.records(), QDateTime::currentDateTime());
     m_store.setMaxPerSession(m_settings.choice("STACKNUDGE_EVENTS_PER_SESSION"));
     m_sessions.setStalledAfter(m_settings.choice("STACKNUDGE_STALLED_MIN"));
+
+    for (const char *key : {"STACKNUDGE_SOUND_STOP", "STACKNUDGE_SOUND_PERMISSION"})
+        m_settings.setOptions(key, Speaker::sounds());
+    m_settings.setOptions("STACKNUDGE_VOICE_NAME", m_speaker.voices());
+    m_settings.setOptions("STACKNUDGE_VOICE_SPEED", {"0.6", "0.7", "0.8", "0.9", "1.0", "1.1", "1.2", "1.3", "1.4", "1.5", "1.6"});
+    loadPhrases();
+    connect(this, &PanelController::phrasesChanged, this, &PanelController::hintsChanged);
+    connect(this, &PanelController::phraseIndexChanged, this, &PanelController::hintsChanged);
 
     connect(&m_scanner, &SessionScanner::scanned, this, [this](const QList<AgentSession> &found) {
         // Not under a name being typed.
@@ -219,6 +229,7 @@ QString PanelController::nameOf(Page page)
     case Page::Outcomes: return "outcomes";
     case Page::PullRequests: return "pulls";
     case Page::Settings: return "settings";
+    case Page::Phrases:  return "phrases";
     }
     return {};
 }
@@ -242,7 +253,7 @@ QStringList PanelController::tabs() const
 
 int PanelController::tab() const
 {
-    return int(tabPages().indexOf(m_page == Page::History ? Page::Events : m_page));
+    return int(tabPages().indexOf(m_page == Page::History ? Page::Events : m_page == Page::Phrases ? Page::Settings : m_page));
 }
 
 QVariantList PanelController::hints() const
@@ -255,6 +266,8 @@ QVariantList PanelController::hints() const
         return {hint(tr("Press the new shortcut"), QStringLiteral("Ctrl+\u2026"))};
     if (m_field == "rename")
         return {hint(tr("Save"), enter)};
+    if (m_field == "phrase")
+        return {hint(tr("Add"), enter)};
     if (isMenuOpen())
         return {hint(tr("Choose"), QStringLiteral("\u2191\u2193")), hint(tr("Open"), enter, !m_choices.isEmpty())};
 
@@ -311,6 +324,11 @@ QVariantList PanelController::hints() const
     case Page::PullRequests:
         return {hint(tr("Choose"), QStringLiteral("\u2191\u2193"), !m_pulls.isEmpty()),
                 hint(tr("Open"), enter, !m_pulls.isEmpty())};
+    case Page::Phrases: {
+        const PhraseBook::Entry entry = m_phrases.entries().value(m_phraseIndex);
+        return {hint(tr("Turn on or off"), "Space", !entry.phrase.isEmpty() && !entry.isOwn),
+                hint(tr("Remove"), "Ctrl+" + erase, entry.isOwn), hint(tr("Add"), "/"), hint(tr("Settings"), left)};
+    }
     case Page::Settings:
         if (!m_settings.inRows())
             return {hint(tr("Open"), enter)};
@@ -337,7 +355,7 @@ void PanelController::openPage(Page page)
         emit graphChanged();
     if (page == Page::Outcomes && m_page != page && std::exchange(m_onTickets, false))
         emit outcomesChanged();
-    if (page == Page::Settings && m_page != page)
+    if (page == Page::Settings && m_page != page && m_page != Page::Phrases)
         m_settings.leave();
     if (m_page == Page::History && page != m_page) {
         m_history.setQuery({});
@@ -371,6 +389,9 @@ void PanelController::clickRow(int row)
         m_ticketIndex = row;
         emit ticketIndexChanged();
         performOnOutcomes(Action::Primary);
+    } else if (m_page == Page::Phrases) {
+        m_phraseIndex = row;
+        emit phraseIndexChanged();
     } else if (m_page == Page::PullRequests) {
         m_pullIndex = row;
         emit pullIndexChanged();
@@ -523,6 +544,7 @@ bool PanelController::handleKey(const QKeyEvent &key)
     case Page::Sessions: action = Keys::sessions(key.key(), key.modifiers(), key.isAutoRepeat()); break;
     case Page::Usage:    action = Keys::usage(key.key(), key.modifiers(), key.isAutoRepeat(), onGraph()); break;
     case Page::Outcomes: action = Keys::outcomes(key.key(), key.modifiers(), key.isAutoRepeat(), m_onTickets); break;
+    case Page::Phrases:  action = Keys::phrases(key.key(), key.modifiers(), key.isAutoRepeat()); break;
     case Page::PullRequests: action = Keys::pullRequests(key.key(), key.modifiers(), key.isAutoRepeat()); break;
     case Page::Settings:
         action = Keys::settings(key.key(), key.modifiers(), key.isAutoRepeat(), m_settings.inRows(), m_settings.isPicking());
@@ -562,6 +584,7 @@ void PanelController::perform(Action action)
     case Page::Settings: performOnSettings(action); break;
     case Page::Usage:    performOnUsage(action); break;
     case Page::Outcomes: performOnOutcomes(action); break;
+    case Page::Phrases:  performOnPhrases(action); break;
     case Page::PullRequests:
         if (action == Action::Primary && m_pullIndex < m_pulls.size())
             openLink(m_pulls[m_pullIndex].url);
@@ -613,6 +636,10 @@ void PanelController::move(Action action)
         } else {
             emit scrollPage(direction, jump ? direction : 0);
         }
+        break;
+    case Page::Phrases:
+        m_phraseIndex = std::clamp(m_phraseIndex + delta, 0, std::max(0, int(m_phrases.entries().size()) - 1));
+        emit phraseIndexChanged();
         break;
     case Page::PullRequests:
         m_pullIndex = std::clamp(m_pullIndex + delta, 0, std::max(0, int(m_pulls.size()) - 1));
@@ -720,6 +747,56 @@ void PanelController::performOnOutcomes(Action action)
     default: return;
     }
     emit outcomesChanged();
+}
+
+// Each language has its own, so they follow the voice.
+void PanelController::loadPhrases()
+{
+    const QString language = m_speaker.languageOf(m_settings.text("STACKNUDGE_VOICE_NAME"));
+    QFile file(":/phrases/" + language + ".sh");
+    m_phrases.load(language, file.open(QIODevice::ReadOnly) ? QString::fromUtf8(file.readAll()) : QString());
+    m_phraseIndex = 0;
+    emit phrasesChanged();
+    emit phraseIndexChanged();
+}
+
+// A new phrase joins the ones the keyboard is among.
+bool PanelController::addsToPrompts() const
+{
+    return m_phrases.entries().value(m_phraseIndex).permission;
+}
+
+QString PanelController::phraseHelp() const
+{
+    return addsToPrompts() ? tr("Press / to add one for when an agent needs approval. %s is the project's name.")
+                           : tr("Press / to add one for when an agent is done. %s is the project's name.");
+}
+
+QVariantList PanelController::phrases() const
+{
+    QVariantList shown;
+    const QList<PhraseBook::Entry> &entries = m_phrases.entries();
+    for (qsizetype i = 0; i < entries.size(); ++i) {
+        const bool first = i == 0 || entries[i - 1].permission != entries[i].permission;
+        shown.append(QVariantMap{{"phrase", entries[i].phrase}, {"own", entries[i].isOwn}, {"off", entries[i].isOff},
+                                 {"heading", !first ? QString() : entries[i].permission ? tr("When an agent needs approval")
+                                                                                        : tr("When an agent is done")}});
+    }
+    return shown;
+}
+
+void PanelController::performOnPhrases(Action action)
+{
+    switch (action) {
+    case Action::Back:         openPage(Page::Settings); return;
+    case Action::AddPhrase:    openField("phrase", {}); return;
+    case Action::TogglePhrase: m_phrases.toggle(m_phraseIndex); break;
+    case Action::RemovePhrase: m_phrases.remove(m_phraseIndex); break;
+    default: return;
+    }
+    m_phraseIndex = std::clamp(m_phraseIndex, 0, std::max(0, int(m_phrases.entries().size()) - 1));
+    emit phrasesChanged();
+    emit phraseIndexChanged();
 }
 
 void PanelController::openLink(const QString &url)
@@ -1082,6 +1159,22 @@ void PanelController::openField(const QString &name, const QString &text)
 void PanelController::commitField()
 {
     const QString name = std::exchange(m_field, {});
+    if (name == "phrase") {
+        const bool permission = addsToPrompts();
+        if (m_phrases.add(permission, m_fieldText)) {
+            const QList<PhraseBook::Entry> &entries = m_phrases.entries();
+            m_phraseIndex = 0;
+            for (int i = 0; i < entries.size(); ++i) {
+                if (entries[i].permission == permission && entries[i].phrase == m_fieldText.trimmed())
+                    m_phraseIndex = i;
+            }
+            emit phrasesChanged();
+            emit phraseIndexChanged();
+        } else if (!m_fieldText.trimmed().isEmpty()) {
+            say(tr("That one is there already."));
+        }
+        setFieldText({});
+    }
     if (name == "rename") {
         // The name it already goes by isn't a choice of one.
         if (m_fieldText.trimmed() != m_sessions.displayName(m_renaming))
@@ -1131,6 +1224,10 @@ void PanelController::changeSetting(const QString &key)
 {
     if (key == "STACKNUDGE_EVENTS_PER_SESSION")
         m_store.setMaxPerSession(m_settings.choice(key));
+    if (key == "STACKNUDGE_VOICE_NAME")
+        loadPhrases();
+    if (!m_sample)
+        previewSound(key);
     if (key == "STACKNUDGE_STALLED_MIN")
         m_sessions.setStalledAfter(m_settings.choice(key));
     if (key == "STACKNUDGE_GITHUB")
@@ -1160,6 +1257,8 @@ void PanelController::triggerSetting(const QString &id)
     } else if (id == "login") {
         Startup::setEnabled(!Startup::isEnabled());
         m_settings.setRow("login", {}, Startup::isEnabled());
+    } else if (id == "phrases") {
+        openPage(Page::Phrases);
     } else if (id == "clear-history") {
         m_history.clear();
     } else if (id == "config") {
@@ -1260,7 +1359,7 @@ void PanelController::checkQuotas()
             if (last.size() == 2 && std::abs(last[0].toLongLong() - period) <= 1 && last[1].toInt() >= threshold)
                 continue;
             m_state.setValue(key, QStringList{QString::number(period), QString::number(threshold)});
-            toast(tr("%1 \u00B7 %2 at %3%").arg(reading.agent == "codex" ? "Codex" : "Claude", tier.name).arg(qRound(tier.used)),
+            alert(tr("%1 \u00B7 %2 at %3%").arg(reading.agent == "codex" ? "Codex" : "Claude", tier.name).arg(qRound(tier.used)),
                   tier.resetsAt.isValid() ? tr("Resets ") + tier.resetLabel(now) : QString());
         }
     }
@@ -1273,7 +1372,7 @@ void PanelController::checkContexts()
         if (session.isFinished() || !m_contexts.crossed(session.sessionId, session.contextTokens, thresholdK * 1000))
             continue;
         if (m_settings.flag("STACKNUDGE_BANNER") && !isMuted() && !m_sessions.isMuted(session))
-            toast(tr("%1 \u00B7 context is filling up").arg(m_sessions.displayName(session)), session.contextLabel());
+            alert(tr("%1 \u00B7 context is filling up").arg(m_sessions.displayName(session)), session.contextLabel());
     }
 }
 
@@ -1334,6 +1433,13 @@ void PanelController::showSample(const QString &page)
     }
     if (page == "history")
         openPage(Page::History);
+    if (page == "phrases")
+        openPage(Page::Phrases);
+    if (page == "sounds") {
+        openPage(Page::Settings);
+        m_settings.openCategory("Notifications");
+        m_settings.moveRow(7);
+    }
     if (page == "graph") {
         openTab(2);
         performOnUsage(Action::StepForward);
@@ -1441,10 +1547,12 @@ void PanelController::snooze(int minutes)
 
 void PanelController::toggleMute()
 {
-    if (isMuted())
+    if (isMuted()) {
         m_mute.stop();
-    else
+    } else {
         m_mute.start(std::chrono::minutes(m_settings.choice("STACKNUDGE_MUTE_DURATION_MIN")));
+        m_speaker.stop();
+    }
     emit muteChanged();
     updateTray();
 }
@@ -1477,23 +1585,71 @@ void PanelController::receive(const NudgeEvent &event)
 
 void PanelController::notify(const NudgeEvent &event, const QString &prefix)
 {
-    if (isMuted() || !m_settings.flag("STACKNUDGE_BANNER"))
+    if (isMuted())
         return;
+    const bool banner = m_settings.flag("STACKNUDGE_BANNER");
     if (event.isFeed()) {
-        toast(event.title, event.message, event.id);
+        if (banner)
+            toast(event.title, event.message, event.id);
         return;
     }
-    if (m_sessions.isMuted(event)
-        || (m_settings.flag("STACKNUDGE_MUTE_WHEN_FOCUSED") && TerminalFocus::isFocused(event)))
+    if (m_sessions.isMuted(event))
+        return;
+    const bool permission = event.kind == NudgeEvent::Kind::Permission;
+    if (!speaks())
+        chime(permission);
+    // You're looking at it, so a sound is enough.
+    if (m_settings.flag("STACKNUDGE_MUTE_WHEN_FOCUSED") && TerminalFocus::isFocused(event))
         return;
     const QString name = m_sessions.nameFor(event);
-    toast(name.isEmpty() ? event.title : event.title + QStringLiteral(" \u00B7 ") + name, prefix + event.message, event.id);
+    if (speaks())
+        speak(name, permission);
+    if (banner)
+        toast(name.isEmpty() ? event.title : event.title + QStringLiteral(" \u00B7 ") + name, prefix + event.message, event.id);
 }
 
 void PanelController::toast(const QString &title, const QString &message, const QUuid &event)
 {
     m_toastEvent = event;
-    m_tray.showMessage(title, message, m_tray.icon());
+    Toast::show(m_tray, title, message);
+}
+
+void PanelController::alert(const QString &title, const QString &message)
+{
+    chime(false);
+    toast(title, message);
+}
+
+// A voice takes the sound's place.
+bool PanelController::speaks() const
+{
+    return m_settings.flag("STACKNUDGE_VOICE") && !m_speaker.voices().isEmpty();
+}
+
+void PanelController::chime(bool permission)
+{
+    if (m_settings.flag("STACKNUDGE_SOUND"))
+        Speaker::play(m_settings.text(permission ? "STACKNUDGE_SOUND_PERMISSION" : "STACKNUDGE_SOUND_STOP"));
+}
+
+void PanelController::speak(const QString &name, bool permission)
+{
+    const QString called = name.isEmpty() ? tr("your agent") : PhraseBook::spokenName(name);
+    const QString phrase = m_phrases.choose(permission);
+    m_speaker.speak(phrase.isEmpty() ? called : PhraseBook::fill(phrase, called), m_settings.text("STACKNUDGE_VOICE_NAME"),
+                    m_settings.text("STACKNUDGE_VOICE_SPEED").toDouble());
+}
+
+// What was just chosen, so there's no guessing from its name.
+void PanelController::previewSound(const QString &key)
+{
+    if (key == "STACKNUDGE_SOUND_STOP" || key == "STACKNUDGE_SOUND_PERMISSION") {
+        Speaker::play(m_settings.text(key));
+    } else if (key.startsWith("STACKNUDGE_VOICE")) {
+        m_speaker.stop();
+        if (key != "STACKNUDGE_VOICE" || speaks())
+            speak("stack-nudge", false);
+    }
 }
 
 // A prompt that's still waiting gets mentioned again, a few times.

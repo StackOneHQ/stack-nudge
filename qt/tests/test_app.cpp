@@ -40,7 +40,7 @@ private slots:
     void init()
     {
         qputenv("STACKNUDGE_HOME", m_home.path().toUtf8());
-        for (const char *file : {"config", "sessions.json", "events.jsonl", "handoffs.jsonl", "github-feed.json", "windows-state.ini"})
+        for (const char *file : {"config", "sessions.json", "events.jsonl", "handoffs.jsonl", "github-feed.json", "phrases.user.json", "windows-state.ini"})
             QFile::remove(m_home.filePath(file));
         m_panel = std::make_unique<PanelController>();
         m_engine = std::make_unique<QQmlApplicationEngine>();
@@ -254,6 +254,40 @@ private slots:
         QCOMPARE(warnings.count(), 0);
     }
 
+    void editingPhrases()
+    {
+        QSignalSpy warnings(m_engine.get(), &QQmlEngine::warnings);
+        press(Qt::Key_Comma, Qt::ControlModifier);
+        press(Qt::Key_Down);
+        press(Qt::Key_Right);
+        for (int i = 0; i < 3; ++i)
+            press(Qt::Key_Down);
+        press(Qt::Key_Return);
+        QCOMPARE(m_panel->pageName(), QString("phrases"));
+        const qsizetype before = m_panel->phrases().size();
+        QVERIFY(before > 10);
+        press(Qt::Key_Space);
+        QVERIFY(m_panel->phrases()[0].toMap()["off"].toBool());
+        press(Qt::Key_Slash);
+        type("all set");
+        press(Qt::Key_Return);
+        QCOMPARE(m_panel->phrases().size(), before + 1);
+        QCOMPARE(m_panel->phrases()[m_panel->phraseIndex()].toMap()["phrase"].toString(), QString("all set"));
+        press(Qt::Key_Slash);
+        type("no");
+        press(Qt::Key_Escape);
+        QVERIFY(m_window->isVisible());
+        QCOMPARE(m_panel->phrases().size(), before + 1);
+        press(Qt::Key_Backspace);
+        QCOMPARE(m_panel->phrases().size(), before + 1);
+        press(Qt::Key_Backspace, Qt::ControlModifier);
+        QCOMPARE(m_panel->phrases().size(), before);
+        press(Qt::Key_Left);
+        QCOMPARE(m_panel->pageName(), QString("settings"));
+        QVERIFY(m_panel->settings()->inRows());
+        QCOMPARE(warnings.count(), 0);
+    }
+
     void feedRowsOnEvents()
     {
         QSignalSpy warnings(m_engine.get(), &QQmlEngine::warnings);
@@ -279,8 +313,8 @@ private slots:
     void changingASetting()
     {
         press(Qt::Key_Comma, Qt::ControlModifier);
-        press(Qt::Key_Down);
-        press(Qt::Key_Down);
+        for (int i = 0; i < 3; ++i)
+            press(Qt::Key_Down);
         press(Qt::Key_Right);
         press(Qt::Key_Down);
         press(Qt::Key_Down);

@@ -176,6 +176,23 @@ std::optional<Keys::Action> Keys::pullRequests(int key, Qt::KeyboardModifiers mo
     return isReturn(key) && !isRepeat ? Action::Primary : Action::Swallow;
 }
 
+std::optional<Keys::Action> Keys::phrases(int key, Qt::KeyboardModifiers modifiers, bool isRepeat)
+{
+    modifiers = relevant(modifiers);
+    if (const auto move = movement(key, modifiers))
+        return move;
+    if (modifiers == Qt::ControlModifier && (key == Qt::Key_Backspace || key == Qt::Key_Delete))
+        return isRepeat ? Action::Swallow : Action::RemovePhrase;
+    if (modifiers != Qt::NoModifier)
+        return std::nullopt;
+    if (isRepeat)
+        return Action::Swallow;
+    if (key == Qt::Key_Left)  return Action::Back;
+    if (key == Qt::Key_Space) return Action::TogglePhrase;
+    if (key == Qt::Key_Slash) return Action::AddPhrase;
+    return Action::Swallow;
+}
+
 Keys::Action Keys::menu(int key, Qt::KeyboardModifiers modifiers, bool isRepeat)
 {
     modifiers = relevant(modifiers);

@@ -16,7 +16,9 @@ shows what agents spent by ticket and branch, and how much of it shipped.
 A PRs tab lists your pull requests and the ones to review, and what changes on
 them shows in Events.
 
-**Not yet:** choosing sounds, voice, the floating widget, extensions, Slack, MCP, an installer and updates.
+Each kind of nudge has a sound you can choose, or is said aloud.
+
+**Not yet:** the floating widget, extensions, Slack, MCP, an installer and updates.
 
 ## Building
 
@@ -135,9 +137,23 @@ e.g. `https://linear.app/acme/issue/{key}`.
 `T` offers the folders of recent sessions, or the git checkouts directly under
 `STACKNUDGE_CHECKOUTS_ROOT` when the config sets it (`~/src` or `C:\src`).
 
+| Key | On Phrases |
+|-----|--------|
+| `Space` | Turn one that comes with StackNudge on or off |
+| `/` | Add one, beside the ones you're among. `%s` is the project's name |
+| `Ctrl+⌫` | Remove one you added |
+| `←` | Back to Settings |
+
+Sounds and voices are Windows' own, so nothing is downloaded. Settings, Time &
+language, Speech in Windows adds voices. Turning on **Settings → Voice** says a
+phrase with the project's name in place of the sound; **Edit phrases** there
+opens the page above. They come from `phrases/`, in the language of the voice,
+and your changes are in `phrases.user.json`, in the macOS app's format. That
+app's own voices, from stackvox, don't run on Windows.
+
 In Settings, `→` or `⏎` opens a category and `←` leaves
-it; `⏎` or `Space` changes a row, and on a value starts picking, when `←` and
-`→` step through it.
+it; `⏎` or `Space` changes a row, and on a value starts choosing, when `←`
+and `→` step through it.
 
 Clicking an event or a notification opens the terminal. It never approves.
 

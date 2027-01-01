@@ -95,6 +95,7 @@ Window {
             OutcomesOverview { anchors.fill: parent; visible: panel.controller.page === "outcomes" && !panel.controller.onTickets; controller: panel.controller }
             TicketsPage { anchors.fill: parent; visible: panel.controller.page === "outcomes" && panel.controller.onTickets; controller: panel.controller }
             PullRequestsPage { anchors.fill: parent; visible: panel.controller.page === "pulls"; controller: panel.controller }
+            PhrasesPage { anchors.fill: parent; visible: panel.controller.page === "phrases"; controller: panel.controller }
             SettingsPage { anchors.fill: parent; visible: panel.controller.page === "settings"; controller: panel.controller }
             ChoiceMenu { x: 6; y: 4; visible: panel.controller.menuOpen; controller: panel.controller }
         }

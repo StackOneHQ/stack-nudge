@@ -10,6 +10,7 @@
 #include "keyactions.h"
 #include "outcomes.h"
 #include "panelplacement.h"
+#include "phrases.h"
 #include "sessionlaunch.h"
 #include "sessionstore.h"
 #include "settingsmodel.h"
@@ -939,6 +940,67 @@ private slots:
         QVERIFY(!e->isBlocking && e->isReadable());
         QCOMPARE(e->url, QString());
         QCOMPARE(e->chip(), QString("Script \u00B7 api"));
+    }
+
+    void phrasesAndTheirChanges()
+    {
+        const QString script = "# x\nTEMPLATES_RESPONSE=(\n  \"%s is \\\"done\\\" (really)\"\n  \"two $(rm) %s\"\n)\nTEMPLATES_NOTIFICATION=(\n  \"%s asks\"\n)\n";
+        QCOMPARE(PhraseBook::parseArray("TEMPLATES_RESPONSE", script), (QStringList{"%s is \"done\" (really)", "two $(rm) %s"}));
+        QCOMPARE(PhraseBook::spokenName("checkout-service_api"), QString("checkout service A P I"));
+        QCOMPARE(PhraseBook::spokenName("stackone-cli"), QString("stack one C L I"));
+
+        QTemporaryDir dir;
+        const QString path = dir.filePath("phrases.user.json");
+        QFile file(path);
+        QVERIFY(file.open(QIODevice::WriteOnly));
+        file.write(R"({"fr":{"response":{"custom":["salut"]}}})");
+        file.close();
+        PhraseBook book(path);
+        book.load("en", script);
+        QCOMPARE(book.entries().size(), 3);
+        QVERIFY(book.add(false, " hello %s "));
+        QVERIFY(!book.add(false, "hello %s"));
+        QVERIFY(!book.add(false, "  "));
+        QCOMPARE(book.entries()[2].phrase, QString("hello %s"));
+        book.toggle(0);
+        book.toggle(1);
+        book.remove(0);
+        QCOMPARE(book.choose(false), QString("hello %s"));
+        QCOMPARE(book.choose(true), QString("%s asks"));
+        // Kept, along with another language's.
+        PhraseBook again(path);
+        again.load("en", script);
+        QCOMPARE(again.choose(false), QString("hello %s"));
+        again.load("fr", {});
+        QCOMPARE(again.choose(false), QString("salut"));
+        again.load("en", script);
+        again.remove(2);
+        QCOMPARE(again.choose(false), QString());
+    }
+
+    void namedChoices()
+    {
+        Config config = Config::parse("STACKNUDGE_VOICE_SPEED=1.10\nSTACKNUDGE_SOUND_STOP=Glass\n");
+        SettingsModel settings(config);
+        QCOMPARE(settings.text("STACKNUDGE_VOICE_NAME"), QString());
+        settings.setOptions("STACKNUDGE_VOICE_SPEED", {"1.0", "1.1", "1.2"});
+        settings.setOptions("STACKNUDGE_SOUND_STOP", {"chimes", "Windows Notify System Generic"});
+        QCOMPARE(settings.text("STACKNUDGE_VOICE_SPEED"), QString("1.1"));
+        // A Mac's sound isn't here.
+        QCOMPARE(settings.text("STACKNUDGE_SOUND_STOP"), QString("Windows Notify System Generic"));
+        settings.openCategory("Voice");
+        settings.moveRow(2);
+        settings.step(1);
+        QCOMPARE(settings.text("STACKNUDGE_VOICE_SPEED"), QString("1.1"));
+        settings.activate();
+        settings.step(1);
+        settings.step(1);
+        QCOMPARE(config.text("STACKNUDGE_VOICE_SPEED"), QString("1.2"));
+        // With nothing installed there's nothing to step through.
+        settings.moveRow(-1);
+        settings.activate();
+        settings.step(1);
+        QCOMPARE(config.text("STACKNUDGE_VOICE_NAME"), QString());
     }
 
     void branchesInARealRepo()
