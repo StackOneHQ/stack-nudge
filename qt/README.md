@@ -13,7 +13,10 @@ Usage also graphs tokens over the last day, and Sessions can start and resume
 Claude Code, flag stalled sessions and warn when a context fills up. Outcomes
 shows what agents spent by ticket and branch, and how much of it shipped.
 
-**Not yet:** the PRs tab and GitHub activity, choosing sounds, voice, the floating widget, extensions, Slack, MCP, an installer and updates.
+A PRs tab lists your pull requests and the ones to review, and what changes on
+them shows in Events.
+
+**Not yet:** choosing sounds, voice, the floating widget, extensions, Slack, MCP, an installer and updates.
 
 ## Building
 
@@ -72,7 +75,7 @@ its two arguments.
 | Key | On every page |
 |-----|--------|
 | `Ctrl+Alt+N` | Show the panel; hide it when it has focus |
-| `Ctrl+←` / `Ctrl+→`, `Ctrl+1`…`5` | Change tab |
+| `Ctrl+←` / `Ctrl+→`, `Ctrl+1`…`6` | Change tab |
 | `Ctrl+,` | Settings |
 | `↑ ↓`, `Ctrl+↑ ↓` | Move or scroll; first / last |
 | `Esc` | Cancel a text field or a recording, otherwise hide the panel |
@@ -85,7 +88,9 @@ its two arguments.
 | `S` / `⇧S` | Snooze a waiting prompt for 5 / 15 minutes |
 | `U` / `A` | Toggle read; mark all read |
 | `M` | Mute, or resume |
-| `H` | History. There, type or `/` to search, `⏎` opens the session if it's running, `←` goes back |
+| `H` | History. There, type or `/` to search, `⏎` opens the session if it's running, or the link, `←` goes back |
+| `Space` / `→` / `←` | Show or hide the comments behind a pull request's row |
+| `C` | Clear everything that isn't from an agent; `C` again confirms, any other key backs out |
 
 | Key | On Sessions |
 |-----|--------|
@@ -100,6 +105,7 @@ its two arguments.
 | `→` / `←` | From the limits to a graph for each agent, and back |
 | `↑ ↓`, `W` | On a graph: what it measures, and over how many hours |
 | `R` | Refresh |
+| `P` | On the limits, pause or resume checking them |
 
 | Key | On Outcomes |
 |-----|--------|
@@ -108,9 +114,22 @@ its two arguments.
 | `⏎` | On a ticket, open it, or its pull request |
 | `⌫` | On a ticket or branch, remove it from the list |
 
+| Key | On PRs |
+|-----|--------|
+| `⏎` | Open it on GitHub |
+
+**Settings → Integrations → GitHub activity and PRs tab** turns these on. It's
+off by default and checks every 3 minutes, through the `gh` CLI, in Windows first
+and then any WSL distro that's running. The first check announces nothing. `⏎` or
+`O` on one of its events opens the link and marks it read, `⌫` removes it. What
+it has announced is in `github-feed.json`.
+
+Scripts can post events too: one line of JSON to the pipe, as in
+[notifications.md](../docs/notifications.md#feed-events).
+
 A turn is recorded when it ends in a git repo; for repos in Windows that needs
-Git for Windows. **Settings → Integrations** adds pull requests, read through the
-`gh` CLI where the repo is. `STACKNUDGE_TICKET_URL` in the config links tickets,
+Git for Windows. **Settings → Integrations** also adds pull requests to Outcomes, read
+through the `gh` CLI where the repo is. `STACKNUDGE_TICKET_URL` in the config links tickets,
 e.g. `https://linear.app/acme/issue/{key}`.
 
 `T` offers the folders of recent sessions, or the git checkouts directly under

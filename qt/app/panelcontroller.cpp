@@ -24,6 +24,7 @@ namespace {
 
 const QString positionKey = QStringLiteral("panel/position");
 constexpr int maxReminders = 3;
+constexpr int gitHubSeconds = 180;
 constexpr int outcomeDays[] = {1, 7, 30, 90};
 
 QString statusColor(Outcomes::Status status)
@@ -69,6 +70,7 @@ QString capitalized(const QString &text)
 PanelController::PanelController(QObject *parent)
     : QObject(parent), m_config(Config::load()), m_settings(m_config), m_history(stackNudgeDir() + "/events.jsonl"),
       m_sessions(stackNudgeDir() + "/sessions.json"), m_outcomes(stackNudgeDir() + "/handoffs.jsonl"),
+      m_gitHub(stackNudgeDir() + "/github-feed.json"),
       m_state(stackNudgeDir() + "/windows-state.ini", QSettings::IniFormat)
 {
     if (const QVariant saved = m_state.value(positionKey); saved.canConvert<QPoint>())
@@ -87,7 +89,11 @@ PanelController::PanelController(QObject *parent)
     connect(&m_store, &EventStore::eventsChanged, this, &PanelController::updateTray);
     connect(&m_store, &EventStore::dropped, this,
             [this](const QUuid &id) { m_server.reply(id, EventServer::Reply::Release); });
-    m_store.setNamer([this](const NudgeEvent &event) { return m_sessions.nameFor(event); });
+    connect(&m_store, &EventStore::feedRead, &m_history, &EventLog::markRead);
+    connect(&m_store, &EventStore::feedRemoved, &m_history, &EventLog::markRemoved);
+    m_store.setNamer([this](const NudgeEvent &event) { return event.isFeed() ? event.chip() : m_sessions.nameFor(event); });
+    if (m_settings.flag("STACKNUDGE_EVENT_HISTORY"))
+        m_store.restoreFeed(m_history.records(), QDateTime::currentDateTime());
     m_store.setMaxPerSession(m_settings.choice("STACKNUDGE_EVENTS_PER_SESSION"));
     m_sessions.setStalledAfter(m_settings.choice("STACKNUDGE_STALLED_MIN"));
 
@@ -104,6 +110,15 @@ PanelController::PanelController(QObject *parent)
     connect(this, &PanelController::outcomesChanged, this, &PanelController::hintsChanged);
     connect(this, &PanelController::ticketIndexChanged, this, &PanelController::hintsChanged);
     updateTickets();
+    connect(&m_gitHub, &GitHubWatch::updated, this, &PanelController::updatePulls);
+    connect(&m_gitHub, &GitHubWatch::changed, this, [this](const QList<NudgeEvent> &events) {
+        for (const NudgeEvent &event : events) {
+            if (add(event))
+                notify(event);
+        }
+    });
+    connect(this, &PanelController::pullsChanged, this, &PanelController::hintsChanged);
+    connect(this, &PanelController::pullIndexChanged, this, &PanelController::hintsChanged);
     connect(&m_tokens, &TokenHistory::updated, this, &PanelController::graphChanged);
     connect(this, &PanelController::graphChanged, this, &PanelController::hintsChanged);
     connect(this, &PanelController::menuChanged, this, &PanelController::hintsChanged);
@@ -194,23 +209,40 @@ QString PanelController::muteLabel() const
     return isMuted() ? tr("%1m").arg((m_mute.remainingTime() + 59'999) / 60'000) : QString();
 }
 
-QString PanelController::pageName() const
+QString PanelController::nameOf(Page page)
 {
-    switch (m_page) {
+    switch (page) {
     case Page::Events:   return "events";
     case Page::History:  return "history";
     case Page::Sessions: return "sessions";
     case Page::Usage:    return "usage";
     case Page::Outcomes: return "outcomes";
+    case Page::PullRequests: return "pulls";
     case Page::Settings: return "settings";
     }
     return {};
 }
 
+// The strip, Ctrl+1…9 and Ctrl+← → all go by this.
+QList<Page> PanelController::tabPages() const
+{
+    QList<Page> pages{Page::Events, Page::Sessions, Page::Usage, Page::Outcomes};
+    if (m_settings.flag("STACKNUDGE_GITHUB_ACTIVITY"))
+        pages.append(Page::PullRequests);
+    return pages << Page::Settings;
+}
+
+QStringList PanelController::tabs() const
+{
+    QStringList names;
+    for (const Page page : tabPages())
+        names.append(page == Page::PullRequests ? tr("PRs") : capitalized(nameOf(page)));
+    return names;
+}
+
 int PanelController::tab() const
 {
-    return m_page == Page::Sessions ? 1 : m_page == Page::Usage ? 2 : m_page == Page::Outcomes ? 3
-        : m_page == Page::Settings ? 4 : 0;
+    return int(tabPages().indexOf(m_page == Page::History ? Page::Events : m_page));
 }
 
 QVariantList PanelController::hints() const
@@ -230,8 +262,12 @@ QVariantList PanelController::hints() const
     case Page::Events: {
         const NudgeEvent *event = m_store.selected();
         const bool waiting = event && event->isBlocking;
+        if (m_confirmingClear)
+            return {hint(tr("Clear %1").arg(counted(m_store.feedCount(), "feed event")), "C")};
         return {hint(waiting ? tr("Approve") : tr("Open"), enter, event),
-                hint(tr("Terminal"), "O", event),
+                event && !event->members.isEmpty()
+                    ? hint(m_store.isExpanded(event->id) ? tr("Collapse") : tr("Comments"), "Space")
+                    : hint(tr("Terminal"), "O", event && !event->isFeed()),
                 hint(waiting ? tr("Deny") : tr("Dismiss"), erase, event),
                 hint(tr("Snooze"), "S", waiting),
                 hint(tr("Read"), "U", event && event->isReadable()),
@@ -240,7 +276,8 @@ QVariantList PanelController::hints() const
     }
     case Page::History: {
         const EventRecord *record = m_history.selected();
-        return {hint(tr("Open session"), enter, record && m_sessions.sessionFor(record->toEvent())),
+        return {hint(record && !record->source.isEmpty() ? tr("Open link") : tr("Open session"), enter,
+                     record && (!record->url.isEmpty() || m_sessions.sessionFor(record->toEvent()))),
                 hint(tr("Search"), "/"),
                 hint(tr("Events"), left, m_field.isEmpty())};
     }
@@ -262,6 +299,7 @@ QVariantList PanelController::hints() const
                          m_usagePane < agents.size())};
         }
         return {hint(tr("Scroll"), QStringLiteral("\u2191\u2193")), hint(tr("Refresh"), "R", !m_usage.isBusy()),
+                hint(m_settings.flag("STACKNUDGE_QUOTA_TRACKING") ? tr("Pause") : tr("Track"), "P"),
                 hint(tr("History"), right)};
     case Page::Outcomes: {
         if (!m_onTickets)
@@ -270,6 +308,9 @@ QVariantList PanelController::hints() const
         return {hint(tr("Open"), enter, linked), hint(tr("Remove"), erase, !m_tickets.isEmpty()),
                 hint(tr("Overview"), left)};
     }
+    case Page::PullRequests:
+        return {hint(tr("Choose"), QStringLiteral("\u2191\u2193"), !m_pulls.isEmpty()),
+                hint(tr("Open"), enter, !m_pulls.isEmpty())};
     case Page::Settings:
         if (!m_settings.inRows())
             return {hint(tr("Open"), enter)};
@@ -283,8 +324,8 @@ QVariantList PanelController::hints() const
 
 void PanelController::openTab(int index)
 {
-    static constexpr Page pages[] = {Page::Events, Page::Sessions, Page::Usage, Page::Outcomes, Page::Settings};
-    if (index >= 0 && index < int(std::size(pages)))
+    const QList<Page> pages = tabPages();
+    if (index >= 0 && index < pages.size())
         openPage(pages[index]);
 }
 
@@ -303,7 +344,11 @@ void PanelController::openPage(Page page)
         setFieldText({});
     }
     m_page = page;
+    m_confirmingClear = false;
     emit pageChanged();
+    // You may have signed in since it last found nothing.
+    if (page == Page::PullRequests && !m_gitHub.snapshot())
+        m_lastGitHub = {};
     // What the page shows may be from a while ago.
     m_lastScan = {};
     if (page == Page::Settings && !m_sample)
@@ -326,6 +371,10 @@ void PanelController::clickRow(int row)
         m_ticketIndex = row;
         emit ticketIndexChanged();
         performOnOutcomes(Action::Primary);
+    } else if (m_page == Page::PullRequests) {
+        m_pullIndex = row;
+        emit pullIndexChanged();
+        perform(Action::Primary);
     } else if (m_page == Page::Settings) {
         // A second click on a value moves it on, since there's nothing to drag.
         const bool same = m_settings.inRows() && m_settings.row() == row && m_settings.isPicking();
@@ -400,6 +449,8 @@ void PanelController::hide()
 {
     if (canCancel())
         cancelField();
+    if (std::exchange(m_confirmingClear, false))
+        emit hintsChanged();
     if (m_window)
         m_window->hide();
 }
@@ -453,6 +504,18 @@ bool PanelController::handleKey(const QKeyEvent &key)
         return true;
     }
 
+    // Any other key backs out, and does nothing else: a stray Backspace mustn't
+    // also deny a prompt.
+    if (m_confirmingClear) {
+        if (key.isAutoRepeat())
+            return true;
+        m_confirmingClear = false;
+        if (key.key() == Qt::Key_C && key.modifiers() == Qt::NoModifier)
+            m_store.clearFeed();
+        emit hintsChanged();
+        return true;
+    }
+
     std::optional<Action> action;
     switch (m_page) {
     case Page::Events:   action = Keys::events(key.key(), key.modifiers(), key.isAutoRepeat()); break;
@@ -460,6 +523,7 @@ bool PanelController::handleKey(const QKeyEvent &key)
     case Page::Sessions: action = Keys::sessions(key.key(), key.modifiers(), key.isAutoRepeat()); break;
     case Page::Usage:    action = Keys::usage(key.key(), key.modifiers(), key.isAutoRepeat(), onGraph()); break;
     case Page::Outcomes: action = Keys::outcomes(key.key(), key.modifiers(), key.isAutoRepeat(), m_onTickets); break;
+    case Page::PullRequests: action = Keys::pullRequests(key.key(), key.modifiers(), key.isAutoRepeat()); break;
     case Page::Settings:
         action = Keys::settings(key.key(), key.modifiers(), key.isAutoRepeat(), m_settings.inRows(), m_settings.isPicking());
         break;
@@ -498,12 +562,20 @@ void PanelController::perform(Action action)
     case Page::Settings: performOnSettings(action); break;
     case Page::Usage:    performOnUsage(action); break;
     case Page::Outcomes: performOnOutcomes(action); break;
+    case Page::PullRequests:
+        if (action == Action::Primary && m_pullIndex < m_pulls.size())
+            openLink(m_pulls[m_pullIndex].url);
+        break;
     case Page::History:
         if (action == Action::Back) {
             openPage(Page::Events);
         } else if (action == Action::FocusFilter) {
             openField("filter", m_fieldText);
         } else if (action == Action::Primary && m_history.selected()) {
+            if (const QString url = m_history.selected()->toEvent().url; !url.isEmpty()) {
+                openLink(url);
+                break;
+            }
             if (const AgentSession *session = m_sessions.sessionFor(m_history.selected()->toEvent()))
                 openSession(*session);
         }
@@ -542,6 +614,10 @@ void PanelController::move(Action action)
             emit scrollPage(direction, jump ? direction : 0);
         }
         break;
+    case Page::PullRequests:
+        m_pullIndex = std::clamp(m_pullIndex + delta, 0, std::max(0, int(m_pulls.size()) - 1));
+        emit pullIndexChanged();
+        break;
     case Page::Settings:
         // Jumping changes category from either side, as on the Mac.
         if (!m_settings.inRows() || jump)
@@ -577,6 +653,17 @@ void PanelController::performOnEvents(Action action)
         break;
     case Action::MarkAllRead: m_store.markAllRead(); break;
     case Action::History:     openPage(Page::History); break;
+    case Action::ToggleExpanded:
+    case Action::Expand:
+    case Action::Collapse:
+        if (event)
+            m_store.setExpanded(event->id, action == Action::Expand
+                                || (action == Action::ToggleExpanded && !m_store.isExpanded(event->id)));
+        break;
+    case Action::ClearFeed:
+        m_confirmingClear = m_store.feedCount() > 0;
+        emit hintsChanged();
+        break;
     default: break;
     }
 }
@@ -621,8 +708,7 @@ void PanelController::performOnOutcomes(Action action)
     case Action::Back:        m_onTickets = false; break;
     case Action::Primary:
         if (m_ticketIndex < m_tickets.size() && !m_tickets[m_ticketIndex].url.isEmpty()) {
-            QDesktopServices::openUrl(QUrl(m_tickets[m_ticketIndex].url));
-            hide();
+            openLink(m_tickets[m_ticketIndex].url);
         }
         return;
     case Action::Dismiss:
@@ -634,6 +720,57 @@ void PanelController::performOnOutcomes(Action action)
     default: return;
     }
     emit outcomesChanged();
+}
+
+void PanelController::openLink(const QString &url)
+{
+    QDesktopServices::openUrl(QUrl(url));
+    hide();
+}
+
+// Keeps the keyboard on the pull request it was on, wherever it has moved to.
+void PanelController::updatePulls()
+{
+    const QString current = m_pulls.value(m_pullIndex).url;
+    m_pulls = m_gitHub.snapshot() ? GitHubFeed::rows(*m_gitHub.snapshot(), m_settings.flag("STACKNUDGE_GITHUB_TEAM_REVIEWS"),
+                                                     QDateTime::currentDateTime())
+                                  : QList<GitHubFeed::Row>();
+    const auto found = std::find_if(m_pulls.cbegin(), m_pulls.cend(),
+                                    [&current](const GitHubFeed::Row &row) { return row.url == current; });
+    m_pullIndex = found != m_pulls.cend() ? int(found - m_pulls.cbegin())
+                                          : std::clamp(m_pullIndex, 0, std::max(0, int(m_pulls.size()) - 1));
+    emit pullsChanged();
+    emit pullIndexChanged();
+}
+
+QVariantList PanelController::pullRequests() const
+{
+    QVariantList shown;
+    for (qsizetype i = 0; i < m_pulls.size(); ++i) {
+        const GitHubFeed::Row &row = m_pulls[i];
+        QString heading;
+        if (i == 0 || m_pulls[i - 1].review != row.review) {
+            const auto count = std::count_if(m_pulls.cbegin(), m_pulls.cend(),
+                                             [&row](const GitHubFeed::Row &other) { return other.review == row.review; });
+            heading = (row.review ? tr("To review") : tr("Mine")) + QStringLiteral(" \u00B7 %1").arg(count);
+        }
+        QVariantList chips;
+        for (const GitHubFeed::Chip &chip : row.chips)
+            chips.append(QVariantMap{{"text", chip.text}, {"tone", chip.tone}});
+        shown.append(QVariantMap{{"title", row.title}, {"label", row.label}, {"heading", heading}, {"chips", chips}});
+    }
+    return shown;
+}
+
+QString PanelController::pullNote() const
+{
+    if (m_gitHub.snapshot())
+        return m_settings.flag("STACKNUDGE_GITHUB_TEAM_REVIEWS")
+            ? tr("Nothing open: no pull requests of yours, and no reviews waiting on you.")
+            : tr("Nothing open: no pull requests of yours, and no reviews asked of you by name. Settings, Integrations can show your teams' too.");
+    return m_gitHub.hasAnswered()
+        ? tr("Couldn't get your pull requests. StackNudge reads them with GitHub's gh tool: install it in Windows or WSL and run gh auth login.")
+        : tr("Loading your pull requests\u2026");
 }
 
 void PanelController::updateTickets()
@@ -762,6 +899,12 @@ void PanelController::performOnUsage(Action action)
     switch (action) {
     case Action::StepForward: m_usagePane = std::min(m_usagePane + 1, int(graphAgents().size())); break;
     case Action::StepBack:    m_usagePane = std::max(0, m_usagePane - 1); break;
+    case Action::TogglePolling:
+        m_config.set("STACKNUDGE_QUOTA_TRACKING", m_settings.flag("STACKNUDGE_QUOTA_TRACKING") ? "false" : "true");
+        m_lastUsage = {};
+        emit usageChanged();
+        emit hintsChanged();
+        break;
     case Action::CycleWindow: m_graphWindow = (m_graphWindow + 1) % int(std::size(UsageHistory::windows)); break;
     case Action::Refresh:
         if (onGraph()) {
@@ -992,6 +1135,15 @@ void PanelController::changeSetting(const QString &key)
         m_sessions.setStalledAfter(m_settings.choice(key));
     if (key == "STACKNUDGE_GITHUB")
         m_lastOutcomes = {};
+    if (key == "STACKNUDGE_GITHUB_ACTIVITY") {
+        if (!m_settings.flag(key))
+            m_gitHub.stop();
+        emit tabsChanged();
+        emit pageChanged();
+    }
+    if (key.startsWith("STACKNUDGE_GITHUB_"))
+        m_lastGitHub = {};
+    updatePulls();
     updateTickets();
     emit usageChanged();
 }
@@ -1155,6 +1307,10 @@ void PanelController::tick()
         m_lastOutcomes = now;
         m_outcomes.refresh(m_settings.flag("STACKNUDGE_GITHUB"));
     }
+    if (m_settings.flag("STACKNUDGE_GITHUB_ACTIVITY") && !m_gitHub.isBusy() && due(m_lastGitHub, gitHubSeconds)) {
+        m_lastGitHub = now;
+        m_gitHub.refresh(m_settings.flag("STACKNUDGE_GITHUB_TEAM_REVIEWS"));
+    }
     const int pollSeconds = visible && m_page == Page::Usage ? 60 : m_settings.choice("STACKNUDGE_USAGE_POLL_MIN") * 60;
     if (m_settings.flag("STACKNUDGE_QUOTA_TRACKING") && due(m_lastUsage, pollSeconds)) {
         m_lastUsage = now;
@@ -1172,7 +1328,10 @@ void PanelController::tick()
 void PanelController::showSample(const QString &page)
 {
     m_sample = true;
-    openTab(int(tabs().indexOf(capitalized(page))));
+    for (const Page known : tabPages()) {
+        if (nameOf(known) == page)
+            openPage(known);
+    }
     if (page == "history")
         openPage(Page::History);
     if (page == "graph") {
@@ -1214,12 +1373,41 @@ void PanelController::openTerminal(const QUuid &id)
     const NudgeEvent *found = m_store.find(id);
     if (!found)
         return;
+    if (found->isFeed()) {
+        openFeed(id);
+        return;
+    }
     const NudgeEvent event = *found;
     m_server.reply(id, EventServer::Reply::Release);
     m_store.remove(id);
     // Before hiding, while we hold the foreground and may give it away.
     TerminalFocus::focus(event);
     hide();
+}
+
+// Its link, and it stays listed, read. Without one it's simply done with.
+void PanelController::openFeed(const QUuid &id)
+{
+    const QString url = m_store.find(id)->url;
+    if (url.isEmpty()) {
+        m_store.remove(id);
+        if (m_store.count() == 0 && !m_settings.flag("STACKNUDGE_KEEP_OPEN_WHEN_EMPTY"))
+            hide();
+        return;
+    }
+    m_store.setRead(id, true);
+    openLink(url);
+}
+
+void PanelController::clickComment(int row, int comment)
+{
+    m_store.setSelectedIndex(row);
+    const NudgeEvent *event = m_store.selected();
+    if (!event || comment >= event->members.size() || event->members[comment].url.isEmpty())
+        return;
+    const QString url = event->members[comment].url;
+    m_store.setRead(event->id, true);
+    openLink(url);
 }
 
 void PanelController::openSession(const AgentSession &session)
@@ -1261,15 +1449,24 @@ void PanelController::toggleMute()
     updateTray();
 }
 
-void PanelController::receive(const NudgeEvent &event)
+bool PanelController::add(const NudgeEvent &event)
 {
     if (!m_store.append(event))
-        return;
+        return false;
     if (m_settings.flag("STACKNUDGE_EVENT_HISTORY"))
         m_history.append(EventRecord::from(event));
+    return true;
+}
+
+void PanelController::receive(const NudgeEvent &event)
+{
+    if (!add(event))
+        return;
     if (event.isBlocking)
         m_reminders.insert(event.id, {QDateTime::currentDateTime()});
     notify(event);
+    if (event.isFeed())
+        return;
     if (event.kind == NudgeEvent::Kind::Stop && !m_sample)
         m_outcomes.capture(event.distro, event.projectPath, AgentSessions::canonicalAgent(event.agent), event.sessionId);
     // Its agent is up, so looking can't wake anything, and its context has
@@ -1280,7 +1477,13 @@ void PanelController::receive(const NudgeEvent &event)
 
 void PanelController::notify(const NudgeEvent &event, const QString &prefix)
 {
-    if (isMuted() || !m_settings.flag("STACKNUDGE_BANNER") || m_sessions.isMuted(event)
+    if (isMuted() || !m_settings.flag("STACKNUDGE_BANNER"))
+        return;
+    if (event.isFeed()) {
+        toast(event.title, event.message, event.id);
+        return;
+    }
+    if (m_sessions.isMuted(event)
         || (m_settings.flag("STACKNUDGE_MUTE_WHEN_FOCUSED") && TerminalFocus::isFocused(event)))
         return;
     const QString name = m_sessions.nameFor(event);

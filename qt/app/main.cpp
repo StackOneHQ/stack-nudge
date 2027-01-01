@@ -27,7 +27,7 @@ bool handOffToRunningApp()
 }
 
 // Renders a page with sample data and exits:
-// --screenshot <file.png> [events|history|sessions|resume|usage|graph|outcomes|tickets|settings].
+// --screenshot <file.png> [events|history|sessions|resume|usage|graph|outcomes|tickets|pulls|settings].
 void scheduleScreenshot(PanelController &controller, QQuickWindow *window, const QString &path, const QString &page)
 {
     controller.history()->clear();
@@ -43,6 +43,15 @@ void scheduleScreenshot(PanelController &controller, QQuickWindow *window, const
     add(R"({"agent":"claude-code","event":"stop","title":"Claude Code","message":"Done","project_path":"/src/docs"})", 180);
     add(R"({"agent":"claude-code","event":"permission","title":"Claude Code","message":"npm test -- --coverage","project_path":"/src/web-app","has_action_button":true})", 20);
     const QDateTime now = QDateTime::currentDateTime();
+    NudgeEvent comments = *NudgeEvent::parse(
+        R"({"agent":"GitHub","event":"other","source":"github","tag":"review","severity":"action","repo":"o/web-app","pr":88,"url":"https://github.com/o/web-app/pull/88",
+            "title":"2 new comments on web-app#88","message":"Could this be one query?","members":[
+            {"title":"octocat commented","message":"Could this be one query?","url":"https://github.com/o/web-app/pull/88#r1"},
+            {"title":"hubot (bot) commented","message":"Coverage went up by 2%"}]})");
+    comments.timestamp = now.addSecs(-300);
+    add(R"({"agent":"GitHub","event":"other","source":"github","tag":"ci","severity":"alert","repo":"o/api","pr":41,"url":"https://github.com/o/api/pull/41","title":"CI failing on api#41","message":"Rate limit the login endpoint","key":"ci"})", 90);
+    controller.store()->append(comments);
+    controller.store()->setExpanded(comments.id, true);
     AgentSession busy{1, "Ubuntu", "claude", "/home/me/src/web-app", "/home/me"};
     busy.status = "busy";
     busy.lastActivity = now.addSecs(-20);
@@ -56,6 +65,11 @@ void scheduleScreenshot(PanelController &controller, QQuickWindow *window, const
     AgentSession codex{3, {}, "codex", "C:\\src\\infra"};
     controller.sessions()->update({busy, idle, codex});
     controller.showSample(page);
+    controller.gitHub()->showSample({"me",
+        {{88, "Speed up the checkout page", "https://github.com/o/web-app/pull/88", "o/web-app", "CHANGES_REQUESTED", "MERGEABLE", "a", "SUCCESS", false, {}, {}, {}},
+         {41, "Rate limit the login endpoint", "https://github.com/o/api/pull/41", "o/api", {}, "CONFLICTING", "b", "FAILURE", false, {}, {}, {}}},
+        {{12, "Move the backups to the new bucket", "https://github.com/o/infra/pull/12", "o/infra", "octocat", {}, {"me"}, {}, {}},
+         {13, "Bump the base image", "https://github.com/o/infra/pull/13", "o/infra", "hubot", {}, {}, {"Platform"}, {}}}});
     controller.usageProbe()->showSample({
         {"claude", "Ubuntu", "a", "me@example.com", "max",
          {{"Current session", 62, now.addSecs(7200), 5 * 3600}, {"Current week (all models)", 23, now.addDays(3), 7 * 86400}}, {}, now},
@@ -105,8 +119,10 @@ int main(int argc, char *argv[])
         return 0;
 
     // Samples must not land in your own history.
-    if (takingScreenshot)
+    if (takingScreenshot) {
         qputenv("STACKNUDGE_HOME", QDir::temp().filePath("stack-nudge-screenshot").toUtf8());
+        Config::load().set("STACKNUDGE_GITHUB_ACTIVITY", "true");
+    }
     PanelController controller;
     QQmlApplicationEngine engine;
     engine.setInitialProperties({{QStringLiteral("controller"), QVariant::fromValue(&controller)}});

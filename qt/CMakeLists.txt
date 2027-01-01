@@ -24,6 +24,7 @@ qt_add_library(nudge_core STATIC
     core/config.cpp core/config.h
     core/eventlog.cpp core/eventlog.h
     core/eventstore.cpp core/eventstore.h
+    core/githubfeed.cpp core/githubfeed.h
     core/hookpayload.cpp core/hookpayload.h
     core/hooksetup.cpp core/hooksetup.h
     core/keyactions.cpp core/keyactions.h
@@ -52,6 +53,7 @@ if(WIN32)
 
     # A library, so that the tests can drive the panel too.
     qt_add_library(nudge_app STATIC
+        app/githubwatch.cpp app/githubwatch.h
         app/globalhotkey.cpp app/globalhotkey.h
         app/hookinstaller.cpp app/hookinstaller.h
         app/outcomeprobe.cpp app/outcomeprobe.h
@@ -71,7 +73,7 @@ if(WIN32)
         app/qml/Panel.qml app/qml/TabStrip.qml app/qml/KeyHint.qml app/qml/PanelText.qml
         app/qml/EventRow.qml app/qml/HistoryPane.qml app/qml/SessionsPage.qml app/qml/UsagePage.qml
         app/qml/SettingsPage.qml app/qml/ChoiceMenu.qml app/qml/TokenGraph.qml
-        app/qml/OutcomesOverview.qml app/qml/TicketsPage.qml)
+        app/qml/OutcomesOverview.qml app/qml/TicketsPage.qml app/qml/PullRequestsPage.qml)
     target_link_libraries(nudge_app PUBLIC
         nudge_core Qt6::Gui Qt6::Qml Qt6::Quick Qt6::Widgets ole32 oleaut32 uuid ntdll shell32)
 

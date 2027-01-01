@@ -15,6 +15,17 @@ struct EventRecord
     QString project;
     QString session;
     bool question = false;
+    // Only on a feed's events, which come back to the queue after a restart.
+    QString uid;
+    QString source;
+    QString tag;
+    QString severity;
+    QString url;
+    QString repo;
+    int pull = 0;
+    QString key;
+    bool read = false;
+    bool removed = false;
 
     static EventRecord from(const NudgeEvent &event);
     static std::optional<EventRecord> parse(const QByteArray &line);
@@ -33,7 +44,8 @@ class EventLog : public QAbstractListModel
     Q_PROPERTY(int selectedIndex READ selectedIndex NOTIFY changed)
 
 public:
-    enum Role { KindRole = Qt::UserRole + 1, TitleRole, MessageRole, ProjectRole, AgeRole, QuestionRole };
+    enum Role { KindRole = Qt::UserRole + 1, TitleRole, MessageRole, ProjectRole, AgeRole, QuestionRole,
+                SourceRole, TagRole, SeverityRole };
 
     static constexpr int maxAgeDays = 30;
     static constexpr int maxRecords = 10'000;
@@ -54,6 +66,10 @@ public:
     const EventRecord *selected() const;
 
     void append(const EventRecord &record);
+    // Notes that a feed's event was read, or has left the queue.
+    void markRead(const QUuid &id, bool read);
+    void markRemoved(const QUuid &id);
+    const QList<EventRecord> &records() const { return m_records; }
     void clear();
     void setQuery(const QString &query);
 
@@ -61,6 +77,8 @@ signals:
     void changed();
 
 private:
+    void write(const QByteArray &line);
+    void mark(const QUuid &id, const QString &what, bool value);
     void filter();
 
     QString m_path;

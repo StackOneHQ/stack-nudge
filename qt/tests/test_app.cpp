@@ -40,7 +40,7 @@ private slots:
     void init()
     {
         qputenv("STACKNUDGE_HOME", m_home.path().toUtf8());
-        for (const char *file : {"config", "sessions.json", "events.jsonl", "handoffs.jsonl", "windows-state.ini"})
+        for (const char *file : {"config", "sessions.json", "events.jsonl", "handoffs.jsonl", "github-feed.json", "windows-state.ini"})
             QFile::remove(m_home.filePath(file));
         m_panel = std::make_unique<PanelController>();
         m_engine = std::make_unique<QQmlApplicationEngine>();
@@ -227,6 +227,55 @@ private slots:
         QCOMPARE(warnings.count(), 0);
     }
 
+    void pullRequestsTab()
+    {
+        QSignalSpy warnings(m_engine.get(), &QQmlEngine::warnings);
+        QCOMPARE(m_panel->tabs().size(), 5);
+        m_panel->settings()->openCategory("Integrations");
+        m_panel->settings()->moveRow(1);
+        m_panel->settings()->activate();
+        QCOMPARE(m_panel->tabs(), (QStringList{"Events", "Sessions", "Usage", "Outcomes", "PRs", "Settings"}));
+        press(Qt::Key_5, Qt::ControlModifier);
+        QCOMPARE(m_panel->pageName(), QString("pulls"));
+        press(Qt::Key_Return);
+        QVERIFY(m_window->isVisible());
+        GitHubFeed::OwnPull mine;
+        mine.title = "Mine";
+        GitHubFeed::RequestedPull asked;
+        asked.title = "Asked";
+        asked.people = {"me"};
+        m_panel->gitHub()->showSample({"me", {mine}, {asked}});
+        press(Qt::Key_Down);
+        press(Qt::Key_Down);
+        QCOMPARE(m_panel->pullIndex(), 1);
+        QCOMPARE(m_panel->pullRequests()[1].toMap()["heading"].toString(), QString("To review \u00B7 1"));
+        press(Qt::Key_6, Qt::ControlModifier);
+        QCOMPARE(m_panel->pageName(), QString("settings"));
+        QCOMPARE(warnings.count(), 0);
+    }
+
+    void feedRowsOnEvents()
+    {
+        QSignalSpy warnings(m_engine.get(), &QQmlEngine::warnings);
+        addEvent("prompt", true);
+        m_panel->store()->append(*NudgeEvent::parse(R"({"agent":"GitHub","event":"other","source":"github","title":"Two","message":"m",
+            "members":[{"title":"a","message":"b"},{"title":"c","message":"d"}]})"));
+        press(Qt::Key_Up);
+        const QUuid id = m_panel->store()->selected()->id;
+        press(Qt::Key_Space);
+        QVERIFY(m_panel->store()->isExpanded(id));
+        press(Qt::Key_Left);
+        QVERIFY(!m_panel->store()->isExpanded(id));
+        // Any key but C backs out of clearing, and does nothing else.
+        press(Qt::Key_C);
+        press(Qt::Key_Backspace);
+        QCOMPARE(m_panel->store()->count(), 2);
+        press(Qt::Key_C);
+        press(Qt::Key_C);
+        QCOMPARE(m_panel->store()->count(), 1);
+        QCOMPARE(warnings.count(), 0);
+    }
+
     void changingASetting()
     {
         press(Qt::Key_Comma, Qt::ControlModifier);
@@ -244,6 +293,26 @@ private slots:
         QCOMPARE(Config::load().text("STACKNUDGE_QUOTA_THRESHOLD"), QString("90"));
         press(Qt::Key_Left);
         QVERIFY(!m_panel->settings()->inRows());
+    }
+
+    // Asks the real GitHub, through gh. Run by hand, as liveData is.
+    void liveGitHub()
+    {
+        if (!qEnvironmentVariableIsSet("STACKNUDGE_LIVE_TEST"))
+            QSKIP("STACKNUDGE_LIVE_TEST isn't set");
+        GitHubWatch watch(m_home.filePath("github-feed.json"));
+        QSignalSpy changed(&watch, &GitHubWatch::changed);
+        for (int i = 0; i < 2; ++i) {
+            QElapsedTimer took;
+            took.start();
+            watch.refresh(true);
+            QTRY_VERIFY_WITH_TIMEOUT(!watch.isBusy(), 60'000);
+            QVERIFY(watch.snapshot());
+            qInfo() << watch.snapshot()->mine.size() << "yours," << watch.snapshot()->requested.size() << "to review,"
+                    << changed.count() << "announced," << took.elapsed() << "ms";
+        }
+        // The first look is silent.
+        QVERIFY(GitHubFeed::State::parse([this] { QFile f(m_home.filePath("github-feed.json")); return f.open(QIODevice::ReadOnly) ? f.readAll() : QByteArray(); }()));
     }
 
     // Against this machine's own agents, which are only looked at; the hooks go

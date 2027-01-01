@@ -9,7 +9,7 @@
 // stands in for ⌘ everywhere.
 namespace Keys {
 
-enum class Page { Events, History, Sessions, Usage, Outcomes, Settings };
+enum class Page { Events, History, Sessions, Usage, Outcomes, PullRequests, Settings };
 
 enum class Action {
     // Any page
@@ -26,12 +26,14 @@ enum class Action {
     Mute,               // everything on Events, one session on Sessions
     ToggleRead, MarkAllRead,
     History,
+    ToggleExpanded, Expand, Collapse,   // the comments behind a row
+    ClearFeed,
     // History
     FocusFilter, TypeInFilter,
     // Sessions
     Rename, Kill, Resume, NewSession,
     // Usage
-    Refresh, CycleWindow,
+    Refresh, CycleWindow, TogglePolling,
     // Settings
     StepBack, StepForward,
 };
@@ -58,6 +60,7 @@ std::optional<Action> sessions(int key, Qt::KeyboardModifiers modifiers, bool is
 std::optional<Action> usage(int key, Qt::KeyboardModifiers modifiers, bool isRepeat, bool onGraph = false);
 // An overview, which scrolls, and → of it the tickets.
 std::optional<Action> outcomes(int key, Qt::KeyboardModifiers modifiers, bool isRepeat, bool onTickets);
+std::optional<Action> pullRequests(int key, Qt::KeyboardModifiers modifiers, bool isRepeat);
 // A menu takes every key while it's open.
 Action menu(int key, Qt::KeyboardModifiers modifiers, bool isRepeat);
 // `inRows` is false while the category list has the keyboard.

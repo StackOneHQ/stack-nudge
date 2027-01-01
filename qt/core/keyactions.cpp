@@ -80,6 +80,10 @@ std::optional<Keys::Action> Keys::events(int key, Qt::KeyboardModifiers modifier
     case Qt::Key_U:         return Action::ToggleRead;
     case Qt::Key_A:         return Action::MarkAllRead;
     case Qt::Key_H:         return Action::History;
+    case Qt::Key_Space:     return Action::ToggleExpanded;
+    case Qt::Key_Right:     return Action::Expand;
+    case Qt::Key_Left:      return Action::Collapse;
+    case Qt::Key_C:         return Action::ClearFeed;
     default:                return std::nullopt;
     }
 }
@@ -133,6 +137,7 @@ std::optional<Keys::Action> Keys::usage(int key, Qt::KeyboardModifiers modifiers
     if (isRepeat)
         return Action::Swallow;
     if (key == Qt::Key_R)               return Action::Refresh;
+    if (key == Qt::Key_P && !onGraph)   return Action::TogglePolling;
     if (key == Qt::Key_Right)           return Action::StepForward;
     if (isReturn(key) && !onGraph)      return Action::StepForward;
     if (key == Qt::Key_Left && onGraph) return Action::StepBack;
@@ -159,6 +164,16 @@ std::optional<Keys::Action> Keys::outcomes(int key, Qt::KeyboardModifiers modifi
     if (key == Qt::Key_Backspace || key == Qt::Key_Delete)
         return Action::Dismiss;
     return isReturn(key) ? Action::Primary : Action::Swallow;
+}
+
+std::optional<Keys::Action> Keys::pullRequests(int key, Qt::KeyboardModifiers modifiers, bool isRepeat)
+{
+    modifiers = relevant(modifiers);
+    if (const auto move = movement(key, modifiers))
+        return move;
+    if (modifiers != Qt::NoModifier)
+        return std::nullopt;
+    return isReturn(key) && !isRepeat ? Action::Primary : Action::Swallow;
 }
 
 Keys::Action Keys::menu(int key, Qt::KeyboardModifiers modifiers, bool isRepeat)

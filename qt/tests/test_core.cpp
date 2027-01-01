@@ -4,6 +4,7 @@
 #include "eventlog.h"
 #include "eventserver.h"
 #include "eventstore.h"
+#include "githubfeed.h"
 #include "hookpayload.h"
 #include "hooksetup.h"
 #include "keyactions.h"
@@ -798,6 +799,148 @@ private slots:
     }
 
     // The scripts themselves, against a real repo.
+    void gitHubChanges()
+    {
+        using namespace GitHubFeed;
+        const QDateTime now = QDateTime::fromString("2027-01-01T12:00:00Z", Qt::ISODate);
+        const auto response = [](const QByteArray &decision, const QByteArray &checks, const QByteArray &head, const QByteArray &comments) {
+            return QByteArray(R"({"data":{"viewer":{"login":"me"},"mine":{"nodes":[{},{"number":7,"title":"Add it","url":"https://github.com/o/app/pull/7",
+                "isDraft":false,"reviewDecision":)") + decision + R"(,"mergeable":"MERGEABLE","repository":{"nameWithOwner":"o/app"},
+                "commits":{"nodes":[{"commit":{"oid":")" + head + R"(","statusCheckRollup":{"state":")" + checks + R"("}}}]},
+                "reviewThreads":{"nodes":[]},"reviews":{"nodes":[]},"comments":{"nodes":[)" + comments + R"(]}}]},
+                "requested":{"nodes":[{"number":9,"title":"Theirs","url":"https://github.com/o/api/pull/9","author":{"login":"ann"},
+                "repository":{"nameWithOwner":"o/api"},"viewerLatestReview":{"submittedAt":"2026-12-30T00:00:00Z"},
+                "reviewRequests":{"nodes":[{"requestedReviewer":{"__typename":"User","login":"me"}}]},
+                "timelineItems":{"nodes":[{"createdAt":"2026-12-31T00:00:00Z","actor":{"login":"bob"},"requestedReviewer":{"login":"me"}}]}},
+                {"number":10,"title":"Team's","url":"https://github.com/o/api/pull/10","author":null,"repository":{"nameWithOwner":"o/api"},
+                "reviewRequests":{"nodes":[{"requestedReviewer":{"__typename":"Team","name":"Core"}}]}}]}}})";
+        };
+        const QByteArray comment = R"({"id":"c1","author":{"login":"ann","__typename":"User"},"body":"Nice\n one","url":"https://github.com/o/app/pull/7#c1"},
+            {"id":"c2","author":{"login":"me"},"body":"Thanks","url":""},{"id":"c3","author":{"login":"linear-code","__typename":"Bot"},"body":"x","url":""})";
+        const auto titles = [](const Changes &changes) {
+            QStringList all;
+            for (const NudgeEvent &event : changes.events)
+                all.append(event.title);
+            return all;
+        };
+        const auto parse = [](const QByteArray &answer) {
+            Snapshot snapshot;
+            return addAnswer(answer, snapshot) ? std::optional(snapshot) : std::nullopt;
+        };
+        QVERIFY(!parse({}));
+        QVERIFY(!parse(R"({"data":{"viewer":{"login":"me"},"mine":null}})"));
+        // A page on: where to go next, and nothing twice.
+        Snapshot pages;
+        const QByteArray page = R"({"data":{"viewer":{"login":"me"},"mine":{"pageInfo":{"hasNextPage":true,"endCursor":"x"},"nodes":[{"url":"u"}]}}})";
+        QCOMPARE(addAnswer(page, pages), QString("x"));
+        addAnswer(page, pages);
+        QCOMPARE(pages.mine.size(), 1);
+
+        // The first look announces nothing.
+        const auto first = parse(response("null", "PENDING", "a", {}));
+        QVERIFY(first);
+        QCOMPARE(first->mine.size(), 1);
+        Changes changes = diff(*first, std::nullopt, now);
+        QCOMPARE(titles(changes), QStringList());
+        // Its state survives being saved.
+        const auto saved = State::parse(changes.state.toJson());
+        QVERIFY(saved);
+        changes = diff(*parse(response("null", "FAILURE", "a", comment)), saved, now);
+        QCOMPARE(titles(changes), (QStringList{"ann commented on app#7", "CI failing on app#7"}));
+        QCOMPARE(changes.events[0].message, QString("Nice one"));
+        QCOMPARE(changes.events[0].chip(), QString("GitHub \u00B7 app#7"));
+        QCOMPARE(changes.events[1].severity, NudgeEvent::Severity::Alert);
+        // A fix runs, passes and is approved: pending says nothing, ready says it all.
+        changes = diff(*parse(response("null", "PENDING", "b", comment)), changes.state, now);
+        QCOMPARE(titles(changes), QStringList());
+        changes = diff(*parse(response("\"APPROVED\"", "SUCCESS", "b", comment)), changes.state, now);
+        QCOMPARE(titles(changes), (QStringList{"app#7 approved", "CI passing again on app#7", "app#7 is ready to merge"}));
+        changes = diff(*parse(response("\"APPROVED\"", "SUCCESS", "b", comment)), changes.state, now);
+        QCOMPARE(titles(changes), QStringList());
+        changes = diff(*parse(response("\"APPROVED\"", "SUCCESS", "c", comment)), changes.state, now);
+        QCOMPARE(titles(changes), (QStringList{"Checks passed on app#7"}));
+
+        // Asked by name, and again after a review; a team's request is silent.
+        changes = diff(*first, State(), now);
+        QCOMPARE(titles(changes), (QStringList{"bob asked for your review again on api#9"}));
+        const QList<Row> all = rows(*first, true, now);
+        QCOMPARE(all.size(), 3);
+        QCOMPARE(all[1].chips[1].text, QString("asked again by bob"));
+        QCOMPARE(all[2].chips[1].text, QString("team: Core"));
+        QCOMPARE(rows(*first, false, now).size(), 2);
+    }
+
+    void feedEventsInTheQueue()
+    {
+        const auto feed = [](const QString &title, const QString &key, const QString &tag = "ci") {
+            NudgeEvent e;
+            e.source = "github";
+            e.agent = "GitHub";
+            e.title = title;
+            e.message = title;
+            e.key = key;
+            e.tag = tag;
+            e.repo = "o/app";
+            e.pull = 7;
+            e.timestamp = QDateTime::currentDateTime();
+            return e;
+        };
+        QTemporaryDir dir;
+        const QString path = dir.filePath("events.jsonl");
+        EventLog log(path);
+        EventStore store;
+        connect(&store, &EventStore::feedRead, &log, &EventLog::markRead);
+        connect(&store, &EventStore::feedRemoved, &log, &EventLog::markRemoved);
+        const auto add = [&](const NudgeEvent &e) { store.append(e); log.append(EventRecord::from(e)); };
+
+        const NudgeEvent prompt = event("rm", "s", NudgeEvent::Kind::Permission);
+        store.append(prompt);
+        add(feed("failing", "ci:7"));
+        QCOMPARE(store.selected()->id, prompt.id);
+        // The same key replaces; comments on one pull request share a row.
+        add(feed("passing", "ci:7"));
+        QCOMPARE(store.count(), 2);
+        QCOMPARE(store.events()[0].title, QString("passing"));
+        add(feed("first", {}, "review"));
+        add(feed("second", {}, "review"));
+        QCOMPARE(store.count(), 3);
+        QCOMPARE(store.events()[0].title, QString("2 new comments on app#7"));
+        QCOMPARE(store.events()[0].members[1].title, QString("first"));
+        add(feed("approved", "decision:7", "review"));
+        QCOMPARE(store.count(), 4);
+        store.setRead(store.events()[0].id, true);
+        const NudgeEvent gone = feed("gone", "x");
+        add(gone);
+        store.remove(gone.id);
+
+        // After a restart, what was still there comes back as it was.
+        EventLog reloaded(path);
+        EventStore later;
+        later.restoreFeed(reloaded.records(), QDateTime::currentDateTime());
+        QCOMPARE(later.count(), 3);
+        QCOMPARE(later.events()[0].title, QString("approved"));
+        QVERIFY(later.events()[0].isRead);
+        QVERIFY(!later.events()[1].isRead);
+
+        for (int i = 0; i < 60; ++i)
+            store.append(feed(QString::number(i), QString::number(i)));
+        QCOMPARE(store.feedCount(), EventStore::maxPerFeed);
+        QVERIFY(store.find(prompt.id));
+        store.clearFeed();
+        QCOMPARE(store.count(), 1);
+    }
+
+    void feedEventsFromAScript()
+    {
+        const auto e = NudgeEvent::parse(R"({"agent":"bot","event":"permission","title":"Deployed","message":"api","source":"script",
+            "has_action_button":true,"severity":"action","url":"file:///c:/windows/system32/calc.exe","repo":"o/api"})");
+        QVERIFY(e && e->isFeed());
+        // Never a prompt, and never a link that isn't a web page.
+        QVERIFY(!e->isBlocking && e->isReadable());
+        QCOMPARE(e->url, QString());
+        QCOMPARE(e->chip(), QString("Script \u00B7 api"));
+    }
+
     void branchesInARealRepo()
     {
 #ifdef Q_OS_WIN

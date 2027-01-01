@@ -11,15 +11,27 @@ Item {
     required property string age
     property bool blocking: false
     required property bool question
+    // Where it's from and what about, when it isn't an agent's.
+    required property string source
+    required property string tag
+    required property string severity
     property bool unread: false
     property bool snoozed: false
     property bool selected: false
 
+    property var members: []
+    property bool expanded: false
+
     signal activated()
+    signal commentActivated(int comment)
 
     readonly property bool asks: kind === "permission" || question
+    readonly property string glyph: source === "" ? (asks ? "?" : "\u2713")
+        : ({ "review": "\u275D", "review-request": "?", "ci": "\u2699", "ready": "\u2713" })[tag] ?? "\u2022"
+    readonly property color shade: source === "" ? (asks ? "#f0994a" : "#5ac85a")
+        : severity === "alert" ? "#f0616d" : severity === "action" ? "#f0994a" : "#8a8f98"
 
-    height: 49
+    height: 49 + (expanded ? comments.height + 5 : 0)
     opacity: snoozed ? 0.5 : 1
 
     Rectangle {
@@ -39,11 +51,11 @@ Item {
         width: 16
         height: 16
         radius: 8
-        color: row.asks ? "#f0994a" : "#5ac85a"
+        color: row.shade
         anchors { left: parent.left; leftMargin: 14; top: parent.top; topMargin: 8 }
         Text {
             anchors.centerIn: parent
-            text: row.asks ? "?" : "\u2713"
+            text: row.glyph
             color: "#1e1e1e"
             font { family: "Segoe UI Symbol"; pixelSize: 11; bold: true }
         }
@@ -81,6 +93,47 @@ Item {
         font { family: "Segoe UI"; pixelSize: 13 }
         anchors { left: heading.left; right: age.right; top: heading.bottom; topMargin: 2 }
     }
+    Column {
+        id: comments
+        visible: row.expanded
+        anchors { left: heading.left; right: parent.right; rightMargin: 6; top: parent.top; topMargin: 49 }
+        Repeater {
+            model: row.expanded ? row.members : []
+            Rectangle {
+                id: comment
+                required property int index
+                required property var modelData
+                width: comments.width
+                height: 21
+                radius: 4
+                color: over.hovered && modelData.url ? "#30ffffff" : "transparent"
+                PanelText {
+                    id: who
+                    text: comment.modelData.title
+                    color: "#c0c0c0"
+                    font.pixelSize: 12
+                    anchors { left: parent.left; leftMargin: 4; verticalCenter: parent.verticalCenter }
+                }
+                PanelText {
+                    text: comment.modelData.message
+                    color: "#909090"
+                    font.pixelSize: 12
+                    elide: Text.ElideRight
+                    anchors { left: who.right; leftMargin: 8; right: parent.right; rightMargin: 6; baseline: who.baseline }
+                }
+                HoverHandler { id: over }
+                TapHandler {
+                    gesturePolicy: TapHandler.ReleaseWithinBounds
+                    onTapped: row.commentActivated(comment.index)
+                }
+            }
+        }
+    }
     HoverHandler { id: hover }
-    TapHandler { onTapped: row.activated() }
+    // Its own part only: the comments under it open their own threads.
+    Item {
+        width: parent.width
+        height: 49
+        TapHandler { onTapped: row.activated() }
+    }
 }

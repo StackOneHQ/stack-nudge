@@ -1,9 +1,11 @@
 #pragma once
 
+#include "eventlog.h"
 #include "nudgeevent.h"
 
 #include <QAbstractListModel>
 #include <QList>
+#include <QSet>
 
 #include <functional>
 
@@ -18,9 +20,14 @@ class EventStore : public QAbstractListModel
 
 public:
     enum Role { KindRole = Qt::UserRole + 1, TitleRole, MessageRole, ProjectRole, AgeRole,
-                BlockingRole, QuestionRole, UnreadRole, SnoozedRole };
+                BlockingRole, QuestionRole, UnreadRole, SnoozedRole,
+                SourceRole, TagRole, SeverityRole, MembersRole, ExpandedRole };
 
     static constexpr int maxTotal = 100;
+    // Each feed has its own allowance, so a busy week of pull requests can't
+    // push an agent's prompts out.
+    static constexpr int maxPerFeed = 20;
+    static constexpr int restoreDays = 7;
 
     using QAbstractListModel::QAbstractListModel;
 
@@ -39,10 +46,18 @@ public:
 
     // False when it repeats an event that just landed.
     bool append(const NudgeEvent &event);
+    // Brings a feed's events back after a restart, from the history, which is
+    // newest first.
+    void restoreFeed(const QList<EventRecord> &records, const QDateTime &now);
     void remove(const QUuid &id);
+    int feedCount() const;
+    void clearFeed();
+    void setExpanded(const QUuid &id, bool expanded);
+    bool isExpanded(const QUuid &id) const { return m_expanded.contains(id); }
     void setBlocking(const QUuid &id, bool blocking);
     void setSnoozedUntil(const QUuid &id, const QDateTime &until);
     void toggleRead(const QUuid &id);
+    void setRead(const QUuid &id, bool read);
     void markAllRead();
     void refreshAges();
     const QList<NudgeEvent> &events() const { return m_events; }
@@ -58,15 +73,20 @@ signals:
     void eventsChanged();
     // An event left the list without being answered (pruned by a cap).
     void dropped(const QUuid &id);
+    // For the history to remember.
+    void feedRead(const QUuid &id, bool read);
+    void feedRemoved(const QUuid &id);
 
 private:
     int indexOf(const QUuid &id) const;
     void removeAt(int row);
     void prune();
     void rowChanged(int row);
+    std::optional<NudgeEvent> takeEarlier(const NudgeEvent &event);
 
     QList<NudgeEvent> m_events;
     QUuid m_selected;
+    QSet<QUuid> m_expanded;
     int m_maxPerSession = 5;
     std::function<QString(const NudgeEvent &)> m_namer;
 };

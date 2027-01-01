@@ -74,7 +74,10 @@ Window {
                     blocking: model.blocking
                     unread: model.unread
                     snoozed: model.snoozed
+                    members: model.members
+                    expanded: model.expanded
                     onActivated: panel.controller.clickRow(index)
+                    onCommentActivated: comment => panel.controller.clickComment(index, comment)
                 }
             }
             PanelText {
@@ -91,6 +94,7 @@ Window {
             TokenGraph { anchors.fill: parent; visible: panel.controller.page === "usage" && panel.controller.onGraph; controller: panel.controller }
             OutcomesOverview { anchors.fill: parent; visible: panel.controller.page === "outcomes" && !panel.controller.onTickets; controller: panel.controller }
             TicketsPage { anchors.fill: parent; visible: panel.controller.page === "outcomes" && panel.controller.onTickets; controller: panel.controller }
+            PullRequestsPage { anchors.fill: parent; visible: panel.controller.page === "pulls"; controller: panel.controller }
             SettingsPage { anchors.fill: parent; visible: panel.controller.page === "settings"; controller: panel.controller }
             ChoiceMenu { x: 6; y: 4; visible: panel.controller.menuOpen; controller: panel.controller }
         }

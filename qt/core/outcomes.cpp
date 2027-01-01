@@ -1,5 +1,7 @@
 #include "outcomes.h"
 
+#include "githubfeed.h"
+
 #include "nudgeevent.h"
 #include "sessionlaunch.h"
 #include "agentsession.h"
@@ -356,10 +358,7 @@ QByteArray Outcomes::pullRequestScript(const QString &slug, const QStringList &b
     const QJsonObject body{{"query", "query($owner:String!,$repo:String!" + declarations
                                 + "){repository(owner:$owner,name:$repo){" + fields + "}}"},
                            {"variables", variables}};
-    return "PATH=\"$PATH:$HOME/.local/bin:/usr/local/bin:/home/linuxbrew/.linuxbrew/bin:/c/Program Files/GitHub CLI\"\n"
-           "command -v gh >/dev/null || exit 0\n"
-           "gh api graphql --hostname github.com --input - 2>/dev/null <<'STACKNUDGE'\n"
-        + QJsonDocument(body).toJson(QJsonDocument::Compact) + "\nSTACKNUDGE\nexit 0\n";
+    return GitHubFeed::ghScript(body);
 }
 
 QHash<QString, PullRequest> Outcomes::parsePullRequests(const QByteArray &output, const QStringList &branches)

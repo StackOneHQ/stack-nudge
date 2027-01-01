@@ -4,6 +4,7 @@
 #include "eventlog.h"
 #include "eventserver.h"
 #include "eventstore.h"
+#include "githubwatch.h"
 #include "globalhotkey.h"
 #include "hookinstaller.h"
 #include "outcomeprobe.h"
@@ -34,7 +35,7 @@ class PanelController : public QObject
     Q_PROPERTY(SettingsModel *settings READ settings CONSTANT)
     Q_PROPERTY(QString page READ pageName NOTIFY pageChanged)
     Q_PROPERTY(int tab READ tab NOTIFY pageChanged)
-    Q_PROPERTY(QStringList tabs READ tabs CONSTANT)
+    Q_PROPERTY(QStringList tabs READ tabs NOTIFY tabsChanged)
     Q_PROPERTY(QString hotkeyLabel READ hotkeyLabel NOTIFY hotkeyChanged)
     Q_PROPERTY(QString muteLabel READ muteLabel NOTIFY muteChanged)
     Q_PROPERTY(QVariantList hints READ hints NOTIFY hintsChanged)
@@ -51,6 +52,10 @@ class PanelController : public QObject
     Q_PROPERTY(QVariantMap outcomes READ outcomes NOTIFY outcomesChanged)
     Q_PROPERTY(QVariantList tickets READ tickets NOTIFY outcomesChanged)
     Q_PROPERTY(int ticketIndex READ ticketIndex NOTIFY ticketIndexChanged)
+    Q_PROPERTY(QVariantList pullRequests READ pullRequests NOTIFY pullsChanged)
+    Q_PROPERTY(int pullIndex READ pullIndex NOTIFY pullIndexChanged)
+    // What the page says when there's nothing in it.
+    Q_PROPERTY(QString pullNote READ pullNote NOTIFY pullsChanged)
     Q_PROPERTY(bool menuOpen READ isMenuOpen NOTIFY menuChanged)
     Q_PROPERTY(QString menuTitle READ menuTitle NOTIFY menuChanged)
     Q_PROPERTY(QString menuNote READ menuNote NOTIFY menuChanged)
@@ -72,9 +77,10 @@ public:
     UsageProbe *usageProbe() { return &m_usage; }
     OutcomeProbe *outcomeProbe() { return &m_outcomes; }
     TokenHistory *tokenHistory() { return &m_tokens; }
-    QString pageName() const;
+    GitHubWatch *gitHub() { return &m_gitHub; }
+    QString pageName() const { return nameOf(m_page); }
     int tab() const;
-    QStringList tabs() const { return {"Events", "Sessions", "Usage", "Outcomes", "Settings"}; }
+    QStringList tabs() const;
     QString hotkeyLabel() const { return m_hotkeyLabel; }
     QString muteLabel() const;
     QVariantList hints() const;
@@ -90,6 +96,9 @@ public:
     QVariantMap outcomes() const;
     QVariantList tickets() const;
     int ticketIndex() const { return m_ticketIndex; }
+    QVariantList pullRequests() const;
+    int pullIndex() const { return m_pullIndex; }
+    QString pullNote() const;
     bool isMenuOpen() const { return !m_menuTitle.isEmpty(); }
     QString menuTitle() const { return m_menuTitle; }
     QString menuNote() const { return m_menuNote; }
@@ -103,6 +112,7 @@ public:
     Q_INVOKABLE void clickRow(int row);
     Q_INVOKABLE void clickCategory(int index);
     Q_INVOKABLE void clickMenu(int index);
+    Q_INVOKABLE void clickComment(int row, int comment);
 
     void show();
     void toggle();
@@ -121,6 +131,9 @@ signals:
     void graphChanged();
     void outcomesChanged();
     void ticketIndexChanged();
+    void tabsChanged();
+    void pullsChanged();
+    void pullIndexChanged();
     void menuChanged();
     void menuIndexChanged();
     void setupChanged();
@@ -133,6 +146,8 @@ private:
     struct TicketRow { QStringList branches; QString ticket; QString url; QVariantMap shown; };
     struct Reminder { QDateTime lastShown; int sent = 0; };
 
+    static QString nameOf(Keys::Page page);
+    QList<Keys::Page> tabPages() const;
     bool handleKey(const QKeyEvent &key);
     void perform(Keys::Action action);
     void performOnEvents(Keys::Action action);
@@ -141,6 +156,8 @@ private:
     void performOnUsage(Keys::Action action);
     void performOnOutcomes(Keys::Action action);
     void updateTickets();
+    void updatePulls();
+    void openLink(const QString &url);
     void offerRecent();
     void offerFolders();
     void chooseFromMenu();
@@ -160,10 +177,12 @@ private:
     void answer(EventServer::Reply reply);
     void openTerminal(const QUuid &id);
     void openSession(const AgentSession &session);
+    void openFeed(const QUuid &id);
     void snooze(int minutes);
     void toggleMute();
     bool isMuted() const { return m_mute.isActive(); }
     void receive(const NudgeEvent &event);
+    bool add(const NudgeEvent &event);
     void notify(const NudgeEvent &event, const QString &prefix = {});
     void toast(const QString &title, const QString &message, const QUuid &event = {});
     void remind();
@@ -187,6 +206,7 @@ private:
     UsageProbe m_usage;
     TokenHistory m_tokens;
     OutcomeProbe m_outcomes;
+    GitHubWatch m_gitHub;
     SessionLauncher m_launcher;
     ContextAlerts m_contexts;
     HookInstaller m_hooks;
@@ -205,6 +225,10 @@ private:
     int m_ticketIndex = 0;
     bool m_ticketsHidden = false;
     QList<TicketRow> m_tickets;
+    QList<GitHubFeed::Row> m_pulls;
+    int m_pullIndex = 0;
+    // Clearing a feed asks first; the next key answers.
+    bool m_confirmingClear = false;
     int m_usagePane = 0;
     int m_metric = 0;
     int m_graphWindow = 2;
@@ -232,6 +256,7 @@ private:
     QDateTime m_lastUsage;
     QDateTime m_lastTokens;
     QDateTime m_lastOutcomes;
+    QDateTime m_lastGitHub;
     QHash<QUuid, Reminder> m_reminders;
     // What a click on the toast now showing is about.
     QUuid m_toastEvent;

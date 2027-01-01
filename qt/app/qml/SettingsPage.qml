@@ -82,7 +82,8 @@ Item {
             }
         }
         PanelText {
-            visible: page.settings.categories[page.settings.category] === "Agents"
+            readonly property string category: page.settings.categories[page.settings.category]
+            visible: text !== ""
             x: 12
             width: parent.width - 24
             topPadding: 8
@@ -90,7 +91,10 @@ Item {
             maximumLineCount: 4
             color: "#808080"
             font.pixelSize: 12
-            text: page.settings.rows.length
+            text: category === "Integrations"
+                ? "GitHub is read with its gh tool, in Windows or WSL, where you've run gh auth login. StackNudge never sees your token. Activity is checked every 3 minutes."
+                : category !== "Agents" ? ""
+                : page.settings.rows.length
                 ? "Connecting adds StackNudge's hooks to the agent's settings, after saving a copy of the file. Sessions already open may need restarting. Agents in WSL show while it's running."
                 : "No Claude Code or Codex found. Agents in WSL show while it's running."
         }
