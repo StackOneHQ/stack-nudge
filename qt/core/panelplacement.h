@@ -23,7 +23,10 @@ QPoint position(std::optional<QPoint> saved, QSize size, const QList<QRect> &scr
 enum class Corner { TopLeft, TopRight, BottomLeft, BottomRight };
 QRect screenOf(const QRect &widget, const QList<QRect> &screens, const QRect &fallback);
 Corner nearestCorner(const QRect &widget, const QRect &screen);
-QPoint inCorner(Corner corner, QSize size, const QRect &screen);
+// Clear of what a maximized window has there: the minimize, maximize and close
+// buttons at the top, and a status bar at the bottom. `hiddenTaskbar` is the
+// height of one that slides up over the screen, or 0.
+QPoint inCorner(Corner corner, QSize size, const QRect &screen, int hiddenTaskbar = 0);
 QPoint inside(const QRect &widget, const QRect &screen);
 // "tl", as the config has it. Anything else is the top right.
 Corner cornerFrom(const QString &name);

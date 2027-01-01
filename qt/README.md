@@ -151,8 +151,8 @@ e.g. `https://linear.app/acme/issue/{key}`.
 **Settings → Appearance → Floating widget** shows a small pill while the panel is
 closed: the limit that runs out first as the inner ring, the longer one as the
 outer, and the running sessions in turn, or how many prompts are waiting. Click
-it to open the panel, or drag it; it snaps to the nearest corner unless **Snap to
-corners** is off. It's off by default, because sessions are then checked every 30
+it to open the panel, or drag it; it snaps to the nearest corner, clear of window
+buttons, status bars and a taskbar that hides, unless **Snap to corners** is off. It's off by default, because sessions are then checked every 30
 seconds all the time, in Windows and in distros that are running.
 
 Sounds and voices are Windows' own, so nothing is downloaded. Settings, Time &

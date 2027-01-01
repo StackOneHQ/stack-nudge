@@ -2,6 +2,7 @@
 
 #include "panelplacement.h"
 #include "startup.h"
+#include "taskbar.h"
 #include "terminalfocus.h"
 #include "toast.h"
 
@@ -265,12 +266,13 @@ void PanelController::placeWidget()
     const QVariant saved = m_state.value(widgetPositionKey);
     const QRect widget(saved.canConvert<QPoint>() ? saved.toPoint() : inCorner(corner, m_widget->size(), primary), m_widget->size());
     const QRect screen = screenOf(widget, freeScreens(), primary);
-    m_widget->setPosition(m_settings.flag("STACKNUDGE_COMPACT_SNAP") ? inCorner(corner, widget.size(), screen)
+    m_widget->setPosition(m_settings.flag("STACKNUDGE_COMPACT_SNAP") ? inCorner(corner, widget.size(), screen, Taskbar::hiddenHeight())
                                                                     : inside(widget, screen));
 }
 
 void PanelController::grabWidget()
 {
+    m_draggingWidget = true;
     m_widgetGrip = QCursor::pos() - m_widget->position();
 }
 
@@ -282,6 +284,7 @@ void PanelController::dragWidget()
 void PanelController::dropWidget()
 {
     using namespace PanelPlacement;
+    m_draggingWidget = false;
     const QRect widget = m_widget->geometry();
     m_state.setValue(widgetPositionKey, widget.topLeft());
     if (m_settings.flag("STACKNUDGE_COMPACT_SNAP")) {
@@ -1542,8 +1545,12 @@ void PanelController::tick()
             m_store.refreshAges();
         if (isMuted())
             emit muteChanged();
-        if (floating)
+        if (floating) {
             emit widgetChanged();
+            // The screen or the taskbar may have changed.
+            if (!m_draggingWidget)
+                placeWidget();
+        }
         remind();
     }
 }

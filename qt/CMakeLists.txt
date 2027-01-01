@@ -64,6 +64,7 @@ if(WIN32)
         app/sessionscanner.cpp app/sessionscanner.h
         app/speaker.cpp app/speaker.h
         app/startup.cpp app/startup.h
+        app/taskbar.cpp app/taskbar.h
         app/terminalfocus.cpp app/terminalfocus.h
         app/toast.cpp app/toast.h
         app/tokenhistory.cpp app/tokenhistory.h

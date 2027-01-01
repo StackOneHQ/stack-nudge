@@ -249,6 +249,7 @@ private:
     QPointer<QQuickWindow> m_window;
     QPointer<QQuickWindow> m_widget;
     QPoint m_widgetGrip;
+    bool m_draggingWidget = false;
 
     Keys::Page m_page = Keys::Page::Events;
     QString m_field;

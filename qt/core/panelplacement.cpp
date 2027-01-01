@@ -19,6 +19,9 @@ QPoint position(std::optional<QPoint> saved, QSize size, const QList<QRect> &scr
 
 namespace {
 constexpr int inset = 12;
+// The tallest title bars, browsers' among them, are 48 or so.
+constexpr int titleBar = 52;
+constexpr int statusBar = 36;
 }
 
 QRect screenOf(const QRect &widget, const QList<QRect> &screens, const QRect &fallback)
@@ -37,18 +40,20 @@ Corner nearestCorner(const QRect &widget, const QRect &screen)
                                                      : (left ? Corner::BottomLeft : Corner::BottomRight);
 }
 
-QPoint inCorner(Corner corner, QSize size, const QRect &screen)
+QPoint inCorner(Corner corner, QSize size, const QRect &screen, int hiddenTaskbar)
 {
     const bool left = corner == Corner::TopLeft || corner == Corner::BottomLeft;
     const bool top = corner == Corner::TopLeft || corner == Corner::TopRight;
     return {left ? screen.left() + inset : screen.left() + screen.width() - size.width() - inset,
-            top ? screen.top() + inset : screen.top() + screen.height() - size.height() - inset};
+            top ? screen.top() + titleBar
+                : screen.top() + screen.height() - size.height() - std::max(statusBar, hiddenTaskbar + inset)};
 }
 
 QPoint inside(const QRect &widget, const QRect &screen)
 {
-    const QPoint first = inCorner(Corner::TopLeft, widget.size(), screen);
-    const QPoint last = inCorner(Corner::BottomRight, widget.size(), screen);
+    const QRect free = screen.adjusted(inset, inset, -inset, -inset);
+    const QPoint first = free.topLeft();
+    const QPoint last = free.bottomRight() - QPoint(widget.width() - 1, widget.height() - 1);
     return {std::clamp(widget.x(), first.x(), std::max(first.x(), last.x())),
             std::clamp(widget.y(), first.y(), std::max(first.y(), last.y()))};
 }

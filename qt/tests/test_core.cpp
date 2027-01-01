@@ -1067,7 +1067,11 @@ git rev-parse main~1; git branch -qD gone
         QCOMPARE(screenOf({QPoint(-900, 20), size}, {main, left}, main), left);
         QCOMPARE(screenOf({QPoint(-900, 20), size}, {main}, main), main);
         QCOMPARE(nearestCorner({QPoint(100, 900), size}, main), Corner::BottomLeft);
-        QCOMPARE(inCorner(Corner::BottomRight, size, main), QPoint(1618, 974));
+        QCOMPARE(inCorner(Corner::TopRight, size, main), QPoint(1618, 52));
+        QCOMPARE(inCorner(Corner::BottomRight, size, main), QPoint(1618, 950));
+        // Above a taskbar that hides, too.
+        QCOMPARE(inCorner(Corner::BottomLeft, size, main, 48), QPoint(12, 926));
+        QCOMPARE(inCorner(Corner::TopLeft, size, main, 48), QPoint(12, 52));
         QCOMPARE(inside({QPoint(1900, -20), size}, main), QPoint(1618, 12));
         for (const Corner corner : {Corner::TopLeft, Corner::TopRight, Corner::BottomLeft, Corner::BottomRight})
             QCOMPARE(cornerFrom(cornerName(corner)), corner);
