@@ -1,6 +1,9 @@
 #include "wsl.h"
 
+#include <QDir>
+#include <QFileInfo>
 #include <QPointer>
+#include <QStandardPaths>
 #include <QTimer>
 
 #include <windows.h>
@@ -76,6 +79,32 @@ void Wsl::run(const QString &distro, const QByteArray &script, int timeoutMs, QO
     process->setProgram("wsl.exe");
     process->setArguments({"-d", distro, "--exec", "sh", "-s"});
     collect(process, homeOverride() + script, timeoutMs, std::move(done));
+}
+
+void Wsl::shell(const QString &distro, const QByteArray &script, int timeoutMs, QObject *context,
+                std::function<void(const QByteArray &)> done)
+{
+    if (!distro.isEmpty()) {
+        run(distro, script, timeoutMs, context, std::move(done));
+        return;
+    }
+    QStringList folders;
+    // …\\Git\\cmd\\git.exe or …\\Git\\bin\\git.exe, beside …\\Git\\bin\\sh.exe.
+    if (const QString git = QStandardPaths::findExecutable("git"); !git.isEmpty())
+        folders.append(QFileInfo(git).dir().filePath("../bin"));
+    folders.append(qEnvironmentVariable("ProgramFiles") + "/Git/bin");
+    folders.append(qEnvironmentVariable("LOCALAPPDATA") + "/Programs/Git/bin");
+    for (const QString &folder : folders) {
+        if (!QFileInfo::exists(folder + "/sh.exe"))
+            continue;
+        auto *process = new QProcess(context);
+        hideConsole(*process);
+        process->setProgram(QDir::cleanPath(folder + "/sh.exe"));
+        process->setArguments({"-s"});
+        collect(process, script, timeoutMs, std::move(done));
+        return;
+    }
+    done({});
 }
 
 QProcess *Wsl::command(const QString &distro, const QString &script, QObject *parent)

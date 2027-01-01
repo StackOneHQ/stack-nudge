@@ -89,6 +89,8 @@ Window {
             SessionsPage { anchors.fill: parent; visible: panel.controller.page === "sessions"; controller: panel.controller }
             UsagePage { anchors.fill: parent; visible: panel.controller.page === "usage" && !panel.controller.onGraph; controller: panel.controller }
             TokenGraph { anchors.fill: parent; visible: panel.controller.page === "usage" && panel.controller.onGraph; controller: panel.controller }
+            OutcomesOverview { anchors.fill: parent; visible: panel.controller.page === "outcomes" && !panel.controller.onTickets; controller: panel.controller }
+            TicketsPage { anchors.fill: parent; visible: panel.controller.page === "outcomes" && panel.controller.onTickets; controller: panel.controller }
             SettingsPage { anchors.fill: parent; visible: panel.controller.page === "settings"; controller: panel.controller }
             ChoiceMenu { x: 6; y: 4; visible: panel.controller.menuOpen; controller: panel.controller }
         }

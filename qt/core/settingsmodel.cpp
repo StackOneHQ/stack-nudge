@@ -39,6 +39,8 @@ const QList<Spec> &specs()
         {"Events", "STACKNUDGE_EVENTS_PER_SESSION", "Events per session", Spec::Choice, 5, {3, 5, 10, 20, 50}},
         {"Events", "STACKNUDGE_EVENT_HISTORY", "Keep a history", Spec::Toggle, 1},
         {"Events", "clear-history", "Clear history", Spec::Action},
+        {"Integrations", "STACKNUDGE_GITHUB", "GitHub pull requests, through gh", Spec::Toggle, 0},
+        {"Integrations", "STACKNUDGE_HIDE_SHIPPED", "Hide what has shipped", Spec::Toggle, 0},
         {"App", "config", "Open config file", Spec::Action},
         {"App", "website", "Open the project page", Spec::Action},
         {"App", "quit", "Quit StackNudge", Spec::Action},

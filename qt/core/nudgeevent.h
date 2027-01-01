@@ -18,6 +18,7 @@ struct NudgeEvent
     QString message;
     QString projectPath;
     QString sessionId;
+    QString distro;         // empty in Windows itself
     QDateTime timestamp;
     // The terminal hosting the agent, and the process that owns its tab.
     quint32 terminalPid = 0;

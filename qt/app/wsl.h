@@ -19,6 +19,11 @@ void runningDistros(QObject *context, std::function<void(const QStringList &)> d
 void run(const QString &distro, const QByteArray &script, int timeoutMs, QObject *context,
          std::function<void(const QByteArray &)> done);
 
+// The same for a place that may be Windows itself (an empty distro), where the
+// shell is the one Git for Windows brings. Nothing when Git isn't installed.
+void shell(const QString &distro, const QByteArray &script, int timeoutMs, QObject *context,
+           std::function<void(const QByteArray &)> done);
+
 // A process for `sh -c script` with its stdin free, not yet started.
 QProcess *command(const QString &distro, const QString &script, QObject *parent);
 

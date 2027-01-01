@@ -10,9 +10,10 @@ Sessions, Usage and Settings pages; connecting agents from Settings; starting at
 login. Agents can run in Windows or in WSL.
 
 Usage also graphs tokens over the last day, and Sessions can start and resume
-Claude Code, flag stalled sessions and warn when a context fills up.
+Claude Code, flag stalled sessions and warn when a context fills up. Outcomes
+shows what agents spent by ticket and branch, and how much of it shipped.
 
-**Not yet:** the Outcomes and PRs tabs, sounds, voice, the floating widget, extensions, Slack, MCP, an installer and updates.
+**Not yet:** the PRs tab and GitHub activity, choosing sounds, voice, the floating widget, extensions, Slack, MCP, an installer and updates.
 
 ## Building
 
@@ -71,7 +72,7 @@ its two arguments.
 | Key | On every page |
 |-----|--------|
 | `Ctrl+Alt+N` | Show the panel; hide it when it has focus |
-| `Ctrl+←` / `Ctrl+→`, `Ctrl+1`…`4` | Change tab |
+| `Ctrl+←` / `Ctrl+→`, `Ctrl+1`…`5` | Change tab |
 | `Ctrl+,` | Settings |
 | `↑ ↓`, `Ctrl+↑ ↓` | Move or scroll; first / last |
 | `Esc` | Cancel a text field or a recording, otherwise hide the panel |
@@ -100,6 +101,18 @@ its two arguments.
 | `↑ ↓`, `W` | On a graph: what it measures, and over how many hours |
 | `R` | Refresh |
 
+| Key | On Outcomes |
+|-----|--------|
+| `→` / `←` | From the overview to the tickets, and back |
+| `W` | On the overview, the last 24 hours, 7, 30 or 90 days |
+| `⏎` | On a ticket, open it, or its pull request |
+| `⌫` | On a ticket or branch, remove it from the list |
+
+A turn is recorded when it ends in a git repo; for repos in Windows that needs
+Git for Windows. **Settings → Integrations** adds pull requests, read through the
+`gh` CLI where the repo is. `STACKNUDGE_TICKET_URL` in the config links tickets,
+e.g. `https://linear.app/acme/issue/{key}`.
+
 `T` offers the folders of recent sessions, or the git checkouts directly under
 `STACKNUDGE_CHECKOUTS_ROOT` when the config sets it (`~/src` or `C:\src`).
 
@@ -110,8 +123,8 @@ it; `⏎` or `Space` changes a row, and on a value starts picking, when `←` an
 Clicking an event or a notification opens the terminal. It never approves.
 
 Settings are kept in `%USERPROFILE%\.stack-nudge\config`, in the macOS app's
-format, next to the history (`events.jsonl`) and session names
-(`sessions.json`).
+format, next to the history (`events.jsonl`), session names
+(`sessions.json`) and outcomes (`handoffs.jsonl`).
 
 Drag the panel by its header. It opens where you left it, including after a
 restart; the position is kept in `windows-state.ini` in the same folder.

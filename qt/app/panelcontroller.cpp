@@ -24,6 +24,35 @@ namespace {
 
 const QString positionKey = QStringLiteral("panel/position");
 constexpr int maxReminders = 3;
+constexpr int outcomeDays[] = {1, 7, 30, 90};
+
+QString statusColor(Outcomes::Status status)
+{
+    switch (status) {
+    case Outcomes::Status::Merged:      return "#9887ef";
+    case Outcomes::Status::Pushed:      return "#3987e5";
+    case Outcomes::Status::Committed:   return "#00a888";
+    case Outcomes::Status::NeedsReview: return "#f0994a";
+    case Outcomes::Status::Clean:       break;
+    }
+    return {};
+}
+
+QString pullLabel(const PullRequest &pull)
+{
+    const QString label = pull.state == PullRequest::State::Merged ? "merged #%1"
+        : pull.state == PullRequest::State::Closed ? "closed #%1" : pull.draft ? "draft #%1" : "PR #%1";
+    const QString checks = pull.state != PullRequest::State::Open ? QString()
+        : pull.checks == PullRequest::Checks::Passing ? QStringLiteral(" \u2713")
+        : pull.checks == PullRequest::Checks::Failing ? QStringLiteral(" \u2717 checks")
+        : pull.checks == PullRequest::Checks::Pending ? QStringLiteral(" \u2026") : QString();
+    return label.arg(pull.number) + checks;
+}
+
+QString counted(int count, const QString &noun)
+{
+    return QString::number(count) + u' ' + noun + (count == 1 ? "" : "s");
+}
 
 QVariantMap hint(const QString &label, const QString &key, bool available = true)
 {
@@ -39,7 +68,7 @@ QString capitalized(const QString &text)
 
 PanelController::PanelController(QObject *parent)
     : QObject(parent), m_config(Config::load()), m_settings(m_config), m_history(stackNudgeDir() + "/events.jsonl"),
-      m_sessions(stackNudgeDir() + "/sessions.json"),
+      m_sessions(stackNudgeDir() + "/sessions.json"), m_outcomes(stackNudgeDir() + "/handoffs.jsonl"),
       m_state(stackNudgeDir() + "/windows-state.ini", QSettings::IniFormat)
 {
     if (const QVariant saved = m_state.value(positionKey); saved.canConvert<QPoint>())
@@ -69,6 +98,12 @@ PanelController::PanelController(QObject *parent)
         m_store.refreshAges();
         checkContexts();
     });
+    connect(&m_outcomes, &OutcomeProbe::updated, this, &PanelController::updateTickets);
+    // What just finished may have moved its branch on.
+    connect(&m_outcomes, &OutcomeProbe::captured, this, [this] { m_lastOutcomes = {}; });
+    connect(this, &PanelController::outcomesChanged, this, &PanelController::hintsChanged);
+    connect(this, &PanelController::ticketIndexChanged, this, &PanelController::hintsChanged);
+    updateTickets();
     connect(&m_tokens, &TokenHistory::updated, this, &PanelController::graphChanged);
     connect(this, &PanelController::graphChanged, this, &PanelController::hintsChanged);
     connect(this, &PanelController::menuChanged, this, &PanelController::hintsChanged);
@@ -166,6 +201,7 @@ QString PanelController::pageName() const
     case Page::History:  return "history";
     case Page::Sessions: return "sessions";
     case Page::Usage:    return "usage";
+    case Page::Outcomes: return "outcomes";
     case Page::Settings: return "settings";
     }
     return {};
@@ -173,7 +209,8 @@ QString PanelController::pageName() const
 
 int PanelController::tab() const
 {
-    return m_page == Page::Sessions ? 1 : m_page == Page::Usage ? 2 : m_page == Page::Settings ? 3 : 0;
+    return m_page == Page::Sessions ? 1 : m_page == Page::Usage ? 2 : m_page == Page::Outcomes ? 3
+        : m_page == Page::Settings ? 4 : 0;
 }
 
 QVariantList PanelController::hints() const
@@ -226,6 +263,13 @@ QVariantList PanelController::hints() const
         }
         return {hint(tr("Scroll"), QStringLiteral("\u2191\u2193")), hint(tr("Refresh"), "R", !m_usage.isBusy()),
                 hint(tr("History"), right)};
+    case Page::Outcomes: {
+        if (!m_onTickets)
+            return {hint(tr("Scroll"), QStringLiteral("\u2191\u2193")), hint(tr("Window"), "W"), hint(tr("Tickets"), right)};
+        const bool linked = m_ticketIndex < m_tickets.size() && !m_tickets[m_ticketIndex].url.isEmpty();
+        return {hint(tr("Open"), enter, linked), hint(tr("Remove"), erase, !m_tickets.isEmpty()),
+                hint(tr("Overview"), left)};
+    }
     case Page::Settings:
         if (!m_settings.inRows())
             return {hint(tr("Open"), enter)};
@@ -239,8 +283,8 @@ QVariantList PanelController::hints() const
 
 void PanelController::openTab(int index)
 {
-    static constexpr Page pages[] = {Page::Events, Page::Sessions, Page::Usage, Page::Settings};
-    if (index >= 0 && index < 4)
+    static constexpr Page pages[] = {Page::Events, Page::Sessions, Page::Usage, Page::Outcomes, Page::Settings};
+    if (index >= 0 && index < int(std::size(pages)))
         openPage(pages[index]);
 }
 
@@ -250,6 +294,8 @@ void PanelController::openPage(Page page)
         cancelField();
     if (page == Page::Usage && m_page != page && std::exchange(m_usagePane, 0) != 0)
         emit graphChanged();
+    if (page == Page::Outcomes && m_page != page && std::exchange(m_onTickets, false))
+        emit outcomesChanged();
     if (page == Page::Settings && m_page != page)
         m_settings.leave();
     if (m_page == Page::History && page != m_page) {
@@ -276,6 +322,10 @@ void PanelController::clickRow(int row)
         m_history.setSelectedIndex(row);
     } else if (m_page == Page::Sessions) {
         m_sessions.setSelectedIndex(row);
+    } else if (m_page == Page::Outcomes) {
+        m_ticketIndex = row;
+        emit ticketIndexChanged();
+        performOnOutcomes(Action::Primary);
     } else if (m_page == Page::Settings) {
         // A second click on a value moves it on, since there's nothing to drag.
         const bool same = m_settings.inRows() && m_settings.row() == row && m_settings.isPicking();
@@ -409,6 +459,7 @@ bool PanelController::handleKey(const QKeyEvent &key)
     case Page::History:  action = Keys::history(key.key(), key.modifiers(), key.isAutoRepeat(), key.text()); break;
     case Page::Sessions: action = Keys::sessions(key.key(), key.modifiers(), key.isAutoRepeat()); break;
     case Page::Usage:    action = Keys::usage(key.key(), key.modifiers(), key.isAutoRepeat(), onGraph()); break;
+    case Page::Outcomes: action = Keys::outcomes(key.key(), key.modifiers(), key.isAutoRepeat(), m_onTickets); break;
     case Page::Settings:
         action = Keys::settings(key.key(), key.modifiers(), key.isAutoRepeat(), m_settings.inRows(), m_settings.isPicking());
         break;
@@ -446,6 +497,7 @@ void PanelController::perform(Action action)
     case Page::Sessions: performOnSessions(action); break;
     case Page::Settings: performOnSettings(action); break;
     case Page::Usage:    performOnUsage(action); break;
+    case Page::Outcomes: performOnOutcomes(action); break;
     case Page::History:
         if (action == Action::Back) {
             openPage(Page::Events);
@@ -479,7 +531,15 @@ void PanelController::move(Action action)
             m_metric = std::clamp(m_metric + delta, 0, UsageHistory::metricCount - 1);
             emit graphChanged();
         } else {
-            emit scrollUsage(direction, jump ? direction : 0);
+            emit scrollPage(direction, jump ? direction : 0);
+        }
+        break;
+    case Page::Outcomes:
+        if (m_onTickets) {
+            m_ticketIndex = std::clamp(m_ticketIndex + delta, 0, std::max(0, int(m_tickets.size()) - 1));
+            emit ticketIndexChanged();
+        } else {
+            emit scrollPage(direction, jump ? direction : 0);
         }
         break;
     case Page::Settings:
@@ -551,6 +611,135 @@ void PanelController::performOnSessions(Action action)
         break;
     default: break;
     }
+}
+
+void PanelController::performOnOutcomes(Action action)
+{
+    switch (action) {
+    case Action::CycleWindow: m_outcomeWindow = (m_outcomeWindow + 1) % int(std::size(outcomeDays)); break;
+    case Action::Enter:       m_onTickets = true; break;
+    case Action::Back:        m_onTickets = false; break;
+    case Action::Primary:
+        if (m_ticketIndex < m_tickets.size() && !m_tickets[m_ticketIndex].url.isEmpty()) {
+            QDesktopServices::openUrl(QUrl(m_tickets[m_ticketIndex].url));
+            hide();
+        }
+        return;
+    case Action::Dismiss:
+        if (m_ticketIndex < m_tickets.size()) {
+            m_outcomes.ledger().remove(m_tickets[m_ticketIndex].branches);
+            updateTickets();
+        }
+        return;
+    default: return;
+    }
+    emit outcomesChanged();
+}
+
+void PanelController::updateTickets()
+{
+    const Outcomes::State &state = m_outcomes.state();
+    const bool hideShipped = m_settings.flag("STACKNUDGE_HIDE_SHIPPED");
+    const QString link = m_config.text("STACKNUDGE_TICKET_URL");
+    const QString dot = QStringLiteral(" \u00B7 ");
+    m_tickets.clear();
+    m_ticketsHidden = false;
+    for (const Outcomes::Group &group : Outcomes::groups(m_outcomes.ledger().all())) {
+        if (hideShipped && group.isShipped(state)) {
+            m_ticketsHidden = true;
+            continue;
+        }
+        TicketRow header;
+        QList<TicketRow> rows;
+        int files = 0, insertions = 0, deletions = 0;
+        std::optional<Outcomes::Status> furthest;
+        for (const Outcomes::Branch &branch : group.branches) {
+            const auto status = state.of(branch.key);
+            const PullRequest pull = state.pulls.value(branch.key);
+            header.branches.append(branch.key);
+            if (header.url.isEmpty())
+                header.url = pull.url;
+            if (status && (!furthest || *status > *furthest))
+                furthest = status;
+            files += branch.files;
+            insertions += branch.insertions;
+            deletions += branch.deletions;
+            QStringList detail{counted(branch.sessions, "session")};
+            if (branch.tokens > 0)
+                detail.append(UsageHistory::countLabel(branch.tokens));
+            if (branch.files > 0)
+                detail.append(counted(branch.files, "file"));
+            rows.append({{branch.key}, {}, pull.url, QVariantMap{
+                {"branch", true}, {"label", branch.name}, {"detail", detail.join(dot)},
+                {"status", pull.number ? pullLabel(pull) : status && *status != Outcomes::Status::Clean
+                               ? Outcomes::statusLabel(*status) : QString()},
+                {"color", status ? statusColor(*status) : QString()}}});
+        }
+        QStringList detail{counted(group.sessions, "session")};
+        if (group.tokens > 0)
+            detail.append(tr("%1 tokens").arg(UsageHistory::countLabel(group.tokens)));
+        if (files > 0)
+            detail.append(counted(files, "file") + QStringLiteral(" +%1 \u2212%2").arg(insertions).arg(deletions));
+        detail.append(group.agents.join(", "));
+        if (group.isTicket)
+            detail.append(group.repos.join(", "));
+        if (group.isTicket && link.contains("{key}"))
+            header.url = QString(link).replace("{key}", group.label);
+        header.shown = {{"branch", false}, {"label", group.label}, {"detail", detail.join(dot)},
+                        {"status", furthest && *furthest != Outcomes::Status::Clean ? Outcomes::statusLabel(*furthest) : QString()},
+                        {"color", furthest ? statusColor(*furthest) : QString()}};
+        m_tickets.append(header);
+        m_tickets += rows;
+    }
+    m_ticketIndex = std::clamp(m_ticketIndex, 0, std::max(0, int(m_tickets.size()) - 1));
+    emit outcomesChanged();
+    emit ticketIndexChanged();
+}
+
+QVariantList PanelController::tickets() const
+{
+    QVariantList rows;
+    for (const TicketRow &row : m_tickets)
+        rows.append(row.shown);
+    return rows;
+}
+
+QVariantMap PanelController::outcomes() const
+{
+    const int days = outcomeDays[m_outcomeWindow];
+    const Outcomes::Summary summary =
+        Outcomes::summarize(m_outcomes.ledger().all(), m_outcomes.state(), days, QDateTime::currentDateTime());
+    const auto percent = [](qint64 part, qint64 whole) {
+        return QString::number(whole > 0 ? qRound(100.0 * part / whole) : 0) + u'%';
+    };
+    static const char *const names[] = {"shipped", "in flight", "abandoned"};
+    QVariantList buckets;
+    for (int i = 0; i < 3; ++i) {
+        if (const qint64 tokens = summary.byBucket[i])
+            buckets.append(QVariantMap{{"kind", i}, {"label", names[i]}, {"part", double(tokens) / summary.tokens},
+                                       {"value", UsageHistory::countLabel(tokens) + QStringLiteral(" \u00B7 ") + percent(tokens, summary.tokens)}});
+    }
+    const auto row = [](const QString &label, const QString &note, qint64 tokens, int kind = -1) {
+        return QVariantMap{{"label", label}, {"note", note}, {"value", UsageHistory::countLabel(tokens)}, {"kind", kind}};
+    };
+    QVariantList top, agents, models;
+    for (const Outcomes::Top &ticket : summary.top)
+        top.append(row(ticket.label, ticket.status && *ticket.status != Outcomes::Status::Clean
+                           ? Outcomes::statusLabel(*ticket.status) : QString(), ticket.tokens, int(ticket.bucket)));
+    for (const Outcomes::Share &agent : summary.agents)
+        agents.append(row(agent.label, tr("%1 shipped").arg(percent(agent.shipped, agent.tokens)), agent.tokens));
+    for (const Outcomes::Share &model : summary.models)
+        models.append(row(model.label, {}, model.tokens));
+    QVariantList sections{QVariantMap{{"title", tr("Most tokens")}, {"rows", top}},
+                          QVariantMap{{"title", tr("Agents")}, {"rows", agents}}};
+    if (!models.isEmpty())
+        sections.append(QVariantMap{{"title", tr("Models")}, {"rows", models}});
+    const QString window = days == 1 ? tr("Last 24 hours") : tr("Last %1 days").arg(days);
+    return {{"sessions", summary.sessions}, {"shipped", percent(summary.byBucket[0], summary.tokens)},
+            {"total", tr("%1 tokens \u00B7 %2 \u00B7 %3").arg(UsageHistory::countLabel(summary.tokens),
+                          counted(summary.sessions, "session"), counted(summary.tickets, "ticket"))},
+            {"window", window}, {"buckets", buckets}, {"sections", sections}, {"hidden", m_ticketsHidden},
+            {"note", tr("%1: nothing yet. When an agent finishes a turn in a git repo, what it spent and whether it shipped shows here.").arg(window)}};
 }
 
 // There's a graph for each agent that has a limit or has done anything today.
@@ -801,6 +990,9 @@ void PanelController::changeSetting(const QString &key)
         m_store.setMaxPerSession(m_settings.choice(key));
     if (key == "STACKNUDGE_STALLED_MIN")
         m_sessions.setStalledAfter(m_settings.choice(key));
+    if (key == "STACKNUDGE_GITHUB")
+        m_lastOutcomes = {};
+    updateTickets();
     emit usageChanged();
 }
 
@@ -959,6 +1151,10 @@ void PanelController::tick()
         m_lastTokens = now;
         m_tokens.refresh();
     }
+    if (visible && m_page == Page::Outcomes && !m_outcomes.isBusy() && due(m_lastOutcomes, 120)) {
+        m_lastOutcomes = now;
+        m_outcomes.refresh(m_settings.flag("STACKNUDGE_GITHUB"));
+    }
     const int pollSeconds = visible && m_page == Page::Usage ? 60 : m_settings.choice("STACKNUDGE_USAGE_POLL_MIN") * 60;
     if (m_settings.flag("STACKNUDGE_QUOTA_TRACKING") && due(m_lastUsage, pollSeconds)) {
         m_lastUsage = now;
@@ -982,6 +1178,10 @@ void PanelController::showSample(const QString &page)
     if (page == "graph") {
         openTab(2);
         performOnUsage(Action::StepForward);
+    }
+    if (page == "tickets") {
+        openTab(3);
+        performOnOutcomes(Action::Enter);
     }
     if (page == "resume") {
         openTab(1);
@@ -1070,6 +1270,8 @@ void PanelController::receive(const NudgeEvent &event)
     if (event.isBlocking)
         m_reminders.insert(event.id, {QDateTime::currentDateTime()});
     notify(event);
+    if (event.kind == NudgeEvent::Kind::Stop && !m_sample)
+        m_outcomes.capture(event.distro, event.projectPath, AgentSessions::canonicalAgent(event.agent), event.sessionId);
     // Its agent is up, so looking can't wake anything, and its context has
     // just grown.
     if (!m_sample && m_settings.choice("STACKNUDGE_CONTEXT_ALERT_THRESHOLD") > 0)

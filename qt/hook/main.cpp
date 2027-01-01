@@ -63,6 +63,8 @@ int main(int argc, char *argv[])
     }
 
     QJsonObject wire = payload.toWire(QDir::currentPath());
+    if (const QString distro = qEnvironmentVariable("WSL_DISTRO_NAME"); !distro.isEmpty())
+        wire.insert(QStringLiteral("wsl_distro"), distro);
     const TerminalProcesses terminal = findTerminalProcesses();
     if (terminal.terminal)
         wire.insert(QStringLiteral("terminal_pid"), qint64(terminal.terminal));

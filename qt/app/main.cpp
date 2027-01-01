@@ -2,6 +2,7 @@
 
 #include <QApplication>
 #include <QDir>
+#include <QFile>
 #include <QLocalSocket>
 #include <QQmlApplicationEngine>
 #include <QTimer>
@@ -26,10 +27,11 @@ bool handOffToRunningApp()
 }
 
 // Renders a page with sample data and exits:
-// --screenshot <file.png> [events|history|sessions|resume|usage|graph|settings].
+// --screenshot <file.png> [events|history|sessions|resume|usage|graph|outcomes|tickets|settings].
 void scheduleScreenshot(PanelController &controller, QQuickWindow *window, const QString &path, const QString &page)
 {
     controller.history()->clear();
+    QFile::remove(QDir::temp().filePath("stack-nudge-screenshot/handoffs.jsonl"));
     const auto add = [&controller](const char *json, int secondsAgo) {
         auto event = *NudgeEvent::parse(json);
         event.timestamp = QDateTime::currentDateTime().addSecs(-secondsAgo);
@@ -66,6 +68,23 @@ void scheduleScreenshot(PanelController &controller, QQuickWindow *window, const
             turns.claude.append({now.addSecs(-60 * minutes), {}, 20, 400 + (i * 977) % 5200, 90'000, 3'000});
     }
     controller.tokenHistory()->showSample(turns);
+    const auto did = [&now](const char *id, const char *agent, const char *repo, const char *branch, qint64 tokens, int files, int hours) {
+        Handoff h;
+        h.sessionId = id; h.agent = agent; h.distro = "Ubuntu"; h.repo = repo; h.branch = branch;
+        h.tokens = tokens; h.files = files; h.insertions = files * 31; h.deletions = files * 9;
+        h.model = h.agent == "codex" ? "gpt-5-codex" : "claude-opus-5";
+        h.updatedAt = now.addSecs(-3600 * hours);
+        return h;
+    };
+    const QList<Handoff> work{did("a", "claude", "/src/web-app", "eng-142/faster-checkout", 612'000, 0, 30),
+                              did("b", "codex", "/src/web-app", "eng-142/checkout-tests", 148'000, 3, 5),
+                              did("c", "claude", "/src/api", "eng-151/login", 274'000, 7, 1),
+                              did("d", "claude", "/src/docs", "typos", 41'000, 0, 50)};
+    Outcomes::State outcome;
+    outcome.status = {{work[1].branchKey(), Outcomes::Status::Committed}, {work[2].branchKey(), Outcomes::Status::NeedsReview},
+                      {work[3].branchKey(), Outcomes::Status::Merged}};
+    outcome.pulls = {{work[0].branchKey(), {88, "https://github.com/o/r/pull/88", PullRequest::State::Merged}}};
+    controller.outcomeProbe()->showSample(work, outcome);
     QTimer::singleShot(700, window, [window, path] {
         QCoreApplication::exit(window->grabWindow().save(path) ? 0 : 1);
     });

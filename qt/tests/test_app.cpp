@@ -2,6 +2,7 @@
 // live in a temporary folder and nothing is scanned or notified.
 
 #include "panelcontroller.h"
+#include "wsl.h"
 
 #include <QApplication>
 #include <QElapsedTimer>
@@ -39,7 +40,7 @@ private slots:
     void init()
     {
         qputenv("STACKNUDGE_HOME", m_home.path().toUtf8());
-        for (const char *file : {"config", "sessions.json", "events.jsonl", "windows-state.ini"})
+        for (const char *file : {"config", "sessions.json", "events.jsonl", "handoffs.jsonl", "windows-state.ini"})
             QFile::remove(m_home.filePath(file));
         m_panel = std::make_unique<PanelController>();
         m_engine = std::make_unique<QQmlApplicationEngine>();
@@ -72,7 +73,7 @@ private slots:
         QSignalSpy warnings(m_engine.get(), &QQmlEngine::warnings);
         press(Qt::Key_Left, Qt::ControlModifier);
         QCOMPARE(m_panel->pageName(), QString("events"));
-        for (const char *page : {"sessions", "usage", "settings", "settings"}) {
+        for (const char *page : {"sessions", "usage", "outcomes", "settings", "settings"}) {
             press(Qt::Key_Right, Qt::ControlModifier);
             QCOMPARE(m_panel->pageName(), QString(page));
         }
@@ -196,6 +197,36 @@ private slots:
         QCOMPARE(warnings.count(), 0);
     }
 
+    void outcomePanes()
+    {
+        QSignalSpy warnings(m_engine.get(), &QQmlEngine::warnings);
+        Handoff one;
+        one.sessionId = "s";
+        one.agent = "claude";
+        one.repo = "/src/app";
+        one.branch = "eng-7/one";
+        one.tokens = 1000;
+        one.updatedAt = QDateTime::currentDateTime();
+        Handoff two = one;
+        two.branch = "eng-7/two";
+        m_panel->outcomeProbe()->showSample({one, two}, {{{one.branchKey(), Outcomes::Status::Merged}}, {}});
+        press(Qt::Key_4, Qt::ControlModifier);
+        QCOMPARE(m_panel->pageName(), QString("outcomes"));
+        QCOMPARE(m_panel->outcomes()["shipped"].toString(), QString("50%"));
+        press(Qt::Key_Right);
+        QVERIFY(m_panel->onTickets());
+        QCOMPARE(m_panel->tickets().size(), 3);
+        press(Qt::Key_Down);
+        press(Qt::Key_Backspace);
+        QCOMPARE(m_panel->tickets().size(), 2);
+        // Nothing to open, so it stays.
+        press(Qt::Key_Return);
+        QVERIFY(m_window->isVisible());
+        press(Qt::Key_Left);
+        QVERIFY(!m_panel->onTickets());
+        QCOMPARE(warnings.count(), 0);
+    }
+
     void changingASetting()
     {
         press(Qt::Key_Comma, Qt::ControlModifier);
@@ -262,6 +293,25 @@ private slots:
                 qInfo() << session.distro << session.folder << session.title;
         });
         QTRY_VERIFY_WITH_TIMEOUT(answered, 15'000);
+
+        // STACKNUDGE_LIVE_REPO is "distro:folder:session id".
+        if (const QStringList live = qEnvironmentVariable("STACKNUDGE_LIVE_REPO").split(u':'); live.size() == 3) {
+            OutcomeProbe outcomes({});
+            QSignalSpy captured(&outcomes, &OutcomeProbe::captured);
+            outcomes.capture(live[0], live[1], "claude", live[2]);
+            QVERIFY(captured.wait(15'000));
+            outcomes.refresh(false);
+            QTRY_VERIFY_WITH_TIMEOUT(!outcomes.isBusy(), 30'000);
+            const Handoff work = outcomes.ledger().all().first();
+            qInfo() << work.repo << work.branch << work.model << work.tokens << work.files
+                    << Outcomes::statusLabel(outcomes.state().status.value(work.branchKey()));
+            QByteArray pulls;
+            Wsl::shell(live[0], Outcomes::pullRequestScript("cli/cli", {"trunk", "no-such-branch"}), 20'000, this,
+                       [&pulls](const QByteArray &output) { pulls = output + ' '; });
+            QTRY_VERIFY_WITH_TIMEOUT(!pulls.isEmpty(), 25'000);
+            QVERIFY(outcomes.state().status.contains(work.branchKey()));
+            QVERIFY2(pulls.contains("\"repository\":{\"b0\""), pulls.left(300));
+        }
 
         if (fakeHome.isEmpty())
             return;

@@ -9,7 +9,7 @@
 // stands in for ⌘ everywhere.
 namespace Keys {
 
-enum class Page { Events, History, Sessions, Usage, Settings };
+enum class Page { Events, History, Sessions, Usage, Outcomes, Settings };
 
 enum class Action {
     // Any page
@@ -56,6 +56,8 @@ std::optional<Action> history(int key, Qt::KeyboardModifiers modifiers, bool isR
 std::optional<Action> sessions(int key, Qt::KeyboardModifiers modifiers, bool isRepeat);
 // Panes side by side: the limits, which scroll, then a graph for each agent.
 std::optional<Action> usage(int key, Qt::KeyboardModifiers modifiers, bool isRepeat, bool onGraph = false);
+// An overview, which scrolls, and → of it the tickets.
+std::optional<Action> outcomes(int key, Qt::KeyboardModifiers modifiers, bool isRepeat, bool onTickets);
 // A menu takes every key while it's open.
 Action menu(int key, Qt::KeyboardModifiers modifiers, bool isRepeat);
 // `inRows` is false while the category list has the keyboard.

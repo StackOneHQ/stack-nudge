@@ -6,6 +6,7 @@
 #include "eventstore.h"
 #include "globalhotkey.h"
 #include "hookinstaller.h"
+#include "outcomeprobe.h"
 #include "sessionlauncher.h"
 #include "sessionscanner.h"
 #include "sessionstore.h"
@@ -46,6 +47,10 @@ class PanelController : public QObject
     // The Usage page's panes: the limits, then a graph for each agent.
     Q_PROPERTY(bool onGraph READ onGraph NOTIFY graphChanged)
     Q_PROPERTY(QVariantMap graph READ graph NOTIFY graphChanged)
+    Q_PROPERTY(bool onTickets READ onTickets NOTIFY outcomesChanged)
+    Q_PROPERTY(QVariantMap outcomes READ outcomes NOTIFY outcomesChanged)
+    Q_PROPERTY(QVariantList tickets READ tickets NOTIFY outcomesChanged)
+    Q_PROPERTY(int ticketIndex READ ticketIndex NOTIFY ticketIndexChanged)
     Q_PROPERTY(bool menuOpen READ isMenuOpen NOTIFY menuChanged)
     Q_PROPERTY(QString menuTitle READ menuTitle NOTIFY menuChanged)
     Q_PROPERTY(QString menuNote READ menuNote NOTIFY menuChanged)
@@ -65,10 +70,11 @@ public:
     SessionStore *sessions() { return &m_sessions; }
     SettingsModel *settings() { return &m_settings; }
     UsageProbe *usageProbe() { return &m_usage; }
+    OutcomeProbe *outcomeProbe() { return &m_outcomes; }
     TokenHistory *tokenHistory() { return &m_tokens; }
     QString pageName() const;
     int tab() const;
-    QStringList tabs() const { return {"Events", "Sessions", "Usage", "Settings"}; }
+    QStringList tabs() const { return {"Events", "Sessions", "Usage", "Outcomes", "Settings"}; }
     QString hotkeyLabel() const { return m_hotkeyLabel; }
     QString muteLabel() const;
     QVariantList hints() const;
@@ -80,6 +86,10 @@ public:
     QString usageNote() const;
     bool onGraph() const { return m_usagePane > 0; }
     QVariantMap graph() const;
+    bool onTickets() const { return m_onTickets; }
+    QVariantMap outcomes() const;
+    QVariantList tickets() const;
+    int ticketIndex() const { return m_ticketIndex; }
     bool isMenuOpen() const { return !m_menuTitle.isEmpty(); }
     QString menuTitle() const { return m_menuTitle; }
     QString menuNote() const { return m_menuNote; }
@@ -109,14 +119,18 @@ signals:
     void usageChanged();
     void noticeChanged();
     void graphChanged();
+    void outcomesChanged();
+    void ticketIndexChanged();
     void menuChanged();
     void menuIndexChanged();
     void setupChanged();
-    // The Usage page scrolls rather than selects. `edge` is -1 for the top, 1
+    // Some pages scroll rather than select. `edge` is -1 for the top, 1
     // for the bottom and 0 for a step of `delta` rows.
-    void scrollUsage(int delta, int edge);
+    void scrollPage(int delta, int edge);
 
 private:
+    // A ticket or repo, or one of its branches.
+    struct TicketRow { QStringList branches; QString ticket; QString url; QVariantMap shown; };
     struct Reminder { QDateTime lastShown; int sent = 0; };
 
     bool handleKey(const QKeyEvent &key);
@@ -125,6 +139,8 @@ private:
     void performOnSessions(Keys::Action action);
     void performOnSettings(Keys::Action action);
     void performOnUsage(Keys::Action action);
+    void performOnOutcomes(Keys::Action action);
+    void updateTickets();
     void offerRecent();
     void offerFolders();
     void chooseFromMenu();
@@ -170,6 +186,7 @@ private:
     SessionScanner m_scanner;
     UsageProbe m_usage;
     TokenHistory m_tokens;
+    OutcomeProbe m_outcomes;
     SessionLauncher m_launcher;
     ContextAlerts m_contexts;
     HookInstaller m_hooks;
@@ -183,6 +200,11 @@ private:
     QString m_fieldText;
     AgentSession m_renaming;
     bool m_recording = false;
+    bool m_onTickets = false;
+    int m_outcomeWindow = 1;
+    int m_ticketIndex = 0;
+    bool m_ticketsHidden = false;
+    QList<TicketRow> m_tickets;
     int m_usagePane = 0;
     int m_metric = 0;
     int m_graphWindow = 2;
@@ -209,6 +231,7 @@ private:
     QDateTime m_lastScan;
     QDateTime m_lastUsage;
     QDateTime m_lastTokens;
+    QDateTime m_lastOutcomes;
     QHash<QUuid, Reminder> m_reminders;
     // What a click on the toast now showing is about.
     QUuid m_toastEvent;

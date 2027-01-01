@@ -49,6 +49,7 @@ std::optional<NudgeEvent> NudgeEvent::parse(const QByteArray &line)
     event.message = json[QLatin1String("message")].toString();
     event.projectPath = json[QLatin1String("project_path")].toString();
     event.sessionId = json[QLatin1String("claude_session_id")].toString();
+    event.distro = json[QLatin1String("wsl_distro")].toString();
     const double at = json[QLatin1String("timestamp")].toDouble();
     event.timestamp = at > 0 ? QDateTime::fromMSecsSinceEpoch(qint64(at * 1000)) : QDateTime::currentDateTime();
     event.terminalPid = pidFrom(json[QLatin1String("terminal_pid")]);

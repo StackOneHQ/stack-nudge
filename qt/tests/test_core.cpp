@@ -7,6 +7,7 @@
 #include "hookpayload.h"
 #include "hooksetup.h"
 #include "keyactions.h"
+#include "outcomes.h"
 #include "panelplacement.h"
 #include "sessionlaunch.h"
 #include "sessionstore.h"
@@ -16,6 +17,7 @@
 
 #include <QJsonDocument>
 #include <QLocalSocket>
+#include <QProcess>
 #include <QSignalSpy>
 #include <QTemporaryDir>
 #include <QTest>
@@ -710,6 +712,145 @@ private slots:
         QCOMPARE(Keys::usage(Qt::Key_W, {}, false, false), Action::Swallow);
         QCOMPARE(Keys::usage(Qt::Key_W, {}, false, true), Action::CycleWindow);
         QCOMPARE(Keys::sessions(Qt::Key_O, {}, true), Action::Swallow);
+    }
+
+    void tickets()
+    {
+        QCOMPARE(Outcomes::ticketFor("eng-75/fix"), QString("ENG-75"));
+        QCOMPARE(Outcomes::ticketFor("fix/ENG-9-login"), QString("ENG-9"));
+        QCOMPARE(Outcomes::ticketFor("fix/utf-8"), QString());
+        QCOMPARE(Outcomes::ticketFor("wip", "fix(ENG-3): x"), QString("ENG-3"));
+    }
+
+    void ledgerAddsUpWork()
+    {
+        QTemporaryDir dir;
+        const QString path = dir.filePath("handoffs.jsonl");
+        const QDateTime now = QDateTime::currentDateTime();
+        Handoff h;
+        h.sessionId = "s";
+        h.agent = "claude";
+        h.repo = "/src";
+        h.branch = "b";
+        h.model = "opus";
+        h.updatedAt = now;
+        {
+            HandoffLedger ledger(path);
+            ledger.record(h, 50'000);
+            h.model.clear();
+            ledger.record(h, 80'000);
+            ledger.record(h, 75'000);   // noise
+            ledger.record(h, 10'000);   // compacted
+            ledger.record(h, 15'000);
+            h.branch = "c";
+            h.updatedAt = now.addDays(-91);
+            ledger.record(h, 1);
+        }
+        const HandoffLedger ledger(path, now);
+        QCOMPARE(ledger.all().size(), 1);
+        QCOMPARE(ledger.all()[0].tokens, 85'000);
+        QCOMPARE(ledger.all()[0].model, QString("opus"));
+        QCOMPARE(ledger.all()[0].branch, QString("b"));
+    }
+
+    void summaryCountsWhatShipped()
+    {
+        const QDateTime now = QDateTime::currentDateTime();
+        const auto work = [&now](const QString &branch, qint64 tokens, int daysAgo) {
+            Handoff h;
+            h.sessionId = branch;
+            h.agent = "claude";
+            h.repo = "/src/app";
+            h.branch = branch;
+            h.tokens = tokens;
+            h.updatedAt = now.addDays(-daysAgo);
+            return h;
+        };
+        const QList<Handoff> all{work("eng-1/a", 100, 0), work("eng-1/b", 300, 1), work("old", 600, 20)};
+        Outcomes::State state;
+        state.status = {{all[0].branchKey(), Outcomes::Status::Committed}, {all[2].branchKey(), Outcomes::Status::Committed}};
+        // Squash merged: git can't tell, GitHub can.
+        state.pulls = {{all[1].branchKey(), {5, "https://github.com/o/r/pull/5", PullRequest::State::Merged}}};
+        const auto week = Outcomes::summarize(all, state, 7, now);
+        QCOMPARE(week.tokens, 400);
+        QCOMPARE(week.byBucket[0], 300);
+        QCOMPARE(week.byBucket[1], 100);
+        QCOMPARE(week.tickets, 1);
+        QCOMPARE(week.top[0].status, Outcomes::Status::Merged);
+        QCOMPARE(Outcomes::summarize(all, state, 30, now).byBucket[2], 600);
+        const auto groups = Outcomes::groups(all);
+        QCOMPARE(groups.size(), 2);
+        QCOMPARE(groups[0].label, QString("ENG-1"));
+        QCOMPARE(groups[0].branches.size(), 2);
+        QVERIFY(!groups[0].isShipped(state));
+    }
+
+    void pullRequests()
+    {
+        const auto pulls = Outcomes::parsePullRequests(
+            R"({"data":{"repository":{"b0":{"nodes":[]},"b1":{"nodes":[{"number":7,"url":"https://github.com/o/r/pull/7","state":"OPEN","isDraft":true,"commits":{"nodes":[{"commit":{"statusCheckRollup":{"state":"FAILURE"}}}]}}]}}}})",
+            {"x", "y"});
+        QCOMPARE(pulls.size(), 1);
+        QVERIFY(pulls["y"].draft);
+        QCOMPARE(pulls["y"].checks, PullRequest::Checks::Failing);
+        QVERIFY(Outcomes::parsePullRequests("nope", {"x"}).isEmpty());
+        QVERIFY(Outcomes::pullRequestScript("o/r", {"a\"b"}).contains("\"b0\":\"a\\\"b\""));
+    }
+
+    // The scripts themselves, against a real repo.
+    void branchesInARealRepo()
+    {
+#ifdef Q_OS_WIN
+        const QString shell = qEnvironmentVariable("ProgramFiles") + "/Git/bin/sh.exe";
+#else
+        const QString shell = "/bin/sh";
+#endif
+        if (!QFile::exists(shell))
+            QSKIP("no shell");
+        const auto run = [&shell](const QByteArray &script) {
+            QProcess process;
+            process.start(shell, {"-s"});
+            process.write(script);
+            process.closeWriteChannel();
+            process.waitForFinished(30'000);
+            return process.readAllStandardOutput();
+        };
+        QTemporaryDir dir;
+        const QString repo = dir.filePath("it's");
+        QDir().mkpath(repo);
+        QByteArray setup = "cd '" + QString(repo).replace("'", "'\\''").toUtf8() + R"SH('
+export GIT_CONFIG_GLOBAL=/dev/null GIT_AUTHOR_NAME=t GIT_AUTHOR_EMAIL=t@example.com GIT_COMMITTER_NAME=t GIT_COMMITTER_EMAIL=t@example.com
+{ git init -q -b main; git remote add origin git@github.com:o/r.git
+c() { echo "$1" > "$1"; git add "$1"; git commit -qm "$1"; }
+c one; git checkout -qb merged; c two; git checkout -q main; git merge -q merged; c three
+git checkout -qb pushed; c four; git update-ref refs/remotes/origin/pushed HEAD
+git checkout -qb ahead; c five; git update-ref refs/remotes/origin/ahead HEAD~1
+git checkout -qb local; c "ENG-4: six"; git checkout -qb gone main~1; git checkout -qb dirty main; } >/dev/null 2>&1
+echo more >> one; echo new > seven
+git rev-parse main~1; git branch -qD gone
+)SH";
+        const QString old = QString::fromLatin1(run(setup)).trimmed();
+        const auto dirty = Outcomes::parseCapture(run(Outcomes::captureScript(repo, "claude", {})));
+        QVERIFY(dirty);
+        QCOMPARE(dirty->handoff.branch, QString("dirty"));
+        QCOMPARE(dirty->handoff.files, 2);
+        QCOMPARE(dirty->handoff.insertions, 1);
+
+        QList<Handoff> asked;
+        for (const char *branch : {"merged", "pushed", "ahead", "local", "gone", "dirty", "never"}) {
+            Handoff h = dirty->handoff;
+            h.branch = branch;
+            h.head = h.branch == "gone" ? old : h.branch == "dirty" ? dirty->handoff.head : QString();
+            asked.append(h);
+        }
+        const auto report = Outcomes::parseStatus(run(Outcomes::statusScript(asked)), asked);
+        using Outcomes::Status;
+        const QList<Status> expected{Status::Merged, Status::Pushed, Status::Committed, Status::Committed,
+                                     Status::Merged, Status::NeedsReview, Status::Clean};
+        for (int i = 0; i < asked.size(); ++i)
+            QVERIFY2(report.byBranch.value(asked[i].branchKey()) == expected[i], qPrintable(asked[i].branch));
+        QCOMPARE(report.remotes.values(), QStringList{"o/r"});
+        QVERIFY(!Outcomes::parseCapture(run(Outcomes::captureScript(dir.path(), "claude", {}))));
     }
 
     void panelOpensWhereItWasLeft()

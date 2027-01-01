@@ -11,7 +11,9 @@ Flickable {
 
     Connections {
         target: page.controller
-        function onScrollUsage(delta, edge) {
+        function onScrollPage(delta, edge) {
+            if (!page.visible)
+                return
             const bottom = Math.max(0, page.contentHeight - page.height)
             page.contentY = edge < 0 ? 0 : edge > 0 ? bottom : Math.max(0, Math.min(bottom, page.contentY + delta * 40))
         }

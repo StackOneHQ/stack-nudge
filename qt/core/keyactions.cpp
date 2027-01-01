@@ -140,6 +140,27 @@ std::optional<Keys::Action> Keys::usage(int key, Qt::KeyboardModifiers modifiers
     return Action::Swallow;
 }
 
+std::optional<Keys::Action> Keys::outcomes(int key, Qt::KeyboardModifiers modifiers, bool isRepeat, bool onTickets)
+{
+    modifiers = relevant(modifiers);
+    if (const auto move = movement(key, modifiers))
+        return move;
+    if (modifiers != Qt::NoModifier)
+        return std::nullopt;
+    if (isRepeat)
+        return Action::Swallow;
+    if (!onTickets) {
+        if (key == Qt::Key_W)
+            return Action::CycleWindow;
+        return key == Qt::Key_Right || isReturn(key) ? Action::Enter : Action::Swallow;
+    }
+    if (key == Qt::Key_Left)
+        return Action::Back;
+    if (key == Qt::Key_Backspace || key == Qt::Key_Delete)
+        return Action::Dismiss;
+    return isReturn(key) ? Action::Primary : Action::Swallow;
+}
+
 Keys::Action Keys::menu(int key, Qt::KeyboardModifiers modifiers, bool isRepeat)
 {
     modifiers = relevant(modifiers);
