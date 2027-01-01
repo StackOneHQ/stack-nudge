@@ -38,7 +38,7 @@ std::optional<Keys::Action> Keys::global(int key, Qt::KeyboardModifiers modifier
         return std::nullopt;
     }
     if (key == Qt::Key_Escape)
-        return focus.field ? Action::CancelField : Action::Hide;
+        return focus.field || focus.menu ? Action::CancelField : Action::Hide;
     if (focus.field && focus.fieldEmpty && key == Qt::Key_Backspace && modifiers == Qt::NoModifier)
         return Action::CancelField;
     if (modifiers == Qt::ControlModifier) {
@@ -118,17 +118,34 @@ std::optional<Keys::Action> Keys::sessions(int key, Qt::KeyboardModifiers modifi
     if (isReturn(key))      return Action::Primary;
     if (key == Qt::Key_N)   return Action::Rename;
     if (key == Qt::Key_M)   return Action::Mute;
+    if (key == Qt::Key_O)   return Action::Resume;
+    if (key == Qt::Key_T)   return Action::NewSession;
     return Action::Swallow;
 }
 
-std::optional<Keys::Action> Keys::usage(int key, Qt::KeyboardModifiers modifiers, bool isRepeat)
+std::optional<Keys::Action> Keys::usage(int key, Qt::KeyboardModifiers modifiers, bool isRepeat, bool onGraph)
 {
     modifiers = relevant(modifiers);
     if (const auto move = movement(key, modifiers))
         return move;
     if (modifiers != Qt::NoModifier)
         return std::nullopt;
-    return key == Qt::Key_R && !isRepeat ? Action::Refresh : Action::Swallow;
+    if (isRepeat)
+        return Action::Swallow;
+    if (key == Qt::Key_R)               return Action::Refresh;
+    if (key == Qt::Key_Right)           return Action::StepForward;
+    if (isReturn(key) && !onGraph)      return Action::StepForward;
+    if (key == Qt::Key_Left && onGraph) return Action::StepBack;
+    if (key == Qt::Key_W && onGraph)    return Action::CycleWindow;
+    return Action::Swallow;
+}
+
+Keys::Action Keys::menu(int key, Qt::KeyboardModifiers modifiers, bool isRepeat)
+{
+    modifiers = relevant(modifiers);
+    if (const auto move = movement(key, modifiers))
+        return *move;
+    return modifiers == Qt::NoModifier && isReturn(key) && !isRepeat ? Action::Primary : Action::Swallow;
 }
 
 std::optional<Keys::Action> Keys::settings(int key, Qt::KeyboardModifiers modifiers, bool isRepeat,

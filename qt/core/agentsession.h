@@ -3,6 +3,7 @@
 #include "nudgeevent.h"
 
 #include <QDateTime>
+#include <QHash>
 #include <QList>
 #include <QString>
 
@@ -34,6 +35,8 @@ struct AgentSession
 
     bool isFinished() const { return finishedAt.isValid(); }
     bool isDormant(const QDateTime &now) const;
+    // Says it's busy, but nothing has come of it for a while. 0 minutes is never.
+    bool isStalled(const QDateTime &now, int minutes) const;
     bool isSameProcess(const AgentSession &other) const { return pid == other.pid && distro == other.distro; }
     bool owns(const NudgeEvent &event) const;
 
@@ -58,6 +61,9 @@ bool applySidecar(AgentSession &session, const QByteArray &json);
 // Context size and model at the last turn, from the end of a transcript.
 void applyTranscript(AgentSession &session, const QByteArray &tail);
 
+// The same from the end of a Codex rollout.
+void applyRollout(AgentSession &session, const QByteArray &tail);
+
 // A shell script listing a distro's agents, and the parser for what it prints.
 QByteArray scanScript();
 QList<AgentSession> parseScan(const QByteArray &output, const QString &distro);
@@ -67,3 +73,15 @@ QList<AgentSession> reconcile(const QList<AgentSession> &previous, const QList<A
                               const QDateTime &now);
 
 }
+
+// Says when a session's context first passes a size, and again only after it
+// has been compacted or cleared.
+class ContextAlerts
+{
+public:
+    bool crossed(const QString &sessionId, qint64 tokens, qint64 threshold);
+
+private:
+    struct Seen { qint64 tokens = 0; bool told = false; };
+    QHash<QString, Seen> m_seen;
+};

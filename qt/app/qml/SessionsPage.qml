@@ -43,7 +43,7 @@ Item {
                 width: 10
                 height: 10
                 radius: 5
-                color: row.activity === "busy" ? "#e8c24a" : row.activity === "idle" ? "#5ac85a" : "transparent"
+                color: row.activity === "stalled" ? "#f0994a" : row.activity === "busy" ? "#e8c24a" : row.activity === "idle" ? "#5ac85a" : "transparent"
                 border.color: row.activity === "off" ? "#909090" : color
                 anchors { left: parent.left; leftMargin: 17; verticalCenter: title.verticalCenter }
             }
@@ -96,7 +96,7 @@ Item {
             PanelText {
                 id: status
                 text: row.status
-                color: "#808080"
+                color: row.activity === "stalled" ? "#f0994a" : "#808080"
                 font.pixelSize: 12
                 anchors { right: parent.right; rightMargin: 12; baseline: title.baseline }
             }
@@ -121,7 +121,7 @@ Item {
     PanelText {
         visible: list.count === 0
         anchors.centerIn: parent
-        text: page.controller.sessions.scanned ? "No agents running" : "Looking for agents\u2026"
+        text: page.controller.sessions.scanned ? "No agents running. Press T to start one." : "Looking for agents\u2026"
         color: "#808080"
         font.pixelSize: 14
     }

@@ -6,9 +6,11 @@
 #include "eventstore.h"
 #include "globalhotkey.h"
 #include "hookinstaller.h"
+#include "sessionlauncher.h"
 #include "sessionscanner.h"
 #include "sessionstore.h"
 #include "settingsmodel.h"
+#include "tokenhistory.h"
 #include "usageprobe.h"
 
 #include <QObject>
@@ -41,6 +43,14 @@ class PanelController : public QObject
     Q_PROPERTY(QString fieldText READ fieldText WRITE setFieldText NOTIFY fieldTextChanged)
     Q_PROPERTY(QVariantList usage READ usage NOTIFY usageChanged)
     Q_PROPERTY(QString usageNote READ usageNote NOTIFY usageChanged)
+    // The Usage page's panes: the limits, then a graph for each agent.
+    Q_PROPERTY(bool onGraph READ onGraph NOTIFY graphChanged)
+    Q_PROPERTY(QVariantMap graph READ graph NOTIFY graphChanged)
+    Q_PROPERTY(bool menuOpen READ isMenuOpen NOTIFY menuChanged)
+    Q_PROPERTY(QString menuTitle READ menuTitle NOTIFY menuChanged)
+    Q_PROPERTY(QString menuNote READ menuNote NOTIFY menuChanged)
+    Q_PROPERTY(QVariantList menuItems READ menuItems NOTIFY menuChanged)
+    Q_PROPERTY(int menuIndex READ menuIndex NOTIFY menuIndexChanged)
     Q_PROPERTY(QString notice READ notice NOTIFY noticeChanged)
     Q_PROPERTY(bool needsSetup READ needsSetup NOTIFY setupChanged)
 
@@ -55,24 +65,34 @@ public:
     SessionStore *sessions() { return &m_sessions; }
     SettingsModel *settings() { return &m_settings; }
     UsageProbe *usageProbe() { return &m_usage; }
+    TokenHistory *tokenHistory() { return &m_tokens; }
     QString pageName() const;
     int tab() const;
     QStringList tabs() const { return {"Events", "Sessions", "Usage", "Settings"}; }
     QString hotkeyLabel() const { return m_hotkeyLabel; }
     QString muteLabel() const;
     QVariantList hints() const;
-    bool canCancel() const { return m_recording || !m_field.isEmpty(); }
+    bool canCancel() const { return m_recording || isMenuOpen() || !m_field.isEmpty(); }
     QString field() const { return m_field; }
     QString fieldText() const { return m_fieldText; }
     void setFieldText(const QString &text);
     QVariantList usage() const;
     QString usageNote() const;
+    bool onGraph() const { return m_usagePane > 0; }
+    QVariantMap graph() const;
+    bool isMenuOpen() const { return !m_menuTitle.isEmpty(); }
+    QString menuTitle() const { return m_menuTitle; }
+    QString menuNote() const { return m_menuNote; }
+    QVariantList menuItems() const;
+    int menuIndex() const { return m_menuIndex; }
+    void showMenu(const QString &title, const QList<RecentSession> &choices, const QString &note);
     QString notice() const { return m_notice; }
     bool needsSetup() const { return m_needsSetup; }
 
     Q_INVOKABLE void openTab(int index);
     Q_INVOKABLE void clickRow(int row);
     Q_INVOKABLE void clickCategory(int index);
+    Q_INVOKABLE void clickMenu(int index);
 
     void show();
     void toggle();
@@ -88,6 +108,9 @@ signals:
     void fieldTextChanged();
     void usageChanged();
     void noticeChanged();
+    void graphChanged();
+    void menuChanged();
+    void menuIndexChanged();
     void setupChanged();
     // The Usage page scrolls rather than selects. `edge` is -1 for the top, 1
     // for the bottom and 0 for a step of `delta` rows.
@@ -101,6 +124,12 @@ private:
     void performOnEvents(Keys::Action action);
     void performOnSessions(Keys::Action action);
     void performOnSettings(Keys::Action action);
+    void performOnUsage(Keys::Action action);
+    void offerRecent();
+    void offerFolders();
+    void chooseFromMenu();
+    void closeMenu();
+    QStringList graphAgents() const;
     void move(Keys::Action action);
     void openPage(Keys::Page page);
     void openField(const QString &name, const QString &text);
@@ -123,6 +152,7 @@ private:
     void toast(const QString &title, const QString &message, const QUuid &event = {});
     void remind();
     void checkQuotas();
+    void checkContexts();
     void say(const QString &notice);
     void tick();
     void hide();
@@ -139,6 +169,9 @@ private:
     EventServer m_server;
     SessionScanner m_scanner;
     UsageProbe m_usage;
+    TokenHistory m_tokens;
+    SessionLauncher m_launcher;
+    ContextAlerts m_contexts;
     HookInstaller m_hooks;
     GlobalHotkey m_hotkey;
     QString m_hotkeyLabel;
@@ -150,6 +183,15 @@ private:
     QString m_fieldText;
     AgentSession m_renaming;
     bool m_recording = false;
+    int m_usagePane = 0;
+    int m_metric = 0;
+    int m_graphWindow = 2;
+    QString m_menuTitle;
+    QString m_menuNote;
+    QList<RecentSession> m_choices;
+    int m_menuIndex = 0;
+    // An answer for a menu that has been closed since is dropped.
+    int m_menuRequest = 0;
     // The key that closed a field may still be held; its repeats aren't meant
     // for the page behind.
     int m_ignoreRepeatsOf = 0;
@@ -166,6 +208,7 @@ private:
     QTimer m_noticeTimer;
     QDateTime m_lastScan;
     QDateTime m_lastUsage;
+    QDateTime m_lastTokens;
     QHash<QUuid, Reminder> m_reminders;
     // What a click on the toast now showing is about.
     QUuid m_toastEvent;

@@ -60,6 +60,8 @@ public:
     int count() const { return int(m_sessions.size()); }
     int liveCount() const;
     bool isScanned() const { return m_scanned; }
+    const QList<AgentSession> &sessions() const { return m_sessions; }
+    void setStalledAfter(int minutes);
 
     void update(const QList<AgentSession> &found, const QDateTime &now = QDateTime::currentDateTime());
     void markFinished(const AgentSession &session);
@@ -92,4 +94,5 @@ private:
     qint64 m_selectedPid = 0;
     QString m_selectedDistro;
     bool m_scanned = false;
+    int m_stalledMinutes = 0;
 };

@@ -110,8 +110,12 @@ QVariant SessionStore::data(const QModelIndex &index, int role) const
     case PathRole:    return session.displayPath();
     case StateRole:
         return session.isFinished() || session.isDormant(now) ? QStringLiteral("off")
+            : session.isStalled(now, m_stalledMinutes) ? QStringLiteral("stalled")
             : session.status == "busy" ? QStringLiteral("busy") : QStringLiteral("idle");
-    case StatusRole:  return session.statusLabel(now);
+    case StatusRole:
+        if (session.isStalled(now, m_stalledMinutes))
+            return QStringLiteral("stalled \u00B7 no output for %1 min").arg(session.lastActivity.secsTo(now) / 60);
+        return session.statusLabel(now);
     case ContextRole: return session.contextLabel();
     case MutedRole:   return isMuted(session);
     case FadedRole:   return session.isFinished() || session.isDormant(now);
@@ -163,6 +167,12 @@ void SessionStore::markFinished(const AgentSession &session)
         if (existing.isSameProcess(session))
             existing.finishedAt = QDateTime::currentDateTime();
     }
+    refresh();
+}
+
+void SessionStore::setStalledAfter(int minutes)
+{
+    m_stalledMinutes = minutes;
     refresh();
 }
 

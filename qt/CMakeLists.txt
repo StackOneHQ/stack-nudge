@@ -30,9 +30,11 @@ qt_add_library(nudge_core STATIC
     core/nudgeevent.cpp core/nudgeevent.h
     core/eventserver.cpp core/eventserver.h
     core/panelplacement.cpp core/panelplacement.h
+    core/sessionlaunch.cpp core/sessionlaunch.h
     core/sessionstore.cpp core/sessionstore.h
     core/settingsmodel.cpp core/settingsmodel.h
     core/usage.cpp core/usage.h
+    core/usagehistory.cpp core/usagehistory.h
 )
 target_include_directories(nudge_core PUBLIC core)
 target_link_libraries(nudge_core PUBLIC Qt6::Core Qt6::Network)
@@ -53,9 +55,11 @@ if(WIN32)
         app/hookinstaller.cpp app/hookinstaller.h
         app/panelcontroller.cpp app/panelcontroller.h
         app/processchain.cpp app/processchain.h
+        app/sessionlauncher.cpp app/sessionlauncher.h
         app/sessionscanner.cpp app/sessionscanner.h
         app/startup.cpp app/startup.h
         app/terminalfocus.cpp app/terminalfocus.h
+        app/tokenhistory.cpp app/tokenhistory.h
         app/usageprobe.cpp app/usageprobe.h
         app/wsl.cpp app/wsl.h
     )
@@ -64,7 +68,7 @@ if(WIN32)
     qt_add_qml_module(nudge_app URI StackNudge QML_FILES
         app/qml/Panel.qml app/qml/TabStrip.qml app/qml/KeyHint.qml app/qml/PanelText.qml
         app/qml/EventRow.qml app/qml/HistoryPane.qml app/qml/SessionsPage.qml app/qml/UsagePage.qml
-        app/qml/SettingsPage.qml)
+        app/qml/SettingsPage.qml app/qml/ChoiceMenu.qml app/qml/TokenGraph.qml)
     target_link_libraries(nudge_app PUBLIC
         nudge_core Qt6::Gui Qt6::Qml Qt6::Quick Qt6::Widgets ole32 oleaut32 uuid ntdll shell32)
 

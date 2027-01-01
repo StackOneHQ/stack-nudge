@@ -26,7 +26,7 @@ bool handOffToRunningApp()
 }
 
 // Renders a page with sample data and exits:
-// --screenshot <file.png> [events|history|sessions|usage|settings].
+// --screenshot <file.png> [events|history|sessions|resume|usage|graph|settings].
 void scheduleScreenshot(PanelController &controller, QQuickWindow *window, const QString &path, const QString &page)
 {
     controller.history()->clear();
@@ -59,6 +59,13 @@ void scheduleScreenshot(PanelController &controller, QQuickWindow *window, const
          {{"Current session", 62, now.addSecs(7200), 5 * 3600}, {"Current week (all models)", 23, now.addDays(3), 7 * 86400}}, {}, now},
         {"codex", "Ubuntu", "b", "me@example.com", "plus",
          {{"Current week", 86, now.addDays(1), 7 * 86400}}, {}, now.addSecs(-600)}});
+    UsageHistory::Turns turns;
+    for (int i = 0; i < 400; ++i) {
+        const int minutes = (i * i * 7 + i * 13) % 1400;
+        if (minutes % 400 < 230)
+            turns.claude.append({now.addSecs(-60 * minutes), {}, 20, 400 + (i * 977) % 5200, 90'000, 3'000});
+    }
+    controller.tokenHistory()->showSample(turns);
     QTimer::singleShot(700, window, [window, path] {
         QCoreApplication::exit(window->grabWindow().save(path) ? 0 : 1);
     });

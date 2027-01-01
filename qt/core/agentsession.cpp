@@ -51,6 +51,12 @@ bool AgentSession::isDormant(const QDateTime &now) const
     return !isFinished() && lastActivity.isValid() && lastActivity.secsTo(now) > dormantAfterSecs;
 }
 
+bool AgentSession::isStalled(const QDateTime &now, int minutes) const
+{
+    return minutes > 0 && !isFinished() && status == "busy" && lastActivity.isValid()
+        && lastActivity.secsTo(now) >= minutes * 60 && !isDormant(now);
+}
+
 bool AgentSession::owns(const NudgeEvent &event) const
 {
     if (AgentSessions::canonicalAgent(event.agent) != agent)
@@ -169,8 +175,38 @@ void AgentSessions::applyTranscript(AgentSession &session, const QByteArray &tai
     }
 }
 
+void AgentSessions::applyRollout(AgentSession &session, const QByteArray &tail)
+{
+    const QList<QByteArray> lines = tail.split('\n');
+    for (auto line = lines.crbegin(); line != lines.crend(); ++line) {
+        const QJsonObject payload = QJsonDocument::fromJson(*line).object()["payload"].toObject();
+        const QJsonObject last = payload["info"].toObject()["last_token_usage"].toObject();
+        // Reasoning isn't carried into the next turn.
+        const qint64 tokens = last["total_tokens"].toInteger() - last["reasoning_output_tokens"].toInteger();
+        if (session.contextTokens <= 0 && tokens > 0)
+            session.contextTokens = tokens;
+        if (session.model.isEmpty())
+            session.model = payload["model"].toString();
+    }
+}
+
+bool ContextAlerts::crossed(const QString &sessionId, qint64 tokens, qint64 threshold)
+{
+    constexpr qint64 compacted = 20'000;
+    if (sessionId.isEmpty() || tokens <= 0)
+        return false;
+    Seen &seen = m_seen[sessionId];
+    if (seen.tokens - tokens >= compacted)
+        seen.told = false;
+    seen.tokens = tokens;
+    if (threshold <= 0 || tokens < threshold)
+        return false;
+    return !std::exchange(seen.told, true);
+}
+
 // Tab-separated lines: H home; P pid, tty, folder, arguments split by \x1f;
-// then for that pid J, its session file, and U, recent turns split by \x1f.
+// then for that pid J, its session file, and U, recent turns split by \x1f; or
+// for Codex R, the id and last useful lines of the rollout it has open.
 QByteArray AgentSessions::scanScript()
 {
     return R"SH(
@@ -184,6 +220,17 @@ for p in /proc/[0-9]*; do
   case "$tty" in /dev/pts/*) ;; *) continue ;; esac
   pid=${p#/proc/}
   printf 'P\t%s\t%s\t%s\t%s\n' "$pid" "$tty" "$(readlink "$p/cwd" | tr '\t' ' ')" "$a"
+  case "$a" in *codex*)
+    for l in "$p"/fd/*; do
+      r=$(readlink "$l" 2>/dev/null)
+      case "$r" in */rollout-*.jsonl) ;; *) continue ;; esac
+      id=${r%.jsonl}; id=$(printf %s "$id" | tail -c 36)
+      printf 'R\t%s\t%s\t' "$pid" "$id"
+      tail -c 400000 "$r" | grep -E '"(token_count|turn_context)"' | tail -n 12 | tr '\n' '\037'
+      echo
+      break
+    done ;;
+  esac
   f="$d/sessions/$pid.json"
   [ -f "$f" ] || continue
   printf 'J\t%s\t' "$pid"; tr -d '\n' < "$f"; echo
@@ -203,7 +250,8 @@ QList<AgentSession> AgentSessions::parseScan(const QByteArray &output, const QSt
 {
     QList<AgentSession> sessions;
     QString home;
-    bool current = false;
+    qsizetype current = -1;
+    qint64 currentPid = 0;
     for (const QByteArray &line : output.split('\n')) {
         const QList<QByteArray> fields = line.split('\t');
         if (fields.size() < 2)
@@ -219,19 +267,25 @@ QList<AgentSession> AgentSessions::parseScan(const QByteArray &output, const QSt
             session.tty = QString::fromUtf8(fields[2]);
             session.path = QString::fromUtf8(fields[3]);
             // An npm install is two processes, node and the program it starts.
-            const bool repeated = std::any_of(sessions.cbegin(), sessions.cend(), [&](const AgentSession &other) {
-                return other.tty == session.tty && other.agent == session.agent;
-            });
-            current = !session.agent.isEmpty() && !repeated;
-            if (current)
+            // What the second says is about the first.
+            currentPid = session.pid;
+            current = session.agent.isEmpty() ? -1 : sessions.size();
+            for (qsizetype i = 0; i < sessions.size() && current >= 0; ++i) {
+                if (sessions[i].tty == session.tty && sessions[i].agent == session.agent)
+                    current = i;
+            }
+            if (current == sessions.size())
                 sessions.append(session);
-        } else if (current && fields.size() >= 3 && fields[1].toLongLong() == sessions.last().pid) {
+        } else if (current >= 0 && fields.size() >= 3 && fields[1].toLongLong() == currentPid) {
             const QByteArray rest = line.mid(fields[0].size() + fields[1].size() + 2);
-            if (fields[0] == "J" && !applySidecar(sessions.last(), rest)) {
-                sessions.removeLast();
-                current = false;
+            if (fields[0] == "J" && !applySidecar(sessions[current], rest)) {
+                sessions.removeAt(current);
+                current = -1;
             } else if (fields[0] == "U") {
-                applyTranscript(sessions.last(), QByteArray(rest).replace('\x1f', '\n'));
+                applyTranscript(sessions[current], QByteArray(rest).replace('\x1f', '\n'));
+            } else if (fields[0] == "R" && fields.size() >= 4) {
+                sessions[current].sessionId = QString::fromLatin1(fields[2]);
+                applyRollout(sessions[current], QByteArray(rest.mid(fields[2].size() + 1)).replace('\x1f', '\n'));
             }
         }
     }

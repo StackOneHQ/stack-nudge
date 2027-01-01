@@ -4,6 +4,7 @@
 #include "panelcontroller.h"
 
 #include <QApplication>
+#include <QElapsedTimer>
 #include <QQmlApplicationEngine>
 #include <QSignalSpy>
 #include <QTemporaryDir>
@@ -155,6 +156,46 @@ private slots:
         QCOMPARE(m_panel->pageName(), QString("events"));
     }
 
+    void menuOverSessions()
+    {
+        press(Qt::Key_2, Qt::ControlModifier);
+        m_panel->showMenu("Resume", {{"a", {}, "/src/one", "One", {}}, {"b", {}, "/src/two", "Two", {}}}, {});
+        press(Qt::Key_Down);
+        press(Qt::Key_Down);
+        QCOMPARE(m_panel->menuIndex(), 1);
+        // Keys of the page behind do nothing.
+        press(Qt::Key_N);
+        QVERIFY(m_panel->field().isEmpty());
+        press(Qt::Key_Escape);
+        QVERIFY(!m_panel->isMenuOpen());
+        QVERIFY(m_window->isVisible());
+        m_panel->showMenu("Resume", {}, "None");
+        press(Qt::Key_Return);
+        QVERIFY(m_panel->isMenuOpen());
+        press(Qt::Key_3, Qt::ControlModifier);
+        QVERIFY(!m_panel->isMenuOpen());
+        QCOMPARE(m_panel->pageName(), QString("usage"));
+    }
+
+    void graphPanes()
+    {
+        QSignalSpy warnings(m_engine.get(), &QQmlEngine::warnings);
+        m_panel->tokenHistory()->showSample({{{QDateTime::currentDateTime(), "r", 1, 200, 3, 4}}, {}});
+        press(Qt::Key_3, Qt::ControlModifier);
+        press(Qt::Key_Right);
+        QVERIFY(m_panel->onGraph());
+        QCOMPARE(m_panel->graph()["total"].toString(), QString("200"));
+        press(Qt::Key_Down);
+        QCOMPARE(m_panel->graph()["total"].toString(), QString("205"));
+        press(Qt::Key_W);
+        QCOMPARE(m_panel->graph()["hours"].toInt(), 6);
+        press(Qt::Key_Right);
+        QCOMPARE(m_panel->graph()["title"].toString(), QString("Claude"));
+        press(Qt::Key_Left);
+        QVERIFY(!m_panel->onGraph());
+        QCOMPARE(warnings.count(), 0);
+    }
+
     void changingASetting()
     {
         press(Qt::Key_Comma, Qt::ControlModifier);
@@ -200,6 +241,27 @@ private slots:
             for (const QuotaTier &tier : reading.tiers)
                 qInfo() << "   " << tier.name << tier.used << tier.resetLabel(QDateTime::currentDateTime());
         }
+
+        TokenHistory tokens;
+        tokens.refresh();
+        QTRY_VERIFY_WITH_TIMEOUT(tokens.hasAnswered(), 30'000);
+        QElapsedTimer second;
+        second.start();
+        const qsizetype turns = tokens.turns("codex").size();
+        QSignalSpy again(&tokens, &TokenHistory::updated);
+        tokens.refresh();
+        QTRY_VERIFY_WITH_TIMEOUT(!tokens.isBusy() && again.count() > 0, 30'000);
+        QVERIFY(tokens.turns("codex").size() <= turns + 50);
+        qInfo() << "reading again took" << second.elapsed() << "ms, next in" << tokens.secondsBetween() << "s";
+        qInfo() << "turns today" << tokens.turns("claude").size() << tokens.turns("codex").size();
+        SessionLauncher launcher;
+        bool answered = false;
+        launcher.findRecent([&answered](const QList<RecentSession> &found) {
+            answered = true;
+            for (const RecentSession &session : found.mid(0, 3))
+                qInfo() << session.distro << session.folder << session.title;
+        });
+        QTRY_VERIFY_WITH_TIMEOUT(answered, 15'000);
 
         if (fakeHome.isEmpty())
             return;

@@ -60,13 +60,18 @@ PanelController::PanelController(QObject *parent)
             [this](const QUuid &id) { m_server.reply(id, EventServer::Reply::Release); });
     m_store.setNamer([this](const NudgeEvent &event) { return m_sessions.nameFor(event); });
     m_store.setMaxPerSession(m_settings.choice("STACKNUDGE_EVENTS_PER_SESSION"));
+    m_sessions.setStalledAfter(m_settings.choice("STACKNUDGE_STALLED_MIN"));
 
     connect(&m_scanner, &SessionScanner::scanned, this, [this](const QList<AgentSession> &found) {
         // Not under a name being typed.
         if (m_field != "rename")
             m_sessions.update(found);
         m_store.refreshAges();
+        checkContexts();
     });
+    connect(&m_tokens, &TokenHistory::updated, this, &PanelController::graphChanged);
+    connect(this, &PanelController::graphChanged, this, &PanelController::hintsChanged);
+    connect(this, &PanelController::menuChanged, this, &PanelController::hintsChanged);
     connect(&m_sessions, &SessionStore::namesChanged, &m_store, &EventStore::refreshAges);
     connect(&m_usage, &UsageProbe::updated, this, [this] {
         emit usageChanged();
@@ -181,6 +186,8 @@ QVariantList PanelController::hints() const
         return {hint(tr("Press the new shortcut"), QStringLiteral("Ctrl+\u2026"))};
     if (m_field == "rename")
         return {hint(tr("Save"), enter)};
+    if (isMenuOpen())
+        return {hint(tr("Choose"), QStringLiteral("\u2191\u2193")), hint(tr("Open"), enter, !m_choices.isEmpty())};
 
     switch (m_page) {
     case Page::Events: {
@@ -205,10 +212,20 @@ QVariantList PanelController::hints() const
         const bool running = session && !session->isFinished();
         return {hint(tr("Open"), enter, running), hint(tr("Rename"), "N", session),
                 hint(session && m_sessions.isMuted(*session) ? tr("Unmute") : tr("Mute"), "M", session),
-                hint(tr("End"), "Ctrl+" + erase, running)};
+                hint(tr("End"), "Ctrl+" + erase, running),
+                hint(tr("Resume"), "O"), hint(tr("New"), "T")};
     }
     case Page::Usage:
-        return {hint(tr("Scroll"), QStringLiteral("\u2191\u2193")), hint(tr("Refresh"), "R", !m_usage.isBusy())};
+        if (onGraph()) {
+            const QStringList agents = graphAgents();
+            return {hint(tr("Measure"), QStringLiteral("\u2191\u2193")), hint(tr("Hours"), "W"),
+                    hint(tr("Refresh"), "R", !m_tokens.isBusy()),
+                    hint(m_usagePane == 1 ? tr("Limits") : capitalized(agents[m_usagePane - 2]), left),
+                    hint(m_usagePane < agents.size() ? capitalized(agents[m_usagePane]) : tr("Next"), right,
+                         m_usagePane < agents.size())};
+        }
+        return {hint(tr("Scroll"), QStringLiteral("\u2191\u2193")), hint(tr("Refresh"), "R", !m_usage.isBusy()),
+                hint(tr("History"), right)};
     case Page::Settings:
         if (!m_settings.inRows())
             return {hint(tr("Open"), enter)};
@@ -229,8 +246,10 @@ void PanelController::openTab(int index)
 
 void PanelController::openPage(Page page)
 {
-    if (!m_field.isEmpty() || m_recording)
+    if (canCancel())
         cancelField();
+    if (page == Page::Usage && m_page != page && std::exchange(m_usagePane, 0) != 0)
+        emit graphChanged();
     if (page == Page::Settings && m_page != page)
         m_settings.leave();
     if (m_page == Page::History && page != m_page) {
@@ -329,7 +348,7 @@ void PanelController::toggle()
 
 void PanelController::hide()
 {
-    if (!m_field.isEmpty() || m_recording)
+    if (canCancel())
         cancelField();
     if (m_window)
         m_window->hide();
@@ -350,7 +369,7 @@ bool PanelController::handleKey(const QKeyEvent &key)
         return true;
     m_ignoreRepeatsOf = 0;
 
-    const Keys::Focus focus{!m_field.isEmpty(), m_fieldText.isEmpty(), m_recording};
+    const Keys::Focus focus{!m_field.isEmpty(), m_fieldText.isEmpty(), m_recording, isMenuOpen()};
     if (const auto action = Keys::global(key.key(), key.modifiers(), focus)) {
         if (*action == Action::CancelField)
             m_ignoreRepeatsOf = key.key();
@@ -375,6 +394,10 @@ bool PanelController::handleKey(const QKeyEvent &key)
         }
         return enter;
     }
+    if (isMenuOpen() && Keys::tabNumber(key.key(), key.modifiers()) < 0) {
+        perform(Keys::menu(key.key(), key.modifiers(), key.isAutoRepeat()));
+        return true;
+    }
     if (const int tab = Keys::tabNumber(key.key(), key.modifiers()); tab >= 0) {
         openTab(tab);
         return true;
@@ -385,7 +408,7 @@ bool PanelController::handleKey(const QKeyEvent &key)
     case Page::Events:   action = Keys::events(key.key(), key.modifiers(), key.isAutoRepeat()); break;
     case Page::History:  action = Keys::history(key.key(), key.modifiers(), key.isAutoRepeat(), key.text()); break;
     case Page::Sessions: action = Keys::sessions(key.key(), key.modifiers(), key.isAutoRepeat()); break;
-    case Page::Usage:    action = Keys::usage(key.key(), key.modifiers(), key.isAutoRepeat()); break;
+    case Page::Usage:    action = Keys::usage(key.key(), key.modifiers(), key.isAutoRepeat(), onGraph()); break;
     case Page::Settings:
         action = Keys::settings(key.key(), key.modifiers(), key.isAutoRepeat(), m_settings.inRows(), m_settings.isPicking());
         break;
@@ -413,17 +436,16 @@ void PanelController::perform(Action action)
     case Action::JumpLast:     move(action); return;
     default: break;
     }
+    if (isMenuOpen()) {
+        if (action == Action::Primary)
+            chooseFromMenu();
+        return;
+    }
     switch (m_page) {
     case Page::Events:   performOnEvents(action); break;
     case Page::Sessions: performOnSessions(action); break;
     case Page::Settings: performOnSettings(action); break;
-    case Page::Usage:
-        if (action == Action::Refresh) {
-            m_lastUsage = QDateTime::currentDateTime();
-            m_usage.refresh();
-            emit hintsChanged();
-        }
-        break;
+    case Page::Usage:    performOnUsage(action); break;
     case Page::History:
         if (action == Action::Back) {
             openPage(Page::Events);
@@ -443,11 +465,23 @@ void PanelController::move(Action action)
     const int direction = action == Action::MoveUp || action == Action::JumpFirst ? -1 : 1;
     // Selections clamp, so a jump is a very long step.
     const int delta = jump ? direction * 1'000'000 : direction;
+    if (isMenuOpen()) {
+        m_menuIndex = std::clamp(m_menuIndex + delta, 0, std::max(0, int(m_choices.size()) - 1));
+        emit menuIndexChanged();
+        return;
+    }
     switch (m_page) {
     case Page::Events:   m_store.moveSelection(delta); break;
     case Page::History:  m_history.moveSelection(delta); break;
     case Page::Sessions: m_sessions.moveSelection(delta); break;
-    case Page::Usage:    emit scrollUsage(direction, jump ? direction : 0); break;
+    case Page::Usage:
+        if (onGraph()) {
+            m_metric = std::clamp(m_metric + delta, 0, UsageHistory::metricCount - 1);
+            emit graphChanged();
+        } else {
+            emit scrollUsage(direction, jump ? direction : 0);
+        }
+        break;
     case Page::Settings:
         // Jumping changes category from either side, as on the Mac.
         if (!m_settings.inRows() || jump)
@@ -489,6 +523,10 @@ void PanelController::performOnEvents(Action action)
 
 void PanelController::performOnSessions(Action action)
 {
+    if (action == Action::Resume)
+        offerRecent();
+    if (action == Action::NewSession)
+        offerFolders();
     if (!m_sessions.selected())
         return;
     const AgentSession session = *m_sessions.selected();
@@ -513,6 +551,170 @@ void PanelController::performOnSessions(Action action)
         break;
     default: break;
     }
+}
+
+// There's a graph for each agent that has a limit or has done anything today.
+QStringList PanelController::graphAgents() const
+{
+    QStringList agents;
+    for (const QString &agent : {QStringLiteral("claude"), QStringLiteral("codex")}) {
+        bool known = !m_tokens.turns(agent).isEmpty();
+        for (const UsageReading &reading : m_usage.readings())
+            known = known || reading.agent == agent;
+        if (known)
+            agents.append(agent);
+    }
+    return agents.isEmpty() ? QStringList{"claude"} : agents;
+}
+
+void PanelController::performOnUsage(Action action)
+{
+    const int pane = m_usagePane;
+    switch (action) {
+    case Action::StepForward: m_usagePane = std::min(m_usagePane + 1, int(graphAgents().size())); break;
+    case Action::StepBack:    m_usagePane = std::max(0, m_usagePane - 1); break;
+    case Action::CycleWindow: m_graphWindow = (m_graphWindow + 1) % int(std::size(UsageHistory::windows)); break;
+    case Action::Refresh:
+        if (onGraph()) {
+            m_lastTokens = {};
+        } else {
+            m_lastUsage = QDateTime::currentDateTime();
+            m_usage.refresh();
+        }
+        break;
+    default: return;
+    }
+    emit graphChanged();
+    if (onGraph() && (pane == 0 || action == Action::Refresh))
+        tick();
+}
+
+QVariantMap PanelController::graph() const
+{
+    const QString agent = graphAgents().value(std::max(0, m_usagePane - 1), "claude");
+    const auto metric = UsageHistory::Metric(m_metric);
+    const int hours = UsageHistory::windows[m_graphWindow];
+    const QDateTime now = QDateTime::currentDateTime();
+    const QList<UsageHistory::Bar> bars = UsageHistory::bars(m_tokens.turns(agent), metric, hours, now);
+    const qint64 seconds = hours * 3600 / UsageHistory::barCount;
+    qint64 total = 0;
+    qint64 peak = 0;
+    QVariantList shown;
+    for (const UsageHistory::Bar &bar : bars) {
+        total += bar.value;
+        peak = std::max(peak, bar.value);
+        shown.append(QVariantMap{{"value", bar.value},
+                                 {"label", QStringLiteral("%1\u2013%2 \u00B7 %3").arg(bar.start.toString("HH:mm"),
+                                      bar.start.addSecs(seconds).toString("HH:mm"), UsageHistory::countLabel(bar.value))}});
+    }
+    // Round hours, about six of them.
+    QVariantList ticks;
+    const qint64 first = bars.first().start.toSecsSinceEpoch();
+    const int every = hours / 6;
+    QDateTime tick(bars.first().start.date(), QTime(bars.first().start.time().hour(), 0));
+    for (; tick < now; tick = tick.addSecs(3600)) {
+        const double at = double(tick.toSecsSinceEpoch() - first) / (hours * 3600);
+        if (tick.time().hour() % every == 0 && at >= 0.02)
+            ticks.append(QVariantMap{{"label", tick.toString("HH:mm")}, {"at", at}});
+    }
+    return {{"title", capitalized(agent)}, {"metric", UsageHistory::metricLabel(metric)}, {"hours", hours},
+            {"total", UsageHistory::countLabel(total)}, {"peak", peak},
+            {"peakLabel", tr("%1 in %2 min").arg(UsageHistory::countLabel(peak)).arg(seconds / 60)},
+            {"bars", shown}, {"ticks", ticks},
+            {"note", m_tokens.hasAnswered() ? tr("Nothing in the last %1 hours").arg(hours) : tr("Reading transcripts\u2026")}};
+}
+
+void PanelController::showMenu(const QString &title, const QList<RecentSession> &choices, const QString &note)
+{
+    m_menuTitle = title;
+    m_choices = choices;
+    m_menuNote = note;
+    m_menuIndex = 0;
+    emit menuChanged();
+    emit menuIndexChanged();
+}
+
+void PanelController::closeMenu()
+{
+    ++m_menuRequest;
+    showMenu({}, {}, {});
+}
+
+QVariantList PanelController::menuItems() const
+{
+    const QDateTime now = QDateTime::currentDateTime();
+    QVariantList items;
+    for (const RecentSession &choice : m_choices) {
+        items.append(QVariantMap{{"label", NudgeEvent::projectName(choice.folder)},
+                                 {"detail", choice.title.isEmpty() ? choice.folder : choice.title},
+                                 {"note", choice.at.isValid() ? EventStore::ageLabel(choice.at, now)
+                                          : choice.distro.isEmpty() ? QStringLiteral("Windows") : choice.distro}});
+    }
+    return items;
+}
+
+void PanelController::offerRecent()
+{
+    const QString title = tr("Resume a session");
+    const int request = ++m_menuRequest;
+    showMenu(title, {}, tr("Looking\u2026"));
+    m_launcher.findRecent([this, request, title](const QList<RecentSession> &found) {
+        if (request != m_menuRequest)
+            return;
+        QStringList running;
+        for (const AgentSession &session : m_sessions.sessions()) {
+            if (!session.isFinished())
+                running.append(session.sessionId);
+        }
+        showMenu(title, SessionLaunch::offer(found, running, 15), tr("No sessions to resume"));
+    });
+}
+
+void PanelController::offerFolders()
+{
+    const QString title = tr("Start Claude Code in");
+    const int request = ++m_menuRequest;
+    showMenu(title, {}, tr("Looking\u2026"));
+    const QString root = m_config.text("STACKNUDGE_CHECKOUTS_ROOT");
+    if (!root.isEmpty()) {
+        m_launcher.findRepos(root, [this, request, title, root](const QList<RecentSession> &found) {
+            if (request == m_menuRequest)
+                showMenu(title, found, tr("No git checkouts in %1").arg(root));
+        });
+        return;
+    }
+    // Without a folder of checkouts, wherever you've worked lately.
+    m_launcher.findRecent([this, request, title](const QList<RecentSession> &found) {
+        if (request != m_menuRequest)
+            return;
+        QList<RecentSession> folders;
+        for (const RecentSession &session : SessionLaunch::offer(found, {}, 80)) {
+            const bool known = std::any_of(folders.cbegin(), folders.cend(), [&session](const RecentSession &other) {
+                return other.folder == session.folder && other.distro == session.distro;
+            });
+            if (!known)
+                folders.append({{}, session.distro, session.folder, {}, {}});
+        }
+        showMenu(title, folders, tr("Nowhere yet. Set STACKNUDGE_CHECKOUTS_ROOT to the folder your projects are in."));
+    });
+}
+
+void PanelController::chooseFromMenu()
+{
+    if (m_menuIndex >= m_choices.size())
+        return;
+    const RecentSession choice = m_choices[m_menuIndex];
+    closeMenu();
+    if (m_launcher.open(choice))
+        hide();
+    else
+        say(tr("Couldn't open a terminal."));
+}
+
+void PanelController::clickMenu(int index)
+{
+    m_menuIndex = index;
+    chooseFromMenu();
 }
 
 void PanelController::performOnSettings(Action action)
@@ -559,6 +761,8 @@ void PanelController::commitField()
 
 void PanelController::cancelField()
 {
+    if (isMenuOpen())
+        closeMenu();
     if (std::exchange(m_recording, false))
         setHotkey();
     // Cleared while it's still the filter, so the list comes back whole.
@@ -595,6 +799,8 @@ void PanelController::changeSetting(const QString &key)
 {
     if (key == "STACKNUDGE_EVENTS_PER_SESSION")
         m_store.setMaxPerSession(m_settings.choice(key));
+    if (key == "STACKNUDGE_STALLED_MIN")
+        m_sessions.setStalledAfter(m_settings.choice(key));
     emit usageChanged();
 }
 
@@ -716,6 +922,17 @@ void PanelController::checkQuotas()
     }
 }
 
+void PanelController::checkContexts()
+{
+    const int thresholdK = m_settings.choice("STACKNUDGE_CONTEXT_ALERT_THRESHOLD");
+    for (const AgentSession &session : m_sessions.sessions()) {
+        if (session.isFinished() || !m_contexts.crossed(session.sessionId, session.contextTokens, thresholdK * 1000))
+            continue;
+        if (m_settings.flag("STACKNUDGE_BANNER") && !isMuted() && !m_sessions.isMuted(session))
+            toast(tr("%1 \u00B7 context is filling up").arg(m_sessions.displayName(session)), session.contextLabel());
+    }
+}
+
 void PanelController::say(const QString &notice)
 {
     m_notice = notice;
@@ -738,6 +955,10 @@ void PanelController::tick()
         m_lastScan = now;
         m_scanner.scan();
     }
+    if (visible && onGraph() && m_page == Page::Usage && !m_tokens.isBusy() && due(m_lastTokens, m_tokens.secondsBetween())) {
+        m_lastTokens = now;
+        m_tokens.refresh();
+    }
     const int pollSeconds = visible && m_page == Page::Usage ? 60 : m_settings.choice("STACKNUDGE_USAGE_POLL_MIN") * 60;
     if (m_settings.flag("STACKNUDGE_QUOTA_TRACKING") && due(m_lastUsage, pollSeconds)) {
         m_lastUsage = now;
@@ -758,6 +979,17 @@ void PanelController::showSample(const QString &page)
     openTab(int(tabs().indexOf(capitalized(page))));
     if (page == "history")
         openPage(Page::History);
+    if (page == "graph") {
+        openTab(2);
+        performOnUsage(Action::StepForward);
+    }
+    if (page == "resume") {
+        openTab(1);
+        const QDateTime now = QDateTime::currentDateTime();
+        showMenu(tr("Resume a session"), {{{}, "Ubuntu", "/src/web-app", "Speed up the checkout page", now.addSecs(-5400)},
+                                          {{}, "Ubuntu", "/src/api", "Fix the flaky login test", now.addDays(-1)},
+                                          {{}, {}, "C:\\src\\infra", "Move the backups to the new bucket", now.addDays(-3)}}, {});
+    }
     show();
 }
 
@@ -838,6 +1070,10 @@ void PanelController::receive(const NudgeEvent &event)
     if (event.isBlocking)
         m_reminders.insert(event.id, {QDateTime::currentDateTime()});
     notify(event);
+    // Its agent is up, so looking can't wake anything, and its context has
+    // just grown.
+    if (!m_sample && m_settings.choice("STACKNUDGE_CONTEXT_ALERT_THRESHOLD") > 0)
+        m_scanner.scan();
 }
 
 void PanelController::notify(const NudgeEvent &event, const QString &prefix)

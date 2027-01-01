@@ -9,9 +9,10 @@ terminal, on the right tab in Windows Terminal; the Events (with history),
 Sessions, Usage and Settings pages; connecting agents from Settings; starting at
 login. Agents can run in Windows or in WSL.
 
-**Not yet:** the Outcomes and PRs tabs, token history graphs, starting and
-resuming sessions, context and stalled alerts, sounds, voice, the floating
-widget, extensions, Slack, MCP, an installer and updates.
+Usage also graphs tokens over the last day, and Sessions can start and resume
+Claude Code, flag stalled sessions and warn when a context fills up.
+
+**Not yet:** the Outcomes and PRs tabs, sounds, voice, the floating widget, extensions, Slack, MCP, an installer and updates.
 
 ## Building
 
@@ -91,8 +92,18 @@ its two arguments.
 | `N` | Rename |
 | `M` | Mute or unmute its notifications |
 | `Ctrl+⌫` | End it |
+| `O` / `T` | Resume a recent Claude Code session / start one in a folder. `↑ ↓` and `⏎` choose, `Esc` closes the menu |
 
-On Usage, `R` refreshes. In Settings, `→` or `⏎` opens a category and `←` leaves
+| Key | On Usage |
+|-----|--------|
+| `→` / `←` | From the limits to a graph for each agent, and back |
+| `↑ ↓`, `W` | On a graph: what it measures, and over how many hours |
+| `R` | Refresh |
+
+`T` offers the folders of recent sessions, or the git checkouts directly under
+`STACKNUDGE_CHECKOUTS_ROOT` when the config sets it (`~/src` or `C:\src`).
+
+In Settings, `→` or `⏎` opens a category and `←` leaves
 it; `⏎` or `Space` changes a row, and on a value starts picking, when `←` and
 `→` step through it.
 

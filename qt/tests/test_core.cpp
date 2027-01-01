@@ -8,9 +8,11 @@
 #include "hooksetup.h"
 #include "keyactions.h"
 #include "panelplacement.h"
+#include "sessionlaunch.h"
 #include "sessionstore.h"
 #include "settingsmodel.h"
 #include "usage.h"
+#include "usagehistory.h"
 
 #include <QJsonDocument>
 #include <QLocalSocket>
@@ -301,7 +303,7 @@ private slots:
         QCOMPARE(Keys::sessions(Key_M, NoModifier, true), Action::Swallow);
         QCOMPARE(Keys::usage(Key_R, NoModifier, false), Action::Refresh);
         QCOMPARE(Keys::usage(Key_R, NoModifier, true), Action::Swallow);
-        QCOMPARE(Keys::usage(Key_Return, NoModifier, false), Action::Swallow);
+        QCOMPARE(Keys::usage(Key_Return, NoModifier, false), Action::StepForward);
         QCOMPARE(Keys::history(Key_M, NoModifier, false, "m"), Action::TypeInFilter);
         QCOMPARE(Keys::history(Key_Left, NoModifier, false, {}), Action::Back);
         QCOMPARE(Keys::history(Key_Right, NoModifier, false, {}), Action::Swallow);
@@ -590,6 +592,124 @@ private slots:
         QCOMPARE(triggered.count(), 0);
         settings.activate();
         QCOMPARE(triggered.count(), 1);
+    }
+
+    void tokensAreCountedOncePerRequest()
+    {
+        const QByteArray claude =
+            R"({"type":"assistant","timestamp":"2026-07-01T10:02:00.000Z","requestId":"r1","message":{"usage":{"input_tokens":5,"output_tokens":10,"cache_read_input_tokens":900,"cache_creation_input_tokens":30}}})" "\n"
+            R"({"type":"assistant","timestamp":"2026-07-01T10:02:05.000Z","requestId":"r1","message":{"usage":{"input_tokens":5,"output_tokens":70,"cache_read_input_tokens":900,"cache_creation_input_tokens":30}}})" "\n"
+            R"({"type":"user","timestamp":"2026-07-01T10:03:00.000Z","message":{"content":"\"usage\""}})" "\n{cut";
+        const auto turns = UsageHistory::collapse(UsageHistory::parseClaude(claude));
+        QCOMPARE(turns.size(), 1);
+        QCOMPARE(turns[0].output, 70);
+        // The script's lines say the same.
+        const auto scanned = UsageHistory::parseScan("C\t2026-07-01T10:02:00.000Z\tr1\t5\t10\t900\t30\n"
+                                                     "C\t2026-07-01T10:02:05.000Z\tr1\t5\t70\t900\t30\n"
+                                                     "X\t2026-07-01T10:02:05.000Z\t\t7\t8\t9\t0\njunk\n");
+        QCOMPARE(UsageHistory::collapse(scanned.claude)[0].output, 70);
+        QCOMPARE(scanned.codex.size(), 1);
+
+        const QByteArray count = R"({"timestamp":"2026-07-01T10:00:00.000Z","payload":{"type":"token_count","info":{"total_token_usage":{"total_tokens":150},"last_token_usage":{"input_tokens":100,"cached_input_tokens":60,"output_tokens":50,"reasoning_output_tokens":20,"total_tokens":150}}}})" "\n";
+        const auto codex = UsageHistory::parseCodex(count + count);
+        QCOMPARE(codex.size(), 1);
+        qint64 total = -1;
+        QCOMPARE(UsageHistory::parseCodex(count, &total).size(), 1);
+        QCOMPARE(UsageHistory::parseCodex(count, &total).size(), 0);
+        QCOMPARE(codex[0].input, 40);
+        QCOMPARE(codex[0].output, 50);
+
+        using Metric = UsageHistory::Metric;
+        const QDateTime now = QDateTime::fromString("2026-07-01T10:12:00Z", Qt::ISODate);
+        const auto bars = UsageHistory::bars(turns, Metric::WithoutCacheReads, 6, now);
+        QCOMPARE(bars.size(), 72);
+        QCOMPARE(bars[69].value, 105);
+        QCOMPARE(bars[71].value, 0);
+        QCOMPARE(UsageHistory::bars(turns, Metric::InputAndCache, 6, now)[69].value, 935);
+        QCOMPARE(UsageHistory::bars(turns, Metric::Turns, 6, now.addDays(1))[69].value, 0);
+        QCOMPARE(UsageHistory::countLabel(1'240), QString("1.2K"));
+        QCOMPARE(UsageHistory::countLabel(999'960), QString("1.0M"));
+    }
+
+    void sessionsToResume()
+    {
+        const QString a = "11111111-2222-3333-4444-555555555555";
+        const QString b = "11111111-2222-3333-4444-666666666666";
+        const QByteArray head = R"({"type":"user","cwd":"/src/app","message":{"content":"<command-name>x"}})" "\x1f"
+                                R"({"type":"user","cwd":"/src/app","message":{"content":[{"type":"text","text":"fix  the\nlogin"}]}})" "\x1f";
+        const QByteArray output = "F\t1000\t" + a.toLatin1() + "\nH\t" + head + "\nT\t\n"
+            "F\t2000\t" + b.toLatin1() + "\nH\t" + head + "\nT\t" R"({"type":"ai-title","aiTitle":"Old"})" "\x1f"
+            R"({"type":"ai-title","aiTitle":"Login"})" "\n"
+            "F\t3000\t--help\nH\t" + head + "\nT\t\n"
+            "F\t3000\t" + a.toLatin1() + "\nH\t" R"({"type":"user","cwd":"/x","entrypoint":"sdk-cli"})" "\nT\t\n";
+        const auto sessions = SessionLaunch::parseRecent(output, "Ubuntu");
+        QCOMPARE(sessions.size(), 2);
+        QCOMPARE(sessions[0].title, QString("fix the login"));
+        QCOMPARE(sessions[1].title, QString("Login"));
+        QCOMPARE(SessionLaunch::offer(sessions, {}, 15)[0].id, b);
+        QCOMPARE(SessionLaunch::offer(sessions, {b}, 15).size(), 1);
+
+        QVERIFY(SessionLaunch::terminalArguments("Ubuntu", "/src/a;b", a).contains("/src/a\\;b"));
+        QVERIFY(SessionLaunch::terminalArguments("Ubuntu", "/src", a).last().contains("claude --resume " + a));
+        // Windows Terminal would take one for the end of the command.
+        QVERIFY(!SessionLaunch::terminalArguments("Ubuntu", "/src", a).last().contains(';'));
+        QCOMPARE(SessionLaunch::terminalArguments({}, "C:\\src").last(), QString("claude"));
+        QVERIFY(SessionLaunch::reposScript("/it's").startsWith("root='/it'\\''s'"));
+    }
+
+    void contextAlertsOncePerFill()
+    {
+        ContextAlerts alerts;
+        QVERIFY(!alerts.crossed("s", 90'000, 100'000));
+        QVERIFY(alerts.crossed("s", 110'000, 100'000));
+        QVERIFY(!alerts.crossed("s", 130'000, 100'000));
+        QVERIFY(!alerts.crossed("s", 125'000, 100'000));
+        QVERIFY(!alerts.crossed("s", 20'000, 100'000));
+        QVERIFY(alerts.crossed("s", 101'000, 100'000));
+        QVERIFY(!alerts.crossed("t", 900'000, 0));
+        QVERIFY(!alerts.crossed({}, 900'000, 1000));
+    }
+
+    void stalledSessions()
+    {
+        const QDateTime now = QDateTime::currentDateTime();
+        AgentSession session{1, {}, "claude", "/src"};
+        session.status = "busy";
+        session.lastActivity = now.addSecs(-25 * 60);
+        QVERIFY(session.isStalled(now, 20));
+        QVERIFY(!session.isStalled(now, 30));
+        QVERIFY(!session.isStalled(now, 0));
+        session.status = "idle";
+        QVERIFY(!session.isStalled(now, 20));
+    }
+
+    void codexContextComesFromItsRollout()
+    {
+        // npm's node, then the program it starts, which has the file open.
+        const auto sessions = AgentSessions::parseScan(
+            "H\t/home/me\nP\t10\t/dev/pts/1\t/src\tnode\x1f/usr/bin/codex\nP\t11\t/dev/pts/1\t/src\t/opt/codex\n"
+            "R\t11\t11111111-2222-3333-4444-555555555555\t"
+            R"({"type":"turn_context","payload":{"model":"gpt-5"}})" "\x1f"
+            R"({"payload":{"type":"token_count","info":{"last_token_usage":{"total_tokens":5000,"reasoning_output_tokens":1000}}}})" "\x1f\n", "Ubuntu");
+        QCOMPARE(sessions.size(), 1);
+        QCOMPARE(sessions[0].pid, 10);
+        QCOMPARE(sessions[0].contextTokens, 4000);
+        QCOMPARE(sessions[0].model, QString("gpt-5"));
+        QCOMPARE(sessions[0].sessionId, QString("11111111-2222-3333-4444-555555555555"));
+    }
+
+    void menuAndGraphKeys()
+    {
+        using Keys::Action;
+        QCOMPARE(Keys::global(Qt::Key_Escape, {}, {false, false, false, true}), Action::CancelField);
+        QCOMPARE(Keys::menu(Qt::Key_Return, {}, false), Action::Primary);
+        QCOMPARE(Keys::menu(Qt::Key_Return, {}, true), Action::Swallow);
+        QCOMPARE(Keys::menu(Qt::Key_Backspace, Qt::ControlModifier, false), Action::Swallow);
+        QCOMPARE(Keys::usage(Qt::Key_Left, {}, false, false), Action::Swallow);
+        QCOMPARE(Keys::usage(Qt::Key_Left, {}, false, true), Action::StepBack);
+        QCOMPARE(Keys::usage(Qt::Key_W, {}, false, false), Action::Swallow);
+        QCOMPARE(Keys::usage(Qt::Key_W, {}, false, true), Action::CycleWindow);
+        QCOMPARE(Keys::sessions(Qt::Key_O, {}, true), Action::Swallow);
     }
 
     void panelOpensWhereItWasLeft()

@@ -29,9 +29,9 @@ enum class Action {
     // History
     FocusFilter, TypeInFilter,
     // Sessions
-    Rename, Kill,
+    Rename, Kill, Resume, NewSession,
     // Usage
-    Refresh,
+    Refresh, CycleWindow,
     // Settings
     StepBack, StepForward,
 };
@@ -42,6 +42,7 @@ struct Focus
     bool field = false;         // a text field
     bool fieldEmpty = false;
     bool recording = false;     // a shortcut is being recorded
+    bool menu = false;          // a menu is open over the page
 };
 
 // Offered every key first, before a text field. nullopt passes it on.
@@ -53,7 +54,10 @@ int tabNumber(int key, Qt::KeyboardModifiers modifiers);
 std::optional<Action> events(int key, Qt::KeyboardModifiers modifiers, bool isRepeat);
 std::optional<Action> history(int key, Qt::KeyboardModifiers modifiers, bool isRepeat, const QString &text);
 std::optional<Action> sessions(int key, Qt::KeyboardModifiers modifiers, bool isRepeat);
-std::optional<Action> usage(int key, Qt::KeyboardModifiers modifiers, bool isRepeat);
+// Panes side by side: the limits, which scroll, then a graph for each agent.
+std::optional<Action> usage(int key, Qt::KeyboardModifiers modifiers, bool isRepeat, bool onGraph = false);
+// A menu takes every key while it's open.
+Action menu(int key, Qt::KeyboardModifiers modifiers, bool isRepeat);
 // `inRows` is false while the category list has the keyboard.
 std::optional<Action> settings(int key, Qt::KeyboardModifiers modifiers, bool isRepeat, bool inRows, bool picking);
 

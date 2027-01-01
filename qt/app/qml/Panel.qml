@@ -87,8 +87,10 @@ Window {
             }
             HistoryPane { anchors.fill: parent; visible: panel.controller.page === "history"; controller: panel.controller }
             SessionsPage { anchors.fill: parent; visible: panel.controller.page === "sessions"; controller: panel.controller }
-            UsagePage { anchors.fill: parent; visible: panel.controller.page === "usage"; controller: panel.controller }
+            UsagePage { anchors.fill: parent; visible: panel.controller.page === "usage" && !panel.controller.onGraph; controller: panel.controller }
+            TokenGraph { anchors.fill: parent; visible: panel.controller.page === "usage" && panel.controller.onGraph; controller: panel.controller }
             SettingsPage { anchors.fill: parent; visible: panel.controller.page === "settings"; controller: panel.controller }
+            ChoiceMenu { x: 6; y: 4; visible: panel.controller.menuOpen; controller: panel.controller }
         }
 
         Rectangle {
