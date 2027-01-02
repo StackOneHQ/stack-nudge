@@ -4,6 +4,14 @@ All notable changes to stack-nudge are documented in this file.
 
 The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html). Pre-1.0, breaking changes bump the **minor** version.
 
+## [2.16.1](https://github.com/StackOneHQ/stack-nudge/compare/v2.16.0...v2.16.1) (2027-01-02)
+
+
+### Bug Fixes
+
+* **build:** ship the voice engine's licences and source ([#340](https://github.com/StackOneHQ/stack-nudge/issues/340)) ([169c8fc](https://github.com/StackOneHQ/stack-nudge/commit/169c8fc5272d72f2cfea8768f378df9a0e1c9bd2))
+* **voice:** read translated phrases in their own language ([#339](https://github.com/StackOneHQ/stack-nudge/issues/339)) ([a988c33](https://github.com/StackOneHQ/stack-nudge/commit/a988c3376e2bf3ed24224739d461e1a79c0293f8))
+
 ## [2.16.0](https://github.com/StackOneHQ/stack-nudge/compare/v2.15.0...v2.16.0) (2026-12-24)
 
 
