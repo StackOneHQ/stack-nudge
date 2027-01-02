@@ -4,7 +4,7 @@
 #include <QString>
 
 // Our entries in an agent's hooks file. Port of the parts of
-// panel/HookManifest.swift the Windows app needs; the hooks are the ones
+// panel/HookManifest.swift this app needs; the hooks are the ones
 // hook-manifest.json lists, and pi's extension.
 namespace HookSetup {
 
@@ -28,8 +28,9 @@ QByteArray disconnected(const QByteArray &file, const QString &agent);
 // all ours, and disconnecting removes it.
 bool isWholeFile(const QString &agent);
 
-// The program for a shell, with what WSL needs in front of it.
-QString windowsProgram(const QString &exe);
+// The program for a shell on this computer, and for one in WSL, with what that
+// needs in front of it.
+QString localProgram(const QString &exe);
 QString wslProgram(const QString &exe);
 
 }

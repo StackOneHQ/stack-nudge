@@ -31,11 +31,12 @@ struct NudgeEvent
     QString message;
     QString projectPath;
     QString sessionId;
-    QString distro;         // empty in Windows itself
+    QString distro;         // empty on this computer itself
     QDateTime timestamp;
     // The terminal hosting the agent, and the process that owns its tab.
     quint32 terminalPid = 0;
     quint32 tabPid = 0;
+    QString tty;            // the tab's, except in Windows
     // A hook is waiting on its connection for the answer. Cleared when the
     // connection drops, since nothing is left to read a decision.
     bool isBlocking = false;

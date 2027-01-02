@@ -253,9 +253,15 @@ std::optional<HotkeySpec> HotkeySpec::parse(const QString &spec)
     const QStringList parts = spec.toLower().split(QLatin1Char('+'));
     for (const QString &raw : parts) {
         const QString part = raw.trimmed();
-        if (part == QLatin1String("ctrl") || part == QLatin1String("control")
-            || part == QLatin1String("cmd") || part == QLatin1String("command"))
+        // On a Mac, Qt calls ⌘ Control and the Control key Meta.
+        if (part == QLatin1String("cmd") || part == QLatin1String("command"))
             parsed.modifiers |= Qt::ControlModifier;
+        else if (part == QLatin1String("ctrl") || part == QLatin1String("control"))
+#ifdef Q_OS_MACOS
+            parsed.modifiers |= Qt::MetaModifier;
+#else
+            parsed.modifiers |= Qt::ControlModifier;
+#endif
         else if (part == QLatin1String("alt") || part == QLatin1String("opt") || part == QLatin1String("option"))
             parsed.modifiers |= Qt::AltModifier;
         else if (part == QLatin1String("shift"))
@@ -286,10 +292,17 @@ std::optional<HotkeySpec> HotkeySpec::fromKey(int key, Qt::KeyboardModifiers mod
 QString HotkeySpec::label() const
 {
     QStringList parts;
+#ifdef Q_OS_MACOS
+    if (modifiers & Qt::ControlModifier) parts << QStringLiteral("Cmd");
+    if (modifiers & Qt::MetaModifier)    parts << QStringLiteral("Ctrl");
+    if (modifiers & Qt::AltModifier)     parts << QStringLiteral("Opt");
+    if (modifiers & Qt::ShiftModifier)   parts << QStringLiteral("Shift");
+#else
     if (modifiers & Qt::ControlModifier) parts << QStringLiteral("Ctrl");
     if (modifiers & Qt::AltModifier)     parts << QStringLiteral("Alt");
     if (modifiers & Qt::ShiftModifier)   parts << QStringLiteral("Shift");
     if (modifiers & Qt::MetaModifier)    parts << QStringLiteral("Win");
+#endif
     parts << QString(QChar(key));
     return parts.join(QLatin1Char('+'));
 }

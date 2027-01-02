@@ -31,7 +31,7 @@ QString command(const QString &program, const QString &agent, const Hook &hook)
 {
     // Gemini runs hooks with PowerShell on Windows, where a quoted path on its
     // own is only text.
-    const bool needsCall = program.startsWith(u'"') && (agent == "gemini" || agent == "antigravity");
+    const bool needsCall = program.startsWith(u'"') && program.mid(2, 1) == ":" && (agent == "gemini" || agent == "antigravity");
     return (needsCall ? "& " : "") + program + u' ' + agent + u' ' + QLatin1String(hook.argument);
 }
 
@@ -40,7 +40,7 @@ QString command(const QString &program, const QString &agent, const Hook &hook)
 bool isOurs(const QString &command, const QString &agent)
 {
     static const QRegularExpression pattern(
-        "^(?:& )?(?:WSLENV=\"[^\"]*\" )?(['\"]?)[^'\"|;&<>]*stack-nudge-hook\\.exe\\1 (\\S+) [a-z]+$");
+        "^(?:& )?(?:WSLENV=\"[^\"]*\" )?(['\"]?)[^'\"|;&<>]*stack-nudge-hook(?:\\.exe)?\\1 (\\S+) [a-z]+$");
     return pattern.match(command).captured(2) == agent;
 }
 
@@ -105,8 +105,8 @@ QByteArray extension(const QString &program)
     // cmd takes an unquoted / for an option.
     const QString quoted = program.startsWith(u'"') || program.startsWith("WSLENV=") ? program : u'"' + program + u'"';
     const QByteArray command = QJsonDocument(QJsonArray{quoted + " pi stop"}).toJson(QJsonDocument::Compact);
-    return R"TS(// Tells StackNudge when pi is done. Made by stack-nudge for Windows, which
-// replaces it: changes here are lost.
+    return R"TS(// Tells StackNudge when pi is done. Made by stack-nudge, which replaces it:
+// changes here are lost.
 import type { ExtensionAPI } from "@earendil-works/pi-coding-agent";
 import { spawn } from "node:child_process";
 import { basename } from "node:path";
@@ -214,7 +214,7 @@ bool HookSetup::isWholeFile(const QString &agent)
 }
 
 // Forward slashes: agents on Windows run hooks through Git Bash when it's there.
-QString HookSetup::windowsProgram(const QString &exe)
+QString HookSetup::localProgram(const QString &exe)
 {
     QString path = exe;
     path.replace(u'\\', u'/');

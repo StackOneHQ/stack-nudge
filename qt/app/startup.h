@@ -1,6 +1,6 @@
 #pragma once
 
-// Starting with Windows, through the user's own Run key.
+// Starting when you sign in.
 namespace Startup {
 
 bool isEnabled();

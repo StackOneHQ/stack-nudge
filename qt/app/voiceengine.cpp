@@ -1,9 +1,12 @@
 #include "voiceengine.h"
 
+#include "platform.h"
+
 #include <QCoreApplication>
 #include <QDir>
 #include <QFileInfo>
 #include <QJsonDocument>
+#include <QLocalServer>
 
 #include <algorithm>
 #include <utility>
@@ -19,7 +22,7 @@ constexpr qint64 staleAfterMs = 60'000;
 
 QString programIn(const QString &folder)
 {
-    return folder + "/stackvox-prototype.exe";
+    return folder + "/stackvox-prototype" + QLatin1String(Platform::exeSuffix);
 }
 
 }
@@ -136,6 +139,8 @@ void VoiceEngine::start()
         setState(State::Loading);
     m_process.setWorkingDirectory(m_folder);
     m_process.setStandardOutputFile(QProcess::nullDevice());
+    // One that was killed leaves its socket behind, and the next can't have it.
+    QLocalServer::removeServer(m_pipe);
     m_process.start(programIn(m_folder), {"--pipe", m_pipe, "serve", "--models", "models", "--onnxruntime", "onnxruntime.dll",
                                           "--espeak", "espeak-ng.dll", "--espeak-data", "espeak-ng-data", "--exit-with-stdin"});
 }

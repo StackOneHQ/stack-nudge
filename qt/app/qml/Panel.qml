@@ -93,7 +93,7 @@ Window {
                 visible: events.visible && panel.controller.store.shownCount === 0
                 anchors.centerIn: parent
                 text: events.count > 0 ? "The chips above hide everything here"
-                    : panel.controller.needsSetup ? "No agents connected yet. Press Ctrl+, and open Agents to connect one."
+                    : panel.controller.needsSetup ? "No agents connected yet. Press " + (Qt.platform.os === "osx" ? "\u2318," : "Ctrl+,") + " and open Agents to connect one."
                                                   : "No nudges yet"
                 color: "#808080"
                 font.pixelSize: 14

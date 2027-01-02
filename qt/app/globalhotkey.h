@@ -2,10 +2,12 @@
 
 #include "keyactions.h"
 
-#include <QAbstractNativeEventFilter>
 #include <QObject>
 
-class GlobalHotkey : public QObject, public QAbstractNativeEventFilter
+#include <memory>
+
+// A shortcut that works whatever app you're in.
+class GlobalHotkey : public QObject
 {
     Q_OBJECT
 
@@ -14,18 +16,19 @@ public:
     explicit GlobalHotkey(int id, QObject *parent = nullptr);
     ~GlobalHotkey() override;
 
+    // Whether this system lets an app have one.
+    static bool isAvailable();
+
     // Replaces the one before. False when another app already holds the
     // combination, and then there is none.
     bool registerKey(const HotkeySpec &spec);
 
     void unregisterKey();
 
-    bool nativeEventFilter(const QByteArray &type, void *message, qintptr *result) override;
-
 signals:
     void triggered();
 
 private:
-    const int m_id;
-    bool m_registered = false;
+    struct Platform;
+    std::unique_ptr<Platform> m_platform;
 };

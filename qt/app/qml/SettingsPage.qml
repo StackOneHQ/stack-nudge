@@ -5,6 +5,8 @@ Item {
 
     required property var controller
     readonly property var settings: controller.settings
+    readonly property bool hasWsl: Qt.platform.os === "windows"
+    readonly property string wslNote: hasWsl ? " Agents in WSL show while it's running." : ""
 
     ListView {
         id: sidebar
@@ -100,12 +102,12 @@ Item {
         color: "#808080"
         font.pixelSize: 12
         text: category === "GitHub"
-            ? "GitHub is read with its gh tool, in Windows or WSL, where you've run gh auth login. StackNudge never sees your token. Activity is checked every 3 minutes."
+            ? "GitHub is read with its gh tool, " + (page.hasWsl ? "in Windows or WSL, " : "") + "where you've run gh auth login. StackNudge never sees your token. Activity is checked every 3 minutes."
             : category === "Slack"
             ? "For when you're away: your Slack app's bot messages you. Copy its token (xoxb-…), and paste it here. Your member ID is looked up in Slack from your git email, or paste that too."
             : category !== "Agents" ? ""
             : page.settings.rows.length
-            ? "Connecting adds StackNudge's hooks to the agent's settings, after saving a copy of the file. Sessions already open may need restarting. Agents in WSL show while it's running."
-            : "No Claude Code or Codex found. Agents in WSL show while it's running."
+            ? "Connecting adds StackNudge's hooks to the agent's settings, after saving a copy of the file. Sessions already open may need restarting." + page.wslNote
+            : "No Claude Code or Codex found." + page.wslNote
     }
 }

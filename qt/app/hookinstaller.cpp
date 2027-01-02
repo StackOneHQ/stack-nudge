@@ -1,5 +1,6 @@
 #include "hookinstaller.h"
 
+#include "platform.h"
 #include "wsl.h"
 
 #include <QCoreApplication>
@@ -30,10 +31,10 @@ const Agent &agentFor(const QString &id)
 
 QString hookExe()
 {
-    return QCoreApplication::applicationDirPath() + "/stack-nudge-hook.exe";
+    return QCoreApplication::applicationDirPath() + "/stack-nudge-hook" + QLatin1String(Platform::exeSuffix);
 }
 
-QString windowsFile(const Agent &agent)
+QString localFile(const Agent &agent)
 {
     return QDir::homePath() + u'/' + QLatin1String(agent.folder) + u'/' + QLatin1String(agent.file);
 }
@@ -56,12 +57,12 @@ void HookInstaller::read(const QString &distro, std::function<void(const Files &
         for (const Agent &agent : agents) {
             if (!QDir(QDir::homePath() + u'/' + QLatin1String(agent.folder)).exists())
                 continue;
-            QFile file(windowsFile(agent));
+            QFile file(localFile(agent));
             // One that's there but can't be read must not look empty.
             files.insert(agent.id, file.open(QIODevice::ReadOnly) ? file.readAll()
                                        : file.exists() ? QByteArray("unreadable") : QByteArray());
         }
-        done(files, HookSetup::windowsProgram(hookExe()));
+        done(files, HookSetup::localProgram(hookExe()));
         return;
     }
     QByteArray script = "printf '\\036program\\n'; wslpath -u '" + QDir::toNativeSeparators(hookExe()).toUtf8().replace("'", "'\\''") + "'\n";
@@ -94,7 +95,7 @@ void HookInstaller::refresh()
                 const Agent &agent = agentFor(it.key());
                 m_targets.insert(it.key() + u'@' + distro,
                                  {it.key(), distro,
-                                  QLatin1String(agent.label) + QStringLiteral(" \u00B7 ") + (distro.isEmpty() ? "Windows" : distro),
+                                  QLatin1String(agent.label) + QStringLiteral(" \u00B7 ") + (distro.isEmpty() ? Platform::thisComputer() : distro),
                                   HookSetup::state(it.value(), it.key(), program)});
             }
             --m_looking;
@@ -159,7 +160,7 @@ void HookInstaller::write(const Target &target, const QByteArray &contents)
 {
     const Agent &agent = agentFor(target.agent);
     if (target.distro.isEmpty()) {
-        const QString path = windowsFile(agent);
+        const QString path = localFile(agent);
         if (contents.isEmpty()) {
             if (!QFile::remove(path))
                 emit failed(tr("Couldn't remove %1.").arg(QDir::toNativeSeparators(path)));

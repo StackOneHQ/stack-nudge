@@ -10,7 +10,7 @@
 struct RecentSession
 {
     QString id;
-    QString distro;     // empty in Windows itself
+    QString distro;     // empty on this computer itself
     QString folder;
     QString title;
     QDateTime at;

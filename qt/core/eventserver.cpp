@@ -1,5 +1,9 @@
 #include "eventserver.h"
 
+#include "config.h"
+
+#include <QDir>
+#include <QFileInfo>
 #include <QLocalSocket>
 
 EventServer::EventServer(QObject *parent) : QObject(parent)
@@ -11,12 +15,26 @@ EventServer::EventServer(QObject *parent) : QObject(parent)
 QString EventServer::pipeName()
 {
     const QString override = qEnvironmentVariable("STACKNUDGE_PIPE");
-    return override.isEmpty() ? QStringLiteral("stack-nudge-panel-") + qEnvironmentVariable("USERNAME", qEnvironmentVariable("USER")) : override;
+    if (!override.isEmpty())
+        return override;
+#ifdef Q_OS_WIN
+    return QStringLiteral("stack-nudge-panel-") + qEnvironmentVariable("USERNAME");
+#else
+    // A bare name would go in $TMPDIR, which some agents change for their hooks.
+    return stackNudgeDir() + "/panel-qt.sock";
+#endif
 }
 
 bool EventServer::listen(const QString &name)
 {
-    return m_server.listen(name);
+    if (QDir::isAbsolutePath(name))
+        QDir().mkpath(QFileInfo(name).path());
+    if (m_server.listen(name))
+        return true;
+    // A socket outlives an app that crashed. One that answers is in use.
+    QLocalSocket other;
+    other.connectToServer(name);
+    return !other.waitForConnected(300) && QLocalServer::removeServer(name) && m_server.listen(name);
 }
 
 void EventServer::accept()

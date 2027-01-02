@@ -13,6 +13,7 @@
 #include "outcomes.h"
 #include "panelplacement.h"
 #include "phrases.h"
+#include "platform.h"
 #include "sessionlaunch.h"
 #include "sessionstore.h"
 #include "settingsmodel.h"
@@ -273,7 +274,12 @@ private slots:
 
     void hotkeys()
     {
+#ifdef Q_OS_MACOS
+        QCOMPARE(HotkeySpec::parse(QStringLiteral("cmd+opt+n"))->label(), QStringLiteral("Cmd+Opt+N"));
+        QCOMPARE(HotkeySpec::fromKey(Qt::Key_N, Qt::ControlModifier | Qt::AltModifier)->spec(), QStringLiteral("cmd+opt+n"));
+#else
         QCOMPARE(HotkeySpec::parse(QStringLiteral("cmd+opt+n"))->label(), QStringLiteral("Ctrl+Alt+N"));
+#endif
         QCOMPARE(HotkeySpec::parse(QStringLiteral("Ctrl + Shift + 7"))->label(), QStringLiteral("Ctrl+Shift+7"));
         for (const char *bad : {"", "n", "shift+n", "ctrl", "ctrl+f99", "ctrl+a+b"})
             QVERIFY2(!HotkeySpec::parse(QLatin1String(bad)), bad);
@@ -569,7 +575,7 @@ private slots:
             QCOMPARE(state(bad, "claude-code", program), State::Unreadable);
             QVERIFY(connected(bad, "claude-code", program).isEmpty());
         }
-        QCOMPARE(windowsProgram("C:\\a b\\stack-nudge-hook.exe"), QString("\"C:/a b/stack-nudge-hook.exe\""));
+        QCOMPARE(localProgram("C:\\a b\\stack-nudge-hook.exe"), QString("\"C:/a b/stack-nudge-hook.exe\""));
     }
 
     void otherLogins()
@@ -599,7 +605,7 @@ private slots:
     void hooksForTheOtherAgents()
     {
         using namespace HookSetup;
-        const QString program = windowsProgram("C:\\a b\\stack-nudge-hook.exe");
+        const QString program = localProgram("C:\\a b\\stack-nudge-hook.exe");
         const QByteArray gemini = R"({"theme":"x","hooks":{"AfterAgent":[{"hooks":[{"type":"command","command":"say done"}]}]}})";
         const QByteArray with = connected(gemini, "gemini", program);
         QCOMPARE(state(with, "gemini", program), State::Connected);
@@ -1058,14 +1064,14 @@ private slots:
 
     void namedChoices()
     {
-        Config config = Config::parse("STACKNUDGE_VOICE_SPEED=1.10\nSTACKNUDGE_SOUND_STOP=Glass\n");
+        Config config = Config::parse("STACKNUDGE_VOICE_SPEED=1.10\nSTACKNUDGE_SOUND_STOP=elsewhere\n");
         SettingsModel settings(config);
         QCOMPARE(settings.text("STACKNUDGE_VOICE_NAME"), QString());
         settings.setOptions("STACKNUDGE_VOICE_SPEED", {"1.0", "1.1", "1.2"});
-        settings.setOptions("STACKNUDGE_SOUND_STOP", {"chimes", "Windows Notify System Generic"});
+        settings.setOptions("STACKNUDGE_SOUND_STOP", {"chimes", Platform::stopSound});
         QCOMPARE(settings.text("STACKNUDGE_VOICE_SPEED"), QString("1.1"));
-        // A Mac's sound isn't here.
-        QCOMPARE(settings.text("STACKNUDGE_SOUND_STOP"), QString("Windows Notify System Generic"));
+        // Another system's sound isn't here.
+        QCOMPARE(settings.text("STACKNUDGE_SOUND_STOP"), QString(Platform::stopSound));
         settings.openCategory("Voice");
         settings.moveRow(2);
         settings.step(1);

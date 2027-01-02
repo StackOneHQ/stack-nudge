@@ -5,8 +5,8 @@
 
 #include <optional>
 
-// Key routing as pure functions, per the rules in AGENTS.md. On Windows Ctrl
-// stands in for ⌘ everywhere.
+// Key routing as pure functions, per the rules in AGENTS.md. Ctrl here is
+// what Qt calls it: ⌘ on a Mac.
 namespace Keys {
 
 enum class Page { Events, History, Sessions, Usage, Outcomes, PullRequests, Settings, Phrases };
@@ -76,7 +76,7 @@ std::optional<Action> settings(int key, Qt::KeyboardModifiers modifiers, bool is
 }
 
 // A global hotkey in the config's spelling, e.g. "ctrl+alt+n". The macOS names
-// parse too (cmd is Ctrl, opt is Alt), so a config can be shared.
+// parse too (elsewhere cmd is Ctrl, opt is Alt), so a config can be shared.
 struct HotkeySpec
 {
     Qt::KeyboardModifiers modifiers;

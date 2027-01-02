@@ -108,6 +108,12 @@ void scheduleScreenshot(PanelController &controller, QQuickWindow *window, const
 
 int main(int argc, char *argv[])
 {
+#if defined(Q_OS_LINUX)
+    // Wayland lets no app say where its windows go or keep one on top. XWayland
+    // does, where there is one.
+    if (!qEnvironmentVariableIsSet("QT_QPA_PLATFORM") && qEnvironmentVariableIsSet("DISPLAY"))
+        qputenv("QT_QPA_PLATFORM", "xcb;wayland");
+#endif
     QApplication app(argc, argv);
     app.setApplicationName(QStringLiteral("StackNudge"));
     app.setQuitOnLastWindowClosed(false);

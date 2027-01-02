@@ -6,9 +6,12 @@
 #include <QStandardPaths>
 #include <QTimer>
 
-#include <windows.h>
-
 #include <memory>
+#include <utility>
+
+#ifdef Q_OS_WIN
+#include <windows.h>
+#endif
 
 namespace {
 
@@ -46,10 +49,14 @@ void collect(QProcess *process, const QByteArray &input, int timeoutMs, std::fun
 
 void Wsl::hideConsole(QProcess &process)
 {
+#ifdef Q_OS_WIN
     process.setCreateProcessArgumentsModifier(
         [](QProcess::CreateProcessArguments *arguments) { arguments->flags |= CREATE_NO_WINDOW; });
+#endif
     process.setStandardErrorFile(QProcess::nullDevice());
 }
+
+#ifdef Q_OS_WIN
 
 void Wsl::runningDistros(QObject *context, std::function<void(const QStringList &)> done)
 {
@@ -115,3 +122,38 @@ QProcess *Wsl::command(const QString &distro, const QString &script, QObject *pa
     process->setArguments({"-d", distro, "--exec", "sh", "-c", QString::fromUtf8(homeOverride()) + script});
     return process;
 }
+
+#else
+
+void Wsl::runningDistros(QObject *context, std::function<void(const QStringList &)> done)
+{
+    // Later, as it is in Windows.
+    QTimer::singleShot(0, context, [done = std::move(done)] { done({}); });
+}
+
+void Wsl::run(const QString &distro, const QByteArray &script, int timeoutMs, QObject *context,
+              std::function<void(const QByteArray &)> done)
+{
+    shell(distro, script, timeoutMs, context, std::move(done));
+}
+
+void Wsl::shell(const QString &, const QByteArray &script, int timeoutMs, QObject *context,
+                std::function<void(const QByteArray &)> done)
+{
+    auto *process = new QProcess(context);
+    hideConsole(*process);
+    process->setProgram("/bin/sh");
+    process->setArguments({"-s"});
+    collect(process, homeOverride() + script, timeoutMs, std::move(done));
+}
+
+QProcess *Wsl::command(const QString &, const QString &script, QObject *parent)
+{
+    auto *process = new QProcess(parent);
+    hideConsole(*process);
+    process->setProgram("/bin/sh");
+    process->setArguments({"-c", QString::fromUtf8(homeOverride()) + script});
+    return process;
+}
+
+#endif

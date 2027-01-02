@@ -7,7 +7,9 @@
 
 #include <functional>
 
-// Runs things inside WSL, without blocking and without a console window.
+// Runs things inside WSL, without blocking and without a console window. On a
+// Mac or Linux there are no distros, only this computer, which an empty name
+// stands for everywhere.
 namespace Wsl {
 
 // Only distros that are already running: looking at one that isn't would start
@@ -19,8 +21,8 @@ void runningDistros(QObject *context, std::function<void(const QStringList &)> d
 void run(const QString &distro, const QByteArray &script, int timeoutMs, QObject *context,
          std::function<void(const QByteArray &)> done);
 
-// The same for a place that may be Windows itself (an empty distro), where the
-// shell is the one Git for Windows brings. Nothing when Git isn't installed.
+// The same for a place that may be this computer. In Windows its shell is the
+// one Git for Windows brings, and there's nothing when Git isn't installed.
 void shell(const QString &distro, const QByteArray &script, int timeoutMs, QObject *context,
            std::function<void(const QByteArray &)> done);
 

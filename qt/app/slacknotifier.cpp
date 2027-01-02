@@ -1,8 +1,7 @@
 #include "slacknotifier.h"
 
+#include "idletime.h"
 #include "wsl.h"
-
-#include <windows.h>
 
 namespace {
 
@@ -15,12 +14,6 @@ SlackNotifier::SlackNotifier(Config &config, SettingsModel &settings, QObject *p
     : QObject(parent), m_config(config), m_settings(settings), m_secret(secretName), m_client(api)
 {
     showRows();
-}
-
-qint64 SlackNotifier::idleSeconds()
-{
-    LASTINPUTINFO last{sizeof last, 0};
-    return GetLastInputInfo(&last) ? (GetTickCount() - last.dwTime) / 1000 : 0;
 }
 
 void SlackNotifier::start()
@@ -56,7 +49,7 @@ void SlackNotifier::paste(const QString &text)
     }
     if (!setup.token.isEmpty()) {
         if (!m_secret.write(setup.token)) {
-            emit said(tr("Windows couldn't save the token."));
+            emit said(tr("Couldn't save the token."));
             return;
         }
         m_token = setup.token;
@@ -81,7 +74,7 @@ void SlackNotifier::findMe()
     Wsl::runningDistros(this, [this](const QStringList &distros) { lookUp(QStringList{QString()} + distros); });
 }
 
-// Windows' own git first, then each distro's, until one has an email.
+// This computer's own git first, then each distro's, until one has an email.
 void SlackNotifier::lookUp(const QStringList &places)
 {
     if (places.isEmpty()) {

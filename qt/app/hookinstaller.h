@@ -7,7 +7,7 @@
 
 #include <functional>
 
-// Connects the agents found in Windows and in running WSL distros, by adding
+// Connects the agents found on this computer and in running WSL distros, by adding
 // our hooks to their settings. Nothing is changed until it's asked to.
 class HookInstaller : public QObject
 {
@@ -17,7 +17,7 @@ public:
     struct Target
     {
         QString agent;      // as HookSetup has it
-        QString distro;     // empty for Windows
+        QString distro;     // empty for this computer
         QString label;      // "Claude Code · Ubuntu"
         HookSetup::State state = HookSetup::State::Missing;
     };

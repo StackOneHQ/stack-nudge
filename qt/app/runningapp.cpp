@@ -4,7 +4,12 @@
 
 #include <QLocalSocket>
 
+#ifdef Q_OS_WIN
 #include <windows.h>
+#else
+#include <QDeadlineTimer>
+#include <QThread>
+#endif
 
 namespace {
 
@@ -33,6 +38,7 @@ bool RunningApp::quit()
     socket.connectToServer(EventServer::pipeName());
     if (!socket.waitForConnected(300))
         return true;
+#ifdef Q_OS_WIN
     // Its files stay in use until the process ends, a little after its pipe.
     ULONG pid = 0;
     HANDLE process = nullptr;
@@ -44,4 +50,14 @@ bool RunningApp::quit()
     const bool gone = WaitForSingleObject(process, 5000) == WAIT_OBJECT_0;
     CloseHandle(process);
     return gone;
+#else
+    send(socket, "quit\n");
+    for (const QDeadlineTimer deadline(5000); !deadline.hasExpired(); QThread::msleep(50)) {
+        QLocalSocket again;
+        again.connectToServer(EventServer::pipeName());
+        if (!again.waitForConnected(300))
+            return true;
+    }
+    return false;
+#endif
 }

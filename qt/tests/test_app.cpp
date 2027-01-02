@@ -2,6 +2,8 @@
 // live in a temporary folder and nothing is scanned or notified.
 
 #include "panelcontroller.h"
+#include "platform.h"
+#include "startup.h"
 #include "wsl.h"
 
 #include <QApplication>
@@ -20,6 +22,17 @@
 #include <QTest>
 
 #include <thread>
+
+#ifdef Q_OS_MACOS
+#include <util.h>
+#elif defined(Q_OS_LINUX)
+#include <pty.h>
+#endif
+#ifndef Q_OS_WIN
+#include <csignal>
+#include <sys/wait.h>
+#include <unistd.h>
+#endif
 
 class TestApp : public QObject
 {
@@ -78,7 +91,7 @@ private slots:
     void init()
     {
         qputenv("STACKNUDGE_HOME", m_home.path().toUtf8());
-        for (const char *file : {"config", "sessions.json", "events.jsonl", "handoffs.jsonl", "github-feed.json", "phrases.user.json", "windows-state.ini"})
+        for (const char *file : {"config", "sessions.json", "events.jsonl", "handoffs.jsonl", "github-feed.json", "phrases.user.json", "windows-state.ini", "qt-state.ini"})
             QFile::remove(m_home.filePath(file));
         m_panel = std::make_unique<PanelController>();
         m_engine = std::make_unique<QQmlApplicationEngine>();
@@ -245,10 +258,13 @@ private slots:
         saved.remove();
     }
 
-    // Its own entry in the Credential Manager and its own Slack.
+    // Its own secret and its own Slack.
     void slackSetup()
     {
         const QString secret = "stack-nudge-slack-test";
+        // On a Mac with nobody at it, asking could wait for ever.
+        if (qEnvironmentVariableIsSet("STACKNUDGE_TESTS_NO_KEYCHAIN") || !SecretStore(secret).write("probe"))
+            QSKIP("Nowhere to keep a secret here");
         SecretStore(secret).remove();
         WebServer web;
         web.files["/chat.postMessage"] = R"({"ok":false,"error":"channel_not_found"})";
@@ -325,7 +341,7 @@ private slots:
     static void installEngine(const QString &folder, const QByteArray &replies, bool model)
     {
         QDir().mkpath(folder + "/models");
-        QFile::copy(QCoreApplication::applicationFilePath(), folder + "/stackvox-prototype.exe");
+        QFile::copy(QCoreApplication::applicationFilePath(), folder + "/stackvox-prototype" + QLatin1String(Platform::exeSuffix));
         writeTo(folder + "/replies", replies);
         for (const char *file : {"/models/kokoro-v1.0.onnx", "/models/voices-v1.0.bin"}) {
             if (model)
@@ -412,6 +428,73 @@ private slots:
         QVERIFY(requestsTo(folder.path()).size() <= asked + 2);
         QCOMPARE(refused.count(), 0);
     }
+
+#ifndef Q_OS_WIN
+    // A copy of this program called claude, in a terminal of its own.
+    void findsAndEndsASession()
+    {
+        QTemporaryDir folder;
+        const QByteArray program = folder.filePath("claude").toUtf8();
+        const QByteArray work = folder.path().toUtf8();
+        QVERIFY(QFile::copy(QCoreApplication::applicationFilePath(), program));
+        int terminal = -1;
+        const pid_t pid = forkpty(&terminal, nullptr, nullptr, nullptr);
+        if (pid == 0) {
+            if (chdir(work.constData()) == 0)
+                execl(program.constData(), program.constData(), "--sit", nullptr);
+            _exit(1);
+        }
+        QVERIFY(pid > 0);
+        SessionScanner scanner;
+        AgentSession found;
+        connect(&scanner, &SessionScanner::scanned, this, [&](const QList<AgentSession> &sessions) {
+            for (const AgentSession &session : sessions) {
+                if (session.pid == pid)
+                    found = session;
+            }
+        });
+        QTRY_VERIFY((scanner.scan(), found.pid == pid));
+        QCOMPARE(found.agent, QString("claude"));
+        QCOMPARE(QFileInfo(found.path).canonicalFilePath(), QFileInfo(folder.path()).canonicalFilePath());
+        QCOMPARE(found.tty, QString::fromLocal8Bit(ptsname(terminal)));
+        scanner.stop(found);
+        int status = 0;
+        bool ended = false;
+        QTRY_VERIFY(ended = ended || waitpid(pid, &status, WNOHANG) == pid);
+        QVERIFY(WIFSIGNALED(status) && WTERMSIG(status) == SIGTERM);
+        ::close(terminal);
+    }
+
+    void findsCheckouts()
+    {
+        QTemporaryDir root;
+        for (const char *folder : {"one/.git", "two", "it's/.git"})
+            QVERIFY(QDir(root.path()).mkpath(folder));
+        SessionLauncher launcher;
+        QStringList found;
+        launcher.findRepos(root.path(), [&found](const QList<RecentSession> &repos) {
+            for (const RecentSession &repo : repos)
+                found.append(repo.folder.section(u'/', -1));
+        });
+        QTRY_COMPARE(found, QStringList({"it's", "one"}));
+    }
+
+    void startingAtLogin()
+    {
+        const QByteArray home = qgetenv("HOME");
+        const QByteArray config = qgetenv("XDG_CONFIG_HOME");
+        QTemporaryDir other;
+        qputenv("HOME", other.path().toUtf8());
+        qputenv("XDG_CONFIG_HOME", other.filePath(".config").toUtf8());
+        QVERIFY(!Startup::isEnabled());
+        Startup::setEnabled(true);
+        QVERIFY(Startup::isEnabled());
+        Startup::setEnabled(false);
+        QVERIFY(!Startup::isEnabled());
+        qputenv("HOME", home);
+        config.isNull() ? qunsetenv("XDG_CONFIG_HOME") : qputenv("XDG_CONFIG_HOME", config);
+    }
+#endif
 
     // The real one, out loud.
     void liveVoices()
@@ -822,6 +905,10 @@ static int pretendToBeStackvox(int argc, char **argv)
 
 int main(int argc, char **argv)
 {
+#ifndef Q_OS_WIN
+    if (argc > 1 && qstrcmp(argv[1], "--sit") == 0)
+        return int(sleep(30));
+#endif
     if (argc > 1 && qstrcmp(argv[1], "--pipe") == 0)
         return pretendToBeStackvox(argc, argv);
     QApplication app(argc, argv);

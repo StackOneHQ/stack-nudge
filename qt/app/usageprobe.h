@@ -8,8 +8,8 @@
 
 #include <functional>
 
-// Asks every signed-in Claude Code and Codex, in Windows and in running WSL
-// distros, what it has used: each login, when there's more than one.
+// Asks every signed-in Claude Code and Codex, on this computer and in
+// running WSL distros, what it has used: each login, when there's more than one.
 class UsageProbe : public QObject
 {
     Q_OBJECT

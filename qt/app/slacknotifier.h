@@ -5,7 +5,7 @@
 #include "slackclient.h"
 
 // Sends nudges to you on Slack when you're away, and sets that up. The bot
-// token is kept in Windows' Credential Manager and never in the config.
+// token is kept where the system keeps passwords and never in the config.
 class SlackNotifier : public QObject
 {
     Q_OBJECT
@@ -25,8 +25,6 @@ public:
     // Finds your member ID from your git email.
     void findMe();
     void sendTest();
-
-    static qint64 idleSeconds();
 
 signals:
     void said(const QString &notice);

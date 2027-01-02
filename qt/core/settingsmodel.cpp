@@ -1,6 +1,7 @@
 #include "settingsmodel.h"
 
 #include "kokorovoices.h"
+#include "platform.h"
 
 #include <algorithm>
 
@@ -29,8 +30,8 @@ const QList<Spec> &specs()
         {"Notifications", "STACKNUDGE_REMIND_MIN", "Remind unanswered", Spec::Choice, 2, {0, 1, 2, 5}, " min"},
         {"Notifications", "STACKNUDGE_STALLED_MIN", "Flag stalled after", Spec::Choice, 0, {0, 10, 20, 30, 60}, " min"},
         {"Notifications", "STACKNUDGE_SOUND", "Sound", Spec::Toggle, 1},
-        {"Notifications", "STACKNUDGE_SOUND_STOP", "When an agent is done", Spec::Named, 0, {}, "", "Windows Notify System Generic"},
-        {"Notifications", "STACKNUDGE_SOUND_PERMISSION", "When it needs approval", Spec::Named, 0, {}, "", "Windows Message Nudge"},
+        {"Notifications", "STACKNUDGE_SOUND_STOP", "When an agent is done", Spec::Named, 0, {}, "", Platform::stopSound},
+        {"Notifications", "STACKNUDGE_SOUND_PERMISSION", "When it needs approval", Spec::Named, 0, {}, "", Platform::permissionSound},
         {"Voice", "STACKNUDGE_VOICE", "Say it aloud, instead of a sound", Spec::Toggle, 0},
         {"Voice", "STACKNUDGE_VOICE_NAME", "Voice", Spec::Named},
         {"Voice", "STACKNUDGE_VOICE_SPEED", "Speed", Spec::Named, 0, {}, "", "1.1"},
@@ -117,7 +118,7 @@ int SettingsModel::choice(const QString &key) const
 static QString shownAs(const Spec &spec, const QString &value)
 {
     static const QHash<QString, QString> names{
-        {"blue", "Blue"}, {"cyan", "Cyan"}, {"violet", "Violet"}, {"mint", "Mint"}, {"rose", "Rose"}, {"system", "Windows' own"},
+        {"blue", "Blue"}, {"cyan", "Cyan"}, {"violet", "Violet"}, {"mint", "Mint"}, {"rose", "Rose"}, {"system", "The system's"},
         {"off", "Off"}, {"pill", "Pill"}, {"sessions", "Usage and sessions"}, {"usage", "Usage"},
         {"tl", "Top left"}, {"tr", "Top right"}, {"bl", "Bottom left"}, {"br", "Bottom right"}};
     if (KokoroVoices::contains(value))

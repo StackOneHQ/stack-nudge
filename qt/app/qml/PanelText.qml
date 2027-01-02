@@ -6,5 +6,5 @@ Text {
     elide: Text.ElideRight
     maximumLineCount: 1
     color: "#f0f0f0"
-    font { family: "Segoe UI"; pixelSize: 13 }
+    font { family: Qt.platform.os === "windows" ? "Segoe UI" : Qt.application.font.family; pixelSize: 13 }
 }

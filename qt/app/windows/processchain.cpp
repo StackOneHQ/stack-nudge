@@ -133,3 +133,11 @@ bool isTerminalProcess(quint32 pid, const QStringList &others)
     const QString name = snapshot().value(pid).name;
     return isTerminal(name) || others.contains(name);
 }
+
+void endProcess(quint32 pid)
+{
+    if (const HANDLE process = OpenProcess(PROCESS_TERMINATE, FALSE, pid)) {
+        TerminateProcess(process, 1);
+        CloseHandle(process);
+    }
+}

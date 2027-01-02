@@ -15,7 +15,7 @@ struct Handoff
 {
     QString sessionId;
     QString agent;
-    QString distro;         // where the repo is; empty in Windows itself
+    QString distro;         // where the repo is; empty on this computer itself
     QString repo;
     QString branch;
     QString ticket;

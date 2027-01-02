@@ -9,8 +9,8 @@
 #include <algorithm>
 #include <memory>
 
-// Reads the last day of token use from the transcripts in Windows and in every
-// running distro.
+// Reads the last day of token use from the transcripts on this computer and in
+// every running distro.
 class TokenHistory : public QObject
 {
     Q_OBJECT

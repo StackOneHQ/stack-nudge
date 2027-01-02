@@ -1,5 +1,6 @@
 #include "usageprobe.h"
 
+#include "platform.h"
 #include "wsl.h"
 
 #include <QDir>
@@ -14,7 +15,7 @@ namespace {
 
 QString place(const QString &distro)
 {
-    return distro.isEmpty() ? QStringLiteral("Windows") : distro;
+    return distro.isEmpty() ? Platform::thisComputer() : distro;
 }
 
 QProcessEnvironment environmentFor(const QString &name, const QString &folder)
@@ -25,7 +26,7 @@ QProcessEnvironment environmentFor(const QString &name, const QString &folder)
     return environment;
 }
 
-// Runs a tool installed in Windows. npm installs are .cmd files, which
+// Runs a tool on this computer. In Windows npm installs are .cmd files, which
 // QProcess can start too.
 void runTool(const QString &program, const QStringList &arguments, const QProcessEnvironment &environment, int timeoutMs, QObject *context,
              std::function<void(const QByteArray &)> done)

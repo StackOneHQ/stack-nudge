@@ -8,7 +8,7 @@
 #include <QTimer>
 
 // stackvox's voices, from its own program in a folder of its own: it isn't part
-// of StackNudge or its installer, and without it there are only Windows' voices.
+// of StackNudge or its installer, and without it there are only the system's voices.
 // It's started when there's something to say, and exits when this does.
 class VoiceEngine : public QObject
 {

@@ -6,9 +6,9 @@
 #include <QDir>
 #include <QFile>
 
-#include <windows.h>
-
+#include <algorithm>
 #include <memory>
+#include <utility>
 
 namespace {
 
@@ -21,11 +21,17 @@ QByteArray tailOf(const QString &path, qint64 bytes)
     return file.readAll();
 }
 
-QList<AgentSession> windowsSessions()
+#ifdef Q_OS_WIN
+const QStringList programs{"claude.exe", "codex.exe", "gemini.exe", "agy.exe", "node.exe", "bun.exe"};
+#else
+const QStringList programs{"claude", "codex", "gemini", "agy", "pi", "node", "bun"};
+#endif
+
+QList<AgentSession> localSessions()
 {
     QList<AgentSession> sessions;
     const QString home = QDir::homePath();
-    for (const AgentProcess &process : processesNamed({"claude.exe", "codex.exe", "gemini.exe", "agy.exe", "node.exe", "bun.exe"})) {
+    for (const AgentProcess &process : processesNamed(programs)) {
         AgentSession session;
         session.agent = AgentSessions::detectAgent(process.arguments);
         if (session.agent.isEmpty())
@@ -34,8 +40,17 @@ QList<AgentSession> windowsSessions()
         session.pid = process.pid;
         session.terminalPid = terminal.terminal;
         session.tabPid = terminal.tab;
+        session.tty = terminal.tty;
         session.path = process.folder;
         session.home = QDir::toNativeSeparators(home);
+#ifndef Q_OS_WIN
+        // An npm install is two processes, node and the program it starts.
+        const bool isSecond = std::any_of(sessions.cbegin(), sessions.cend(), [&session](const AgentSession &other) {
+            return other.tty == session.tty && other.agent == session.agent;
+        });
+        if (session.tty.isEmpty() || isSecond)
+            continue;
+#endif
         QFile sidecar(QString("%1/.claude/sessions/%2.json").arg(home).arg(process.pid));
         if (session.agent == "claude" && sidecar.open(QIODevice::ReadOnly)) {
             if (!AgentSessions::applySidecar(session, sidecar.readAll()))
@@ -46,7 +61,7 @@ QList<AgentSession> windowsSessions()
                 if (!session.sessionId.isEmpty() && QFile::exists(transcript))
                     AgentSessions::applyTranscript(session, tailOf(transcript, 400'000));
             }
-        } else if (!terminal.terminal) {
+        } else if (!terminal.terminal && terminal.tty.isEmpty()) {
             // Nothing says it's a session: part of a desktop app, or a script.
             continue;
         }
@@ -63,7 +78,7 @@ void SessionScanner::scan()
         return;
     Wsl::runningDistros(this, [this](const QStringList &distros) {
         struct Scan { QList<AgentSession> sessions; qsizetype waiting; };
-        const auto scan = std::make_shared<Scan>(Scan{windowsSessions(), distros.size()});
+        const auto scan = std::make_shared<Scan>(Scan{localSessions(), distros.size()});
         const auto finish = [this, scan] {
             m_scanning = false;
             emit scanned(scan->sessions);
@@ -87,8 +102,5 @@ void SessionScanner::stop(const AgentSession &session)
                  [](const QByteArray &) {});
         return;
     }
-    if (const HANDLE process = OpenProcess(PROCESS_TERMINATE, FALSE, DWORD(session.pid))) {
-        TerminateProcess(process, 1);
-        CloseHandle(process);
-    }
+    endProcess(quint32(session.pid));
 }

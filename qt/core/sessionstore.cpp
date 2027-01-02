@@ -1,5 +1,7 @@
 #include "sessionstore.h"
 
+#include "platform.h"
+
 #include <QDir>
 #include <QFile>
 #include <QJsonDocument>
@@ -106,7 +108,7 @@ QVariant SessionStore::data(const QModelIndex &index, int role) const
     switch (role) {
     case NameRole:    return displayName(session);
     case AgentRole:   return session.agent;
-    case PlaceRole:   return session.distro.isEmpty() ? QStringLiteral("Windows") : session.distro;
+    case PlaceRole:   return session.distro.isEmpty() ? Platform::thisComputer() : session.distro;
     case PathRole:    return session.displayPath();
     case StateRole:
         return session.isFinished() || session.isDormant(now) ? QStringLiteral("off")

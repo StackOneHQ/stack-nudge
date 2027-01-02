@@ -1,11 +1,12 @@
 #pragma once
 
+#include <QList>
 #include <QStringList>
 
-struct ISpVoice;
+#include <memory>
 
-// Windows' own sounds and voices. Nothing to download, and nothing leaves the
-// computer.
+// The system's own sounds and voices. Nothing to download, and nothing leaves
+// the computer.
 class Speaker
 {
 public:
@@ -27,10 +28,12 @@ public:
     void stop();
 
 private:
-    struct Voice { QString name; QString language; QString token; };
+    struct Platform;
+    // `id` is what the system calls it.
+    struct Voice { QString name; QString language; QString id; };
 
     void findVoices();
 
     QList<Voice> m_voices;
-    ISpVoice *m_speech = nullptr;
+    std::unique_ptr<Platform> m_platform;
 };

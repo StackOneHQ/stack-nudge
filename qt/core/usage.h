@@ -25,7 +25,7 @@ struct QuotaTier
 struct UsageReading
 {
     QString agent;              // claude or codex
-    QString place;              // the distro, or "Windows"
+    QString place;              // the distro, or this computer
     QString accountId;
     QString account;            // "me@example.com · Acme"
     QString plan;

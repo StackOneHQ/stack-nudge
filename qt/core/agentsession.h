@@ -9,15 +9,15 @@
 
 #include <optional>
 
-// One agent running in a terminal, in a WSL distro or in Windows itself.
+// One agent running in a terminal, in a WSL distro or on this computer itself.
 struct AgentSession
 {
     qint64 pid = 0;
-    QString distro = {};         // empty in Windows itself
+    QString distro = {};         // empty on this computer itself
     QString agent = {};          // claude, codex, gemini, agy or pi
     QString path = {};
     QString home = {};           // to shorten `path` with
-    // How to find its tab: the tty in WSL, the processes in Windows.
+    // How to find its tab: the processes in Windows, the tty anywhere else.
     QString tty = {};
     quint32 terminalPid = 0;
     quint32 tabPid = 0;

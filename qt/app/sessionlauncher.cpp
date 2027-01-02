@@ -1,11 +1,10 @@
 #include "sessionlauncher.h"
 
+#include "platform.h"
+#include "terminalwindow.h"
 #include "wsl.h"
 
 #include <QDir>
-#include <QProcess>
-
-#include <windows.h>
 
 #include <algorithm>
 #include <memory>
@@ -14,7 +13,7 @@ namespace {
 
 constexpr qint64 chunk = 128 * 1024;
 
-QList<RecentSession> windowsRecent()
+QList<RecentSession> localRecent()
 {
     QList<QFileInfo> files;
     const QDir root(QDir::homePath() + "/.claude/projects");
@@ -62,7 +61,7 @@ void askDistros(QObject *context, const QByteArray &script, const QList<RecentSe
 
 void SessionLauncher::findRecent(Found done)
 {
-    askDistros(this, SessionLaunch::recentScript(), windowsRecent(), SessionLaunch::parseRecent, std::move(done));
+    askDistros(this, SessionLaunch::recentScript(), localRecent(), SessionLaunch::parseRecent, std::move(done));
 }
 
 void SessionLauncher::findRepos(const QString &root, Found done)
@@ -76,29 +75,23 @@ void SessionLauncher::findRepos(const QString &root, Found done)
         done(repos);
         return;
     }
-    askDistros(this, SessionLaunch::reposScript(root), {}, [](const QByteArray &output, const QString &distro) {
+    const auto parse = [](const QByteArray &output, const QString &distro) {
         QList<RecentSession> repos;
         for (const QByteArray &line : output.split('\n')) {
             if (!line.isEmpty())
                 repos.append({{}, distro, QString::fromUtf8(line), {}, {}});
         }
         return repos;
-    }, std::move(done));
+    };
+    if (!Platform::hasWsl) {
+        Wsl::shell({}, SessionLaunch::reposScript(root), 8000, this,
+                   [parse, done = std::move(done)](const QByteArray &output) { done(parse(output, {})); });
+        return;
+    }
+    askDistros(this, SessionLaunch::reposScript(root), {}, parse, std::move(done));
 }
 
 bool SessionLauncher::open(const RecentSession &session)
 {
-    const QStringList arguments = SessionLaunch::terminalArguments(session.distro, session.folder, session.id);
-    if (QProcess::startDetached("wt.exe", arguments))
-        return true;
-    // No Windows Terminal: the same program in a plain console window.
-    QProcess console;
-    const qsizetype program = session.distro.isEmpty() ? 4 : 2;
-    console.setProgram(arguments[program]);
-    console.setArguments(arguments.mid(program + 1));
-    if (session.distro.isEmpty())
-        console.setWorkingDirectory(session.folder);
-    console.setCreateProcessArgumentsModifier(
-        [](QProcess::CreateProcessArguments *create) { create->flags |= CREATE_NEW_CONSOLE; });
-    return console.startDetached();
+    return openTerminalWindow(session);
 }

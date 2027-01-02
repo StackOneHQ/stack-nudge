@@ -1,12 +1,18 @@
 #include "panelcontroller.h"
 
+#include "foreground.h"
 #include "kokorovoices.h"
 #include "panelplacement.h"
+#include "platform.h"
 #include "startup.h"
 #include "selectedtext.h"
 #include "taskbar.h"
 #include "terminalfocus.h"
 #include "toast.h"
+
+#ifndef Q_OS_WIN
+#include "loginpath.h"
+#endif
 
 #include <QApplication>
 #include <QClipboard>
@@ -30,6 +36,12 @@ namespace {
 const QString versionKey = QStringLiteral("app/version");
 const QString widgetPositionKey = QStringLiteral("widget/position");
 const QString positionKey = QStringLiteral("panel/position");
+// Positions and the like, which differ by computer.
+#ifdef Q_OS_WIN
+const QString stateFile = QStringLiteral("windows-state.ini");
+#else
+const QString stateFile = QStringLiteral("qt-state.ini");
+#endif
 constexpr int maxReminders = 3;
 constexpr int gitHubSeconds = 180;
 constexpr int outcomeDays[] = {1, 7, 30, 90};
@@ -73,7 +85,18 @@ QString counted(int count, const QString &noun)
 
 QVariantMap hint(const QString &label, const QString &key, bool available = true)
 {
+#ifdef Q_OS_MACOS
+    return {{"label", label}, {"key", QString(key).replace("Ctrl+", QStringLiteral("\u2318"))}, {"available", available}};
+#else
     return {{"label", label}, {"key", key}, {"available", available}};
+#endif
+}
+
+// Without this a Mac hides a tool window whenever another app is in front. It
+// does nothing elsewhere.
+void keepShown(QWindow *window)
+{
+    window->setProperty("_q_macAlwaysShowToolWindow", true);
 }
 
 QString capitalized(const QString &text)
@@ -88,7 +111,7 @@ PanelController::PanelController(QObject *parent)
       m_sessions(stackNudgeDir() + "/sessions.json"), m_outcomes(stackNudgeDir() + "/handoffs.jsonl"),
       m_gitHub(stackNudgeDir() + "/github-feed.json"), m_slack(m_config, m_settings),
       m_phrases(stackNudgeDir() + "/phrases.user.json"),
-      m_state(stackNudgeDir() + "/windows-state.ini", QSettings::IniFormat)
+      m_state(stackNudgeDir() + "/" + stateFile, QSettings::IniFormat)
 {
     if (const QVariant saved = m_state.value(positionKey); saved.canConvert<QPoint>())
         m_position = saved.toPoint();
@@ -128,6 +151,8 @@ PanelController::PanelController(QObject *parent)
     connect(&m_store, &EventStore::eventsChanged, this, &PanelController::widgetChanged);
     connect(&m_sessions, &SessionStore::sessionsChanged, this, &PanelController::widgetChanged);
     connect(&m_sessions, &SessionStore::namesChanged, this, &PanelController::widgetChanged);
+    for (const char *key : {"hotkey", "speak-hotkey"})
+        m_settings.setHidden(key, !GlobalHotkey::isAvailable());
     loadPhrases();
     connectUpdater();
     connect(&m_voices, &VoiceEngine::changed, this, [this] {
@@ -135,7 +160,7 @@ PanelController::PanelController(QObject *parent)
         if (!m_voices.problem().isEmpty())
             say(tr("Stackvox: %1").arg(m_voices.problem()));
     });
-    // So nothing goes unsaid, a Windows voice says it.
+    // So nothing goes unsaid, one of the system's voices says it.
     connect(&m_voices, &VoiceEngine::refused, this, [this](const VoiceEngine::Line &line) {
         m_speaker.speak(line.text, m_speaker.voiceFor(KokoroVoices::phraseLanguage(line.voice)), line.speed);
     });
@@ -265,11 +290,15 @@ bool PanelController::listen()
     m_settings.setRow("login", {}, Startup::isEnabled());
     m_hooks.refresh();
     m_slack.start();
+#ifdef Q_OS_WIN
     m_tick.start(1s);
+#else
+    LoginPath::adopt(this, [this] { m_tick.start(1s); });
+#endif
     updateTray();
     m_tray.show();
     updateWidget();
-    if (m_hotkeyLabel.isEmpty())
+    if (m_hotkeyLabel.isEmpty() && GlobalHotkey::isAvailable())
         toast(tr("StackNudge"), tr("The panel shortcut is invalid or taken. Open the panel from this icon."));
     const QString ranLast = m_state.value(versionKey).toString();
     m_state.setValue(versionKey, Updater::currentVersion());
@@ -281,6 +310,7 @@ bool PanelController::listen()
 void PanelController::setWindow(QQuickWindow *window)
 {
     m_window = window;
+    keepShown(window);
     // On the window, so a key is ours before any item in it sees it.
     window->installEventFilter(this);
     connect(window, &QWindow::xChanged, this, &PanelController::windowMoved);
@@ -300,6 +330,7 @@ void PanelController::setWindow(QQuickWindow *window)
 void PanelController::setWidget(QQuickWindow *window)
 {
     m_widget = window;
+    keepShown(window);
     connect(window, &QWindow::widthChanged, this, &PanelController::placeWidget);
 }
 
@@ -612,6 +643,7 @@ void PanelController::show()
         placeWindow();
     m_store.refreshAges();
     m_lastScan = {};
+    Foreground::take();
     m_window->show();
     m_window->raise();
     m_window->requestActivate();
@@ -663,6 +695,7 @@ void PanelController::hide()
         emit filterIndexChanged();
     if (m_window)
         m_window->hide();
+    Foreground::giveBack();
 }
 
 bool PanelController::eventFilter(QObject *watched, QEvent *event)
@@ -1122,7 +1155,8 @@ QString PanelController::pullNote() const
             ? tr("Nothing open: no pull requests of yours, and no reviews waiting on you.")
             : tr("Nothing open: no pull requests of yours, and no reviews asked of you by name. Settings, GitHub can show your teams' too.");
     return m_gitHub.hasAnswered()
-        ? tr("Couldn't get your pull requests. StackNudge reads them with GitHub's gh tool: install it in Windows or WSL and run gh auth login.")
+        ? tr("Couldn't get your pull requests. StackNudge reads them with GitHub's gh tool: install it%1 and run gh auth login.")
+              .arg(Platform::hasWsl ? tr(" in Windows or WSL") : QString())
         : tr("Loading your pull requests\u2026");
 }
 
@@ -1336,7 +1370,7 @@ QVariantList PanelController::menuItems() const
         items.append(QVariantMap{{"label", NudgeEvent::projectName(choice.folder)},
                                  {"detail", choice.title.isEmpty() ? choice.folder : choice.title},
                                  {"note", choice.at.isValid() ? EventStore::ageLabel(choice.at, now)
-                                          : choice.distro.isEmpty() ? QStringLiteral("Windows") : choice.distro}});
+                                          : choice.distro.isEmpty() ? Platform::thisComputer() : choice.distro}});
     }
     return items;
 }
@@ -1511,7 +1545,7 @@ void PanelController::recordHotkey(const QKeyEvent &key)
 
 void PanelController::setHotkey()
 {
-    const auto spec = HotkeySpec::parse(m_config.text("STACKNUDGE_PANEL_HOTKEY", "ctrl+alt+n"));
+    const auto spec = HotkeySpec::parse(m_config.text("STACKNUDGE_PANEL_HOTKEY", "cmd+opt+n"));
     m_hotkeyLabel = spec && m_hotkey.registerKey(*spec) ? spec->label() : QString();
     m_settings.setRow("hotkey", m_hotkeyLabel.isEmpty() ? tr("Not set") : m_hotkeyLabel);
     emit hotkeyChanged();
@@ -1519,7 +1553,7 @@ void PanelController::setHotkey()
 
 void PanelController::setSpeakHotkey()
 {
-    const auto spec = HotkeySpec::parse(m_config.text("STACKNUDGE_SPEAK_HOTKEY", "ctrl+alt+s"));
+    const auto spec = HotkeySpec::parse(m_config.text("STACKNUDGE_SPEAK_HOTKEY", "cmd+opt+s"));
     m_settings.setRow("speak-hotkey", spec && m_speakHotkey.registerKey(*spec) ? spec->label() : tr("Not set"));
 }
 
@@ -1593,7 +1627,14 @@ void PanelController::triggerSetting(const QString &id)
         // So there's something to open. Append, in case there is already.
         if (file.open(QIODevice::Append))
             file.close();
+        // It has no extension for a system to go by.
+#if defined(Q_OS_WIN)
         QProcess::startDetached("notepad.exe", {QDir::toNativeSeparators(path)});
+#elif defined(Q_OS_MACOS)
+        QProcess::startDetached("/usr/bin/open", {"-t", path});
+#else
+        QDesktopServices::openUrl(QUrl::fromLocalFile(path));
+#endif
         hide();
     } else if (id == "website") {
         QDesktopServices::openUrl(QUrl("https://github.com/StackOneHQ/stack-nudge"));
@@ -1729,7 +1770,8 @@ QString PanelController::usageNote() const
         return tr("Quota tracking is off. Turn it on in Settings, under Usage.");
     if (!m_usage.hasAnswered())
         return tr("Asking Claude and Codex\u2026");
-    return tr("Nothing to show. Sign in to Claude Code or Codex, and keep WSL running if they're in there.");
+    return Platform::hasWsl ? tr("Nothing to show. Sign in to Claude Code or Codex, and keep WSL running if they're in there.")
+                            : tr("Nothing to show. Sign in to Claude Code or Codex.");
 }
 
 // One toast for each limit each time it fills past the threshold, remembered

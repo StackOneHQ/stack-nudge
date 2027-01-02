@@ -6,8 +6,8 @@
 
 #include <functional>
 
-// Asks GitHub what changed, through gh wherever it's signed in: in Windows or
-// in a distro that's running.
+// Asks GitHub what changed, through gh wherever it's signed in: on this
+// computer or in a distro that's running.
 class GitHubWatch : public QObject
 {
     Q_OBJECT

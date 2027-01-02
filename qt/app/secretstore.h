@@ -2,8 +2,8 @@
 
 #include <QString>
 
-// One secret in Windows' Credential Manager, under a name. It's encrypted for
-// your Windows account.
+// One secret under a name, where the system keeps passwords: Credential
+// Manager, the Mac's Keychain, or the Secret Service on Linux.
 class SecretStore
 {
 public:

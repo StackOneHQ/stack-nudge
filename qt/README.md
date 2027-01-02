@@ -1,8 +1,14 @@
 # StackNudge in Qt
 
 The panel in C++ and Qt 6, to become the one app for Windows, macOS and Linux.
-It only runs on Windows so far. Until it does everything the macOS app in
-`panel/` does, that one carries on; they share no code.
+Until it does everything the macOS app in `panel/` does, that one carries on;
+they share no code.
+
+| | |
+|-|-|
+| Windows | In use, and everything below is about it unless it says otherwise |
+| macOS | Builds and passes its tests. Nobody has used it on a Mac yet |
+| Linux | Builds, passes its tests and takes events. It can't open an agent's terminal yet |
 
 **Works today:** tray icon, notifications and reminders, a global hotkey;
 approving and denying Claude Code and Codex prompts; jumping to an agent's
@@ -76,6 +82,44 @@ puts there with `/PORTABLE=1 /CURRENTUSER /DIR=C:\stack-nudge-dev\inno`.
 settings, its pipe and the WSL home folder it looks in, for testing beside a
 copy in use.
 
+On macOS and Linux, with [Qt](https://www.qt.io) from anywhere:
+
+```sh
+cmake -S qt -B build -DCMAKE_PREFIX_PATH=<Qt>/6.8.3/<macos or gcc_64>
+cmake --build build --parallel && ctest --test-dir build
+```
+
+On a Mac that makes `StackNudgeQt.app`, and `qt/package-macos.sh` puts Qt inside
+it so that it runs on others. CI attaches one to each pull request that changes
+`qt/`, for Apple silicon. It isn't signed: after unzipping it, run
+`xattr -dr com.apple.quarantine StackNudgeQt.app`.
+
+## Trying it on a Mac
+
+It sits beside the Swift app, with its own name, permissions and login item, but
+both use `~/.stack-nudge`. To keep this one apart from your real settings and
+history, start it from a terminal:
+
+```sh
+STACKNUDGE_HOME=/tmp/stack-nudge-qt ./StackNudgeQt.app/Contents/MacOS/StackNudgeQt
+```
+
+Agents started without that variable look for the app in `~/.stack-nudge`, so
+start them with it too. Both apps ask for `⌘⌥N`, so quit the Swift one, or set
+`STACKNUDGE_PANEL_HOTKEY` in the config.
+
+macOS asks for Automation the first time it opens a tab in Terminal or iTerm2,
+and for Accessibility the first time it reads a selection aloud. Without them it
+opens the app but not the tab, and can't read.
+
+## On Linux
+
+There's no shortcut of its own, as Wayland leaves those to the desktop: set one
+up there that runs `stack-nudge`, which shows the panel of the copy that's
+running. Sounds need `pw-play` or `paplay`, voices `spd-say`, and Slack's token
+`secret-tool`. On Wayland it runs through XWayland where there is one, or its
+windows couldn't be placed.
+
 ## Connecting agents
 
 Start StackNudge, press `Ctrl+,`, open **Agents** and press `⏎` on
@@ -108,7 +152,7 @@ its two arguments.
 
 ## Keys
 
-`Ctrl` stands in for `⌘`. The rules in [AGENTS.md](../AGENTS.md) apply.
+`Ctrl` is `⌘` on a Mac. The rules in [AGENTS.md](../AGENTS.md) apply.
 
 | Key | On every page |
 |-----|--------|
@@ -185,7 +229,8 @@ turns it on.
 Messages say who is waiting and where, not what for, unless **Include what it's
 asking** is on. Finished turns are off by default, and go out at most every 15
 minutes. Muting everything doesn't stop Slack; muting a session does. The token is
-in Windows' Credential Manager as `stack-nudge-slack`. One in the config as
+in Windows' Credential Manager, the Mac's Keychain or Linux's Secret Service, as
+`stack-nudge-slack`. One in the config as
 `STACKNUDGE_SLACK_BOT_TOKEN` is moved there at the next start.
 
 | Key | On Phrases |
@@ -236,14 +281,19 @@ format, next to the history (`events.jsonl`), session names
 (`sessions.json`) and outcomes (`handoffs.jsonl`).
 
 Drag the panel by its header. It opens where you left it, including after a
-restart; the position is kept in `windows-state.ini` in the same folder.
+restart; the position is kept in `windows-state.ini`, or `qt-state.ini`
+outside Windows, in the same folder.
 
 ## How it fits together
 
 - `core/`: events, sessions, usage, settings, key routing, payload rules and the
-  pipe server. No UI or Windows calls.
-- `hook/`: `stack-nudge-hook.exe`, which agents run.
-- `app/`: the tray app and everything that calls Windows or WSL.
+  pipe server. No UI or calls to any one system.
+- `hook/`: `stack-nudge-hook`, which agents run.
+- `app/`: the tray app. What each system does its own way has one header here and
+  a version in `windows/`, `macos/`, `linux/` or, where those two agree, `unix/`.
+
+An empty distro means this computer everywhere, so a Mac or a Linux machine is
+Windows with no WSL.
 
 Sessions in WSL come from a short script run in each distro, and limits from
 `claude /usage` and `codex app-server`, run where you're signed in. Only distros
@@ -266,9 +316,10 @@ title back.
 
 ### Protocol
 
-The app listens on the named pipe `stack-nudge-panel-<user>`, open to that user
-only. A hook connects and writes one line of JSON, with the field names
-`notify.sh` uses, plus `tab_pid`: the process the terminal started for the tab.
+The app listens on the named pipe `stack-nudge-panel-<user>`, or on a Mac and
+Linux the socket `~/.stack-nudge/panel-qt.sock`, open to that user only. A hook connects and writes one line of JSON, with the field names
+`notify.sh` uses, plus `tab_pid`: the process the terminal started for the tab, and except
+in Windows `tty`, which says the same.
 
 - `has_action_button` false: the app reads the line and hangs up.
 - `has_action_button` true: the hook keeps the connection open, and the app

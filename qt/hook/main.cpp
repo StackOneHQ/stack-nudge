@@ -15,9 +15,13 @@
 #include <QJsonDocument>
 #include <QLocalSocket>
 
-#include <windows.h>
-
 #include <cstdio>
+
+#ifdef Q_OS_WIN
+#include <windows.h>
+#else
+#include <unistd.h>
+#endif
 
 namespace {
 
@@ -26,8 +30,14 @@ constexpr int answerTimeoutMs = 550 * 1000;
 
 QByteArray readStdin()
 {
+    // Run by hand, there's nobody to say it's done.
+#ifdef Q_OS_WIN
     if (GetFileType(GetStdHandle(STD_INPUT_HANDLE)) == FILE_TYPE_CHAR)
         return {};
+#else
+    if (isatty(STDIN_FILENO))
+        return {};
+#endif
     QFile in;
     return in.open(stdin, QIODevice::ReadOnly) ? in.readAll() : QByteArray();
 }
@@ -61,20 +71,29 @@ int main(int argc, char *argv[])
         return 0;
 
     if (args[2] == QLatin1String("stop")) {
-        QFile transcript(HookPayload::windowsPath(payload.field(QStringLiteral("transcript_path")),
-                                                  qEnvironmentVariable("WSL_DISTRO_NAME")));
-        if (transcript.open(QIODevice::ReadOnly) && payload.backgroundSubagentPending(transcript.readAll()))
+#ifdef Q_OS_WIN
+        const QString distro = qEnvironmentVariable("WSL_DISTRO_NAME");
+#else
+        const QString distro;
+#endif
+        QFile transcript(HookPayload::windowsPath(payload.field(QStringLiteral("transcript_path")), distro));
+        if (!transcript.fileName().isEmpty() && transcript.open(QIODevice::ReadOnly) && payload.backgroundSubagentPending(transcript.readAll()))
             return 0;
     }
 
     QJsonObject wire = payload.toWire(QDir::currentPath());
+    // Linux's own hook, run in WSL, has Linux's own app to talk to.
+#ifdef Q_OS_WIN
     if (const QString distro = qEnvironmentVariable("WSL_DISTRO_NAME"); !distro.isEmpty())
         wire.insert(QStringLiteral("wsl_distro"), distro);
+#endif
     const TerminalProcesses terminal = findTerminalProcesses();
     if (terminal.terminal)
         wire.insert(QStringLiteral("terminal_pid"), qint64(terminal.terminal));
     if (terminal.tab)
         wire.insert(QStringLiteral("tab_pid"), qint64(terminal.tab));
+    if (!terminal.tty.isEmpty())
+        wire.insert(QStringLiteral("tty"), terminal.tty);
 
     QLocalSocket socket;
     socket.connectToServer(EventServer::pipeName());
