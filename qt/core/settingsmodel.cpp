@@ -13,7 +13,7 @@ struct Spec
     int fallback = 0;
     QList<int> options = {};
     const char *unit = "";
-    const char *name = "";  // a named choice's fallback
+    const char *name = "";  // a named choice's fallback, or how a number's 0 reads
 };
 
 const QList<Spec> &specs()
@@ -52,10 +52,18 @@ const QList<Spec> &specs()
         {"Events", "STACKNUDGE_EVENTS_PER_SESSION", "Events per session", Spec::Choice, 5, {3, 5, 10, 20, 50}},
         {"Events", "STACKNUDGE_EVENT_HISTORY", "Keep a history", Spec::Toggle, 1},
         {"Events", "clear-history", "Clear history", Spec::Action},
-        {"Integrations", "STACKNUDGE_GITHUB", "Pull requests in Outcomes", Spec::Toggle, 0},
-        {"Integrations", "STACKNUDGE_GITHUB_ACTIVITY", "GitHub activity and PRs tab", Spec::Toggle, 0},
-        {"Integrations", "STACKNUDGE_GITHUB_TEAM_REVIEWS", "Reviews asked of your teams", Spec::Toggle, 1},
-        {"Integrations", "STACKNUDGE_HIDE_SHIPPED", "Hide what has shipped in Outcomes", Spec::Toggle, 0},
+        {"GitHub", "STACKNUDGE_GITHUB", "Pull requests in Outcomes", Spec::Toggle, 0},
+        {"GitHub", "STACKNUDGE_GITHUB_ACTIVITY", "GitHub activity and PRs tab", Spec::Toggle, 0},
+        {"GitHub", "STACKNUDGE_GITHUB_TEAM_REVIEWS", "Reviews asked of your teams", Spec::Toggle, 1},
+        {"GitHub", "STACKNUDGE_HIDE_SHIPPED", "Hide what has shipped in Outcomes", Spec::Toggle, 0},
+        {"Slack", "slack-paste", "Paste Slack setup", Spec::Action},
+        {"Slack", "slack-find", "Who to message", Spec::Action},
+        {"Slack", "slack-test", "Send a test message", Spec::Action},
+        {"Slack", "STACKNUDGE_SLACK", "Slack messages", Spec::Toggle, 0},
+        {"Slack", "STACKNUDGE_SLACK_IDLE_MIN", "Once you're away for", Spec::Choice, 5,
+         {0, 5, 10, 15, 20, 25, 30, 35, 40, 45, 50, 55, 60}, " min", "Any time"},
+        {"Slack", "STACKNUDGE_SLACK_STOP", "Finished turns too", Spec::Toggle, 0},
+        {"Slack", "STACKNUDGE_SLACK_DETAIL", "Include what it's asking", Spec::Toggle, 0},
         {"App", "updates", "Updates", Spec::Action},
         {"App", "config", "Open config file", Spec::Action},
         {"App", "website", "Open the project page", Spec::Action},
@@ -148,7 +156,7 @@ QList<SettingsModel::Row> SettingsModel::currentRows() const
         } else if (spec.kind == Spec::Choice) {
             row.kind = Row::Kind::Choice;
             const int value = choice(id);
-            row.value = value == 0 ? QStringLiteral("Off") : QString::number(value) + QLatin1String(spec.unit);
+            row.value = value == 0 ? (*spec.name ? QString::fromLatin1(spec.name) : QStringLiteral("Off")) : QString::number(value) + QLatin1String(spec.unit);
         } else if (spec.kind == Spec::Named) {
             row.kind = Row::Kind::Choice;
             row.value = m_options.value(id).isEmpty() ? QStringLiteral("None installed") : shownAs(spec, text(id));

@@ -7,6 +7,7 @@
 #include "toast.h"
 
 #include <QApplication>
+#include <QClipboard>
 #include <QDesktopServices>
 #include <QDir>
 #include <QFile>
@@ -83,7 +84,7 @@ QString capitalized(const QString &text)
 PanelController::PanelController(QObject *parent)
     : QObject(parent), m_config(Config::load()), m_settings(m_config), m_history(stackNudgeDir() + "/events.jsonl"),
       m_sessions(stackNudgeDir() + "/sessions.json"), m_outcomes(stackNudgeDir() + "/handoffs.jsonl"),
-      m_gitHub(stackNudgeDir() + "/github-feed.json"),
+      m_gitHub(stackNudgeDir() + "/github-feed.json"), m_slack(m_config, m_settings),
       m_phrases(stackNudgeDir() + "/phrases.user.json"),
       m_state(stackNudgeDir() + "/windows-state.ini", QSettings::IniFormat)
 {
@@ -126,6 +127,7 @@ PanelController::PanelController(QObject *parent)
     connect(&m_sessions, &SessionStore::namesChanged, this, &PanelController::widgetChanged);
     loadPhrases();
     connectUpdater();
+    connect(&m_slack, &SlackNotifier::said, this, &PanelController::say);
     connect(this, &PanelController::phrasesChanged, this, &PanelController::hintsChanged);
     connect(this, &PanelController::phraseIndexChanged, this, &PanelController::hintsChanged);
 
@@ -219,6 +221,7 @@ bool PanelController::listen()
     setHotkey();
     m_settings.setRow("login", {}, Startup::isEnabled());
     m_hooks.refresh();
+    m_slack.start();
     m_tick.start(1s);
     updateTray();
     m_tray.show();
@@ -969,7 +972,7 @@ QString PanelController::pullNote() const
     if (m_gitHub.snapshot())
         return m_settings.flag("STACKNUDGE_GITHUB_TEAM_REVIEWS")
             ? tr("Nothing open: no pull requests of yours, and no reviews waiting on you.")
-            : tr("Nothing open: no pull requests of yours, and no reviews asked of you by name. Settings, Integrations can show your teams' too.");
+            : tr("Nothing open: no pull requests of yours, and no reviews asked of you by name. Settings, GitHub can show your teams' too.");
     return m_gitHub.hasAnswered()
         ? tr("Couldn't get your pull requests. StackNudge reads them with GitHub's gh tool: install it in Windows or WSL and run gh auth login.")
         : tr("Loading your pull requests\u2026");
@@ -1419,6 +1422,12 @@ void PanelController::triggerSetting(const QString &id)
     } else if (id == "website") {
         QDesktopServices::openUrl(QUrl("https://github.com/StackOneHQ/stack-nudge"));
         hide();
+    } else if (id == "slack-paste") {
+        m_slack.paste(QGuiApplication::clipboard()->text());
+    } else if (id == "slack-find") {
+        m_slack.findMe();
+    } else if (id == "slack-test") {
+        m_slack.sendTest();
     } else if (id == "updates") {
         if (m_updater.isAvailable()) {
             offerUpdate(m_updater.release());
@@ -1632,6 +1641,7 @@ void PanelController::tick()
             if (!m_draggingWidget)
                 placeWidget();
         }
+        m_slack.tick();
         remind();
     }
 }
@@ -1651,6 +1661,10 @@ void PanelController::showSample(const QString &page)
         openPage(Page::Settings);
         m_settings.openCategory("Notifications");
         m_settings.moveRow(7);
+    }
+    if (page == "slack") {
+        openPage(Page::Settings);
+        m_settings.openCategory("Slack");
     }
     if (page == "app") {
         openPage(Page::Settings);
@@ -1790,6 +1804,7 @@ void PanelController::receive(const NudgeEvent &event)
     if (event.isBlocking)
         m_reminders.insert(event.id, {QDateTime::currentDateTime()});
     notify(event);
+    notifySlack(event, false);
     if (event.isFeed())
         return;
     if (event.kind == NudgeEvent::Kind::Stop && !m_sample)
@@ -1823,6 +1838,13 @@ void PanelController::notify(const NudgeEvent &event, const QString &prefix)
         speak(name, permission);
     if (banner)
         toast(name.isEmpty() ? event.title : event.title + QStringLiteral(" \u00B7 ") + name, prefix + event.message, event.id);
+}
+
+// Apart from notify(): a mute, or looking at the terminal, is about here.
+void PanelController::notifySlack(const NudgeEvent &event, bool isReminder)
+{
+    if (!m_sample)
+        m_slack.notify(event, m_sessions.nameFor(event), m_sessions.isMuted(event), isReminder);
 }
 
 void PanelController::toast(const QString &title, const QString &message, const QUuid &event)
@@ -1886,6 +1908,7 @@ void PanelController::remind()
         else if (minutes > 0 && it->lastShown.secsTo(now) >= minutes * 60) {
             it->lastShown = now;
             ++it->sent;
+            notifySlack(*event, true);
             notify(*event, tr("Still waiting after %1 min \u00B7 ").arg(event->timestamp.secsTo(now) / 60));
         }
         ++it;

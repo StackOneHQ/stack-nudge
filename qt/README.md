@@ -21,8 +21,10 @@ Each kind of nudge has a sound you can choose, or is said aloud.
 A floating widget can show your limits and who's running while the panel is
 closed.
 
+Slack can message you when you're away from the computer.
+
 **Not yet:** the animated companion, filters on Events, reading a selection
-aloud, extensions, Slack and MCP.
+aloud, extensions and MCP.
 
 ## Installing
 
@@ -146,7 +148,7 @@ its two arguments.
 |-----|--------|
 | `⏎` | Open it on GitHub |
 
-**Settings → Integrations → GitHub activity and PRs tab** turns these on. It's
+**Settings → GitHub → GitHub activity and PRs tab** turns these on. It's
 off by default and checks every 3 minutes, through the `gh` CLI, in Windows first
 and then any WSL distro that's running. The first check announces nothing. `⏎` or
 `O` on one of its events opens the link and marks it read, `⌫` removes it. What
@@ -156,12 +158,26 @@ Scripts can post events too: one line of JSON to the pipe, as in
 [notifications.md](../docs/notifications.md#feed-events).
 
 A turn is recorded when it ends in a git repo; for repos in Windows that needs
-Git for Windows. **Settings → Integrations** also adds pull requests to Outcomes, read
+Git for Windows. **Settings → GitHub** also adds pull requests to Outcomes, read
 through the `gh` CLI where the repo is. `STACKNUDGE_TICKET_URL` in the config links tickets,
 e.g. `https://linear.app/acme/issue/{key}`.
 
 `T` offers the folders of recent sessions, or the git checkouts directly under
 `STACKNUDGE_CHECKOUTS_ROOT` when the config sets it (`~/src` or `C:\src`).
+
+**Slack** messages you when a prompt comes in and you've been away for five
+minutes, or for a prompt you've been reminded of. It needs a Slack app of your
+own with a bot token (`chat:write`, and `users:read.email` with `users:read` to
+look you up). Copy the token and choose **Settings → Slack → Paste Slack setup**;
+JSON with `bot_token` and `member_id` sets both at once. Your git email is sent
+to Slack to find your member ID, unless you paste that. **Send a test message**
+turns it on.
+
+Messages say who is waiting and where, not what for, unless **Include what it's
+asking** is on. Finished turns are off by default, and go out at most every 15
+minutes. Muting everything doesn't stop Slack; muting a session does. The token is
+in Windows' Credential Manager as `stack-nudge-slack`. One in the config as
+`STACKNUDGE_SLACK_BOT_TOKEN` is moved there at the next start.
 
 | Key | On Phrases |
 |-----|--------|

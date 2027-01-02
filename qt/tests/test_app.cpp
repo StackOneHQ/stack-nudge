@@ -8,6 +8,7 @@
 #include <QCryptographicHash>
 #include <QElapsedTimer>
 #include <QQmlApplicationEngine>
+#include <QRegularExpression>
 #include <QSignalSpy>
 #include <QTcpServer>
 #include <QTcpSocket>
@@ -31,6 +32,34 @@ private:
         for (; *text; ++text)
             QTest::keyClick(m_window, *text);
     }
+
+    // Answers each path with what `files` has for it, and notes what was asked.
+    struct WebServer
+    {
+        QHash<QByteArray, QByteArray> files;
+        QList<QByteArray> requests;
+        QTcpServer server;
+
+        WebServer()
+        {
+            server.listen(QHostAddress::LocalHost);
+            connect(&server, &QTcpServer::newConnection, &server, [this] {
+                QTcpSocket *socket = server.nextPendingConnection();
+                connect(socket, &QTcpSocket::readyRead, socket, [this, socket, request = QByteArray()]() mutable {
+                    request += socket->readAll();
+                    const qsizetype head = request.indexOf("\r\n\r\n");
+                    static const QRegularExpression length("content-length: (\\d+)", QRegularExpression::CaseInsensitiveOption);
+                    if (head < 0 || request.size() < head + 4 + length.match(QString::fromLatin1(request.left(head))).captured(1).toInt())
+                        return;
+                    requests.append(request);
+                    const QByteArray body = files.value(requests.last().split(' ').value(1).split('?').first());
+                    socket->write("HTTP/1.1 200 OK\r\nConnection: close\r\nContent-Length: " + QByteArray::number(body.size()) + "\r\n\r\n" + body);
+                    socket->disconnectFromHost();
+                });
+            });
+        }
+        QString url() const { return QString("http://127.0.0.1:%1/").arg(server.serverPort()); }
+    };
 
     void addEvent(const QByteArray &message, bool prompt)
     {
@@ -186,18 +215,10 @@ private slots:
 
     void updateIsCheckedBeforeItsUsed()
     {
-        QTcpServer server;
-        QVERIFY(server.listen(QHostAddress::LocalHost));
-        QHash<QByteArray, QByteArray> files{{"/setup", "an installer"}};
-        connect(&server, &QTcpServer::newConnection, this, [&] {
-            QTcpSocket *socket = server.nextPendingConnection();
-            connect(socket, &QTcpSocket::readyRead, socket, [&files, socket] {
-                const QByteArray body = files.value(socket->readAll().split(' ').value(1));
-                socket->write("HTTP/1.1 200 OK\r\nConnection: close\r\nContent-Length: " + QByteArray::number(body.size()) + "\r\n\r\n" + body);
-                socket->disconnectFromHost();
-            });
-        });
-        const QString host = QString("http://127.0.0.1:%1/").arg(server.serverPort());
+        WebServer web;
+        auto &files = web.files;
+        files["/setup"] = "an installer";
+        const QString host = web.url();
         const Update::Release release{"99.0.0", "stack-nudge-test-setup.exe", QUrl(host + "setup"), QUrl(host + "sum"), {}};
         Updater updater;
         QSignalSpy downloaded(&updater, &Updater::downloaded);
@@ -216,6 +237,51 @@ private slots:
         QVERIFY(saved.open(QIODevice::ReadOnly));
         QCOMPARE(saved.readAll(), QByteArray("an installer"));
         saved.remove();
+    }
+
+    // Its own entry in the Credential Manager and its own Slack.
+    void slackSetup()
+    {
+        const QString secret = "stack-nudge-slack-test";
+        SecretStore(secret).remove();
+        WebServer web;
+        web.files["/chat.postMessage"] = R"({"ok":false,"error":"channel_not_found"})";
+        Config config = Config::load(m_home.filePath("config"));
+        // As a setup script would leave it.
+        config.set("STACKNUDGE_SLACK_BOT_TOKEN", "xoxb-111-planted");
+        SettingsModel settings(config);
+        SlackNotifier slack(config, settings, nullptr, secret, QUrl(web.url()));
+        slack.start();
+        QCOMPARE(SecretStore(secret).read(), QString("xoxb-111-planted"));
+        QFile file(m_home.filePath("config"));
+        QVERIFY(file.open(QIODevice::ReadOnly));
+        QVERIFY(!file.readAll().contains("xoxb"));
+
+        QSignalSpy said(&slack, &SlackNotifier::said);
+        slack.paste("nonsense");
+        QCOMPARE(SecretStore(secret).read(), QString("xoxb-111-planted"));
+        slack.paste(R"({"bot_token":"xoxb-222-pasted","member_id":"U012ABCDEF"})");
+        QCOMPARE(SecretStore(secret).read(), QString("xoxb-222-pasted"));
+        said.clear();
+        slack.sendTest();
+        QTRY_COMPARE(said.count(), 2);
+        QVERIFY(!settings.flag("STACKNUDGE_SLACK"));
+        web.files["/chat.postMessage"] = R"({"ok":true})";
+        slack.sendTest();
+        QTRY_COMPARE(said.count(), 4);
+        QVERIFY(settings.flag("STACKNUDGE_SLACK"));
+        QVERIFY(web.requests.last().contains(": Bearer xoxb-222-pasted"));
+
+        config.set("STACKNUDGE_SLACK_IDLE_MIN", "0");
+        const qsizetype before = web.requests.size();
+        const NudgeEvent prompt = *NudgeEvent::parse(R"({"agent":"claude-code","event":"permission","title":"Claude Code","message":"rm secret","project_path":"/src/api"})");
+        slack.notify(prompt, "api", true, false);
+        slack.notify(prompt, "api", false, false);
+        QTRY_COMPARE(web.requests.size(), before + 1);
+        QVERIFY(web.requests.last().contains("needs permission"));
+        QVERIFY(!web.requests.last().contains("rm secret"));
+        SecretStore(secret).remove();
+        QVERIFY(SecretStore(secret).read().isEmpty());
     }
 
     void updateMenu()
@@ -304,7 +370,7 @@ private slots:
     {
         QSignalSpy warnings(m_engine.get(), &QQmlEngine::warnings);
         QCOMPARE(m_panel->tabs().size(), 5);
-        m_panel->settings()->openCategory("Integrations");
+        m_panel->settings()->openCategory("GitHub");
         m_panel->settings()->moveRow(1);
         m_panel->settings()->activate();
         QCOMPARE(m_panel->tabs(), (QStringList{"Events", "Sessions", "Usage", "Outcomes", "PRs", "Settings"}));

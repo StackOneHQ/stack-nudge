@@ -13,6 +13,7 @@
 #include "sessionscanner.h"
 #include "sessionstore.h"
 #include "settingsmodel.h"
+#include "slacknotifier.h"
 #include "speaker.h"
 #include "tokenhistory.h"
 #include "updater.h"
@@ -215,6 +216,7 @@ private:
     void receive(const NudgeEvent &event);
     bool add(const NudgeEvent &event);
     void notify(const NudgeEvent &event, const QString &prefix = {});
+    void notifySlack(const NudgeEvent &event, bool isReminder);
     void toast(const QString &title, const QString &message, const QUuid &event = {});
     // One with a sound of its own, for what no agent said.
     void alert(const QString &title, const QString &message);
@@ -251,6 +253,7 @@ private:
     ContextAlerts m_contexts;
     HookInstaller m_hooks;
     Updater m_updater;
+    SlackNotifier m_slack;
     bool m_checkingByHand = false;
     QString m_announcedUpdate;
     Speaker m_speaker;

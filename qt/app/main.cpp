@@ -27,7 +27,7 @@ int disconnectEverything()
 }
 
 // Renders a page with sample data and exits:
-// --screenshot <file.png> [events|history|sessions|resume|usage|graph|outcomes|tickets|pulls|settings|app|sounds|phrases|widget].
+// --screenshot <file.png> [events|history|sessions|resume|usage|graph|outcomes|tickets|pulls|settings|slack|app|sounds|phrases|widget].
 void scheduleScreenshot(PanelController &controller, QQuickWindow *window, const QString &path, const QString &page)
 {
     controller.history()->clear();

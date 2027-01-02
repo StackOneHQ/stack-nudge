@@ -6,30 +6,33 @@ Item {
     required property var controller
     readonly property var settings: controller.settings
 
-    Column {
+    ListView {
         id: sidebar
         width: 140
         y: 2
+        height: parent.height - 2
         spacing: 2
-        Repeater {
-            model: page.settings.categories
-            Rectangle {
-                id: entry
-                required property int index
-                required property string modelData
-                readonly property bool current: index === page.settings.category
-                width: sidebar.width
-                height: 26
-                radius: 6
-                color: current ? (page.settings.inRows ? "#333333" : "#22325a") : over.hovered ? "#282828" : "transparent"
-                PanelText {
-                    text: entry.modelData
-                    color: entry.current ? "#f0f0f0" : "#b0b0b0"
-                    anchors { left: parent.left; leftMargin: 12; verticalCenter: parent.verticalCenter }
-                }
-                HoverHandler { id: over }
-                TapHandler { onTapped: page.controller.clickCategory(entry.index) }
+        clip: true
+        model: page.settings.categories
+        currentIndex: page.settings.category
+        highlightMoveDuration: 0
+        boundsBehavior: Flickable.StopAtBounds
+        delegate: Rectangle {
+            id: entry
+            required property int index
+            required property string modelData
+            readonly property bool current: index === page.settings.category
+            width: sidebar.width
+            height: 26
+            radius: 6
+            color: current ? (page.settings.inRows ? "#333333" : "#22325a") : over.hovered ? "#282828" : "transparent"
+            PanelText {
+                text: entry.modelData
+                color: entry.current ? "#f0f0f0" : "#b0b0b0"
+                anchors { left: parent.left; leftMargin: 12; verticalCenter: parent.verticalCenter }
             }
+            HoverHandler { id: over }
+            TapHandler { onTapped: page.controller.clickCategory(entry.index) }
         }
     }
     Rectangle { id: divider; x: sidebar.width + 6; width: 1; height: parent.height; color: "#333333" }
@@ -96,8 +99,10 @@ Item {
         maximumLineCount: 4
         color: "#808080"
         font.pixelSize: 12
-        text: category === "Integrations"
+        text: category === "GitHub"
             ? "GitHub is read with its gh tool, in Windows or WSL, where you've run gh auth login. StackNudge never sees your token. Activity is checked every 3 minutes."
+            : category === "Slack"
+            ? "For when you're away: your Slack app's bot messages you. Copy its token (xoxb-…), and paste it here. Your member ID is looked up in Slack from your git email, or paste that too."
             : category !== "Agents" ? ""
             : page.settings.rows.length
             ? "Connecting adds StackNudge's hooks to the agent's settings, after saving a copy of the file. Sessions already open may need restarting. Agents in WSL show while it's running."

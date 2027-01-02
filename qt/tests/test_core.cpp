@@ -14,6 +14,7 @@
 #include "sessionlaunch.h"
 #include "sessionstore.h"
 #include "settingsmodel.h"
+#include "slack.h"
 #include "update.h"
 #include "usage.h"
 #include "usagehistory.h"
@@ -1057,6 +1058,70 @@ git rev-parse main~1; git branch -qD gone
             QVERIFY2(report.byBranch.value(asked[i].branchKey()) == expected[i], qPrintable(asked[i].branch));
         QCOMPARE(report.remotes.values(), QStringList{"o/r"});
         QVERIFY(!Outcomes::parseCapture(run(Outcomes::captureScript(dir.path(), "claude", {}))));
+    }
+
+    void readsSlackSetup()
+    {
+        QCOMPARE(Slack::readSetup(" xoxb-123-abc\n").token, QString("xoxb-123-abc"));
+        QCOMPARE(Slack::readSetup("U012ABCDEF").member, QString("U012ABCDEF"));
+        const auto both = Slack::readSetup(R"({"bot_token":"xoxb-123-abc","member_id":"W012ABCDEF"})");
+        QCOMPARE(both.token, QString("xoxb-123-abc"));
+        QCOMPARE(both.member, QString("W012ABCDEF"));
+        for (const char *other : {"", "xoxp-123-abc", "U12", "hello", "{}", "xoxb-123-abc\r\nX: y"})
+            QVERIFY2(Slack::readSetup(other).isEmpty(), other);
+
+        QVERIFY(Slack::problem(R"({"ok":true})").isEmpty());
+        QVERIFY(Slack::problem(R"({"ok":false,"error":"missing_scope"})").contains("chat:write"));
+        QVERIFY(!Slack::problem("<html>").isEmpty());
+        const auto found = Slack::readMember(R"({"ok":true,"user":{"id":"U012ABCDEF","name":"octo","profile":{"display_name":"","real_name":"Octo Cat"}}})");
+        QCOMPARE(found.name, QString("Octo Cat"));
+        QVERIFY(Slack::readMember(R"({"ok":false,"error":"users_not_found"})").id.isEmpty());
+    }
+
+    void slackIsForWhenYoureAway()
+    {
+        NudgeEvent prompt = *NudgeEvent::parse(R"({"agent":"claude-code","event":"permission","title":"Claude Code","message":"echo <!channel> && ls","project_path":"/src/api"})");
+        NudgeEvent stop = prompt;
+        stop.kind = NudgeEvent::Kind::Stop;
+        Slack::Rules rules{true, false, 5};
+        QVERIFY(!Slack::shouldSend(prompt, false, false, rules, 299));
+        QVERIFY(Slack::shouldSend(prompt, false, false, rules, 300));
+        QVERIFY(Slack::shouldSend(prompt, true, false, rules, 0));
+        QVERIFY(!Slack::shouldSend(prompt, true, true, rules, 300));
+        QVERIFY(!Slack::shouldSend(stop, false, false, rules, 300));
+        rules = {true, true, 0};
+        QVERIFY(Slack::shouldSend(stop, false, false, rules, 0));
+        NudgeEvent feed = stop;
+        feed.source = "github";
+        QVERIFY(!Slack::shouldSend(feed, false, false, rules, 0));
+        rules.enabled = false;
+        QVERIFY(!Slack::shouldSend(prompt, true, false, rules, 900));
+
+        QCOMPARE(Slack::text(prompt, "api", false, false), QString("Claude Code in api needs permission"));
+        QCOMPARE(Slack::text(prompt, "api", true, true),
+                 QString("Claude Code in api is still waiting for permission\necho &lt;!channel&gt; &amp;&amp; ls"));
+        QCOMPARE(Slack::text(stop, {}, false, false, 7), QString::fromUtf8("Claude Code finished a turn \u00B7 7 more while you were away"));
+    }
+
+    void slackFoldsFinishedTurns()
+    {
+        const QDateTime start = QDateTime::currentDateTime();
+        const auto at = [&start](int minutes) { return start.addSecs(minutes * 60); };
+        Slack::StopLimit limit;
+        QCOMPARE(limit.allow(at(0)), std::optional<int>(0));
+        QVERIFY(!limit.allow(at(5)));
+        QVERIFY(!limit.allow(at(14)));
+        QCOMPARE(limit.allow(at(15)), std::optional<int>(2));
+        // A bump of the mouse starts the wait over but forgets nothing.
+        QVERIFY(!limit.allow(at(16)));
+        limit.seen(0, 5, at(17));
+        limit.seen(300, 5, at(22));
+        QCOMPARE(limit.allow(at(23)), std::optional<int>(1));
+        // Being back for a while does.
+        QVERIFY(!limit.allow(at(24)));
+        limit.seen(0, 5, at(25));
+        limit.seen(0, 5, at(30));
+        QCOMPARE(limit.allow(at(40)), std::optional<int>(0));
     }
 
     void readsReleases()

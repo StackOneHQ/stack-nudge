@@ -36,6 +36,7 @@ qt_add_library(nudge_core STATIC
     core/sessionlaunch.cpp core/sessionlaunch.h
     core/sessionstore.cpp core/sessionstore.h
     core/settingsmodel.cpp core/settingsmodel.h
+    core/slack.cpp core/slack.h
     core/update.cpp core/update.h
     core/usage.cpp core/usage.h
     core/usagehistory.cpp core/usagehistory.h
@@ -64,6 +65,9 @@ if(WIN32)
         app/runningapp.cpp app/runningapp.h
         app/sessionlauncher.cpp app/sessionlauncher.h
         app/sessionscanner.cpp app/sessionscanner.h
+        app/secretstore.cpp app/secretstore.h
+        app/slackclient.cpp app/slackclient.h
+        app/slacknotifier.cpp app/slacknotifier.h
         app/speaker.cpp app/speaker.h
         app/startup.cpp app/startup.h
         app/taskbar.cpp app/taskbar.h
@@ -86,7 +90,7 @@ if(WIN32)
         app/qml/OutcomesOverview.qml app/qml/TicketsPage.qml app/qml/PullRequestsPage.qml
         app/qml/PhrasesPage.qml app/qml/Widget.qml)
     target_link_libraries(nudge_app PUBLIC
-        nudge_core Qt6::Gui Qt6::Qml Qt6::Quick Qt6::Widgets ole32 oleaut32 uuid sapi winmm ntdll shell32)
+        nudge_core Qt6::Gui Qt6::Qml Qt6::Quick Qt6::Widgets ole32 oleaut32 uuid sapi winmm ntdll shell32 advapi32)
 
     configure_file(app/app.rc.in app.rc @ONLY)
     configure_file(installer/stack-nudge.iss.in stack-nudge.iss @ONLY)
