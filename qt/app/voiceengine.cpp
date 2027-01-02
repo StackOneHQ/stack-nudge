@@ -22,15 +22,38 @@ constexpr qint64 staleAfterMs = 60'000;
 
 QString programIn(const QString &folder)
 {
-    return folder + "/stackvox-prototype" + QLatin1String(Platform::exeSuffix);
+    return folder + "/stackvox-engine" + QLatin1String(Platform::exeSuffix);
+}
+
+// stackvox's own, so there's one copy of them whoever asked for it: on a Mac
+// that's usually the Swift app, which has the same files there.
+QString modelFolder()
+{
+    if (const QString chosen = qEnvironmentVariable("STACKVOX_CACHE_DIR"); !chosen.isEmpty())
+        return chosen;
+#ifdef Q_OS_WIN
+    return qEnvironmentVariable("LOCALAPPDATA") + "/stackvox";
+#else
+    return QDir::homePath() + "/.cache/stackvox";
+#endif
+}
+
+// Its own, so that another app's voices aren't spoken to or stopped.
+QString pipeFor(const QString &folder, const void *engine)
+{
+#ifdef Q_OS_WIN
+    Q_UNUSED(folder)
+    return QString("stack-nudge-voice-%1-%2").arg(QCoreApplication::applicationPid()).arg(quintptr(engine), 0, 16);
+#else
+    Q_UNUSED(engine)
+    return folder + "/engine.sock";
+#endif
 }
 
 }
 
 VoiceEngine::VoiceEngine(const QString &folder, QObject *parent)
-    : QObject(parent), m_folder(folder),
-      // Its own, so that another copy's voices aren't spoken to or stopped.
-      m_pipe(QString("stack-nudge-voice-%1-%2").arg(QCoreApplication::applicationPid()).arg(quintptr(this), 0, 16))
+    : QObject(parent), m_folder(folder), m_pipe(pipeFor(folder, this))
 {
     m_retry.setSingleShot(true);
     connect(&m_retry, &QTimer::timeout, this, &VoiceEngine::send);
@@ -85,7 +108,8 @@ bool VoiceEngine::isInstalled() const
 
 bool VoiceEngine::hasModel() const
 {
-    return QFileInfo::exists(m_folder + "/models/kokoro-v1.0.onnx") && QFileInfo::exists(m_folder + "/models/voices-v1.0.bin");
+    const QString folder = modelFolder();
+    return QFileInfo::exists(folder + "/kokoro-v1.0.onnx") && QFileInfo::exists(folder + "/voices-v1.0.bin");
 }
 
 void VoiceEngine::speak(const Line &line)
@@ -141,8 +165,7 @@ void VoiceEngine::start()
     m_process.setStandardOutputFile(QProcess::nullDevice());
     // One that was killed leaves its socket behind, and the next can't have it.
     QLocalServer::removeServer(m_pipe);
-    m_process.start(programIn(m_folder), {"--pipe", m_pipe, "serve", "--models", "models", "--onnxruntime", "onnxruntime.dll",
-                                          "--espeak", "espeak-ng.dll", "--espeak-data", "espeak-ng-data", "--exit-with-stdin"});
+    m_process.start(programIn(m_folder), {"--pipe", m_pipe, "serve", "--exit-with-stdin"});
 }
 
 void VoiceEngine::send()

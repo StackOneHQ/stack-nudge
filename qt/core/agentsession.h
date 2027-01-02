@@ -19,6 +19,7 @@ struct AgentSession
     QString home = {};           // to shorten `path` with
     // How to find its tab: the processes in Windows, the tty anywhere else.
     QString tty = {};
+    QString tmux = {};           // the socket of the tmux it's in
     quint32 terminalPid = 0;
     quint32 tabPid = 0;
 

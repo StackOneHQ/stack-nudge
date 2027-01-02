@@ -7,7 +7,7 @@ they share no code.
 | | |
 |-|-|
 | Windows | In use, and everything below is about it unless it says otherwise |
-| macOS | Builds and passes its tests. Nobody has used it on a Mac yet |
+| macOS | Opens, runs and notifies on a Mac. Voices and opening tabs haven't been tried on one |
 | Linux | Builds, passes its tests and takes events. It can't open an agent's terminal yet |
 
 **Works today:** tray icon, notifications and reminders, a global hotkey;
@@ -111,6 +111,20 @@ start them with it too. Both apps ask for `⌘⌥N`, so quit the Swift one, or s
 macOS asks for Automation the first time it opens a tab in Terminal or iTerm2,
 and for Accessibility the first time it reads a selection aloud. Without them it
 opens the app but not the tab, and can't read.
+
+An agent in tmux opens in whichever terminal last used its session, turned to its
+window and pane; in iTerm2 that works with `tmux -CC` too. With nothing attached
+to the server there's nowhere to open it.
+
+To try stackvox's voices, take `stackvox-engine-aarch64-apple-darwin` from the
+[engine workflow](https://github.com/StackOneHQ/stackvox/actions/workflows/engine.yml)
+until a release has it, and unpack it:
+
+```sh
+mkdir -p ~/.stack-nudge/voice-engine
+tar xzf stackvox-engine-*-macos-arm64.tar.gz --strip-components 1 -C ~/.stack-nudge/voice-engine
+xattr -dr com.apple.quarantine ~/.stack-nudge/voice-engine
+```
 
 ## On Linux
 
@@ -258,13 +272,16 @@ phrase with the project's name in place of the sound; **Edit phrases** there
 opens the page above. They come from `phrases/`, in the language of the voice,
 and your changes are in `phrases.user.json`, in the macOS app's format.
 
-The macOS app's voices come from stackvox, whose Windows version is a prototype
-that isn't part of StackNudge or its installer: it uses espeak-ng, which is
-GPL-3.0, so it stays a program of its own. With it in
-`%USERPROFILE%\.stack-nudge\voice-engine`, **Settings → Voice → Stackvox voices**
-downloads its voices (354 MB), and they join Windows' own under **Voice**. It
-starts when there's something to say, and exits with StackNudge. Anything it
-can't say is said by a Windows voice.
+Better ones come from [stackvox](https://github.com/StackOneHQ/stackvox), by way
+of `stackvox-engine`, its native program. It isn't part of StackNudge: it uses
+espeak-ng, which is GPL-3.0, so it stays a program of its own. Unpack the archive
+for your system so that the program is right inside `~/.stack-nudge/voice-engine`
+(`%USERPROFILE%\.stack-nudge\voice-engine` on Windows), then restart StackNudge.
+**Settings → Voice → Stackvox voices** downloads its voices (354 MB), and they
+join the system's own under **Voice**. They're kept where stackvox keeps them, so
+a Mac with the Swift app's voices has nothing to download. The engine starts when
+there's something to say, and exits with StackNudge. Anything it can't say is
+said by a system voice.
 
 `Ctrl+Alt+S` reads aloud what's selected in the app you're in, and again stops it;
 **Settings → Voice** changes the shortcut. Where an app won't say what's selected,

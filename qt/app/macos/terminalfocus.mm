@@ -1,12 +1,17 @@
 #include "terminalfocus.h"
 
 #include "apppath.h"
+#include "processchain.h"
+#include "processtable.h"
+#include "tmux.h"
 
 #include <QCoreApplication>
 #include <QProcess>
 #include <QTimer>
 
 #import <AppKit/AppKit.h>
+
+#include <optional>
 
 namespace {
 
@@ -52,6 +57,31 @@ on run argv
     end tell
 end run)";
 
+// With `tmux -CC` iTerm shows each pane as a session of its own, which has a pane
+// number and no tty. The one tmux was started in is its "gateway".
+constexpr char selectPaneInITerm[] = R"(
+on run argv
+    tell application "iTerm2"
+        repeat with w in windows
+            repeat with t in tabs of w
+                repeat with s in sessions of t
+                    try
+                        tell s to set pane to (get variable named "tmuxWindowPane") as text
+                        tell s to set role to (get variable named "tmuxRole") as text
+                        if pane is (item 1 of argv) and role is not "gateway" then
+                            select w
+                            tell t to select
+                            tell s to select
+                            activate
+                            return "found"
+                        end if
+                    end try
+                end repeat
+            end repeat
+        end repeat
+    end tell
+end run)";
+
 enum class Kind { Terminal, ITerm, Other };
 
 Kind kindOf(const QString &app)
@@ -65,17 +95,56 @@ bool bringForward(const QString &app)
     return QProcess::startDetached("/usr/bin/open", {"-a", app});
 }
 
-void focusTab(quint32 terminal, const QString &tty, QObject *context, const std::function<void(bool)> &done)
+QString appOf(quint32 terminal)
 {
     const QString app = appPath(terminal);
+    if (!app.isEmpty() || !ProcessTable::program(terminal).section(u'/', -1).startsWith("iTermServer"))
+        return app;
+    NSArray<NSRunningApplication *> *running = [NSRunningApplication runningApplicationsWithBundleIdentifier:@"com.googlecode.iterm2"];
+    return running.count ? QString::fromNSString(running.firstObject.bundleURL.path) : QString();
+}
+
+// Where an agent is to be seen.
+struct Tab
+{
+    QString app;            // empty when that can't be told
+    QString tty;
+    QString pane;           // its number, with tmux -CC
+};
+
+template<typename Agent>
+Tab tabOf(const Agent &agent, const std::optional<Tmux::Pane> &pane)
+{
+    if (agent.tmux.isEmpty())
+        return {appOf(agent.terminalPid), agent.tty, {}};
+    if (!pane || !pane->client)
+        return {};
+    const QString app = appOf(findTerminalProcesses(pane->client->pid).terminal);
+    return pane->client->isControl ? Tab{app, {}, pane->id.mid(1)} : Tab{app, pane->client->tty, {}};
+}
+
+template<typename Agent>
+std::optional<Tmux::Pane> paneOf(const Agent &agent)
+{
+    return agent.tmux.isEmpty() ? std::nullopt : Tmux::find(agent.tmux, agent.tty);
+}
+
+template<typename Agent>
+bool focusAgent(const Agent &agent, QObject *context, const std::function<void(bool)> &done)
+{
+    const std::optional<Tmux::Pane> pane = paneOf(agent);
+    if (pane)
+        Tmux::show(agent.tmux, *pane);
+    const Tab tab = tabOf(agent, pane);
+    const QString app = tab.app;
     if (app.isEmpty()) {
         done(false);
-        return;
+        return false;
     }
     const Kind kind = kindOf(app);
-    if (kind == Kind::Other || tty.isEmpty()) {
+    if (kind == Kind::Other || (tab.tty.isEmpty() && tab.pane.isEmpty())) {
         done(bringForward(app));
-        return;
+        return true;
     }
     auto *script = new QProcess(context);
     // Without the tab, or the permission to ask for it, at least the app.
@@ -90,18 +159,18 @@ void focusTab(quint32 terminal, const QString &tty, QObject *context, const std:
         if (error == QProcess::FailedToStart)
             finish();
     });
-    script->start("/usr/bin/osascript", {"-e", kind == Kind::ITerm ? selectInITerm : selectInTerminal, tty});
+    script->start("/usr/bin/osascript", {"-e", !tab.pane.isEmpty() ? selectPaneInITerm : kind == Kind::ITerm ? selectInITerm : selectInTerminal,
+                                         tab.pane.isEmpty() ? tab.tty : tab.pane});
     // Long, as the first time macOS asks you whether we may.
     QTimer::singleShot(60'000, script, &QProcess::kill);
+    return true;
 }
 
-// The tty of the tab in front, or empty when it can't be told.
-QString ttyInFront(Kind kind)
+// What the app says of the tab in front, or empty when it can't.
+QString askOfTab(const char *question)
 {
     QProcess script;
-    script.start("/usr/bin/osascript", {"-e", kind == Kind::ITerm
-        ? "tell application \"iTerm2\" to get tty of current session of current window"
-        : "tell application \"Terminal\" to get tty of selected tab of front window"});
+    script.start("/usr/bin/osascript", {"-e", question});
     if (!script.waitForFinished(1000)) {
         script.kill();
         script.waitForFinished(200);
@@ -110,27 +179,40 @@ QString ttyInFront(Kind kind)
     return QString::fromUtf8(script.readAllStandardOutput()).trimmed();
 }
 
+QString ttyInFront(Kind kind)
+{
+    return askOfTab(kind == Kind::ITerm ? "tell application \"iTerm2\" to get tty of current session of current window"
+                                        : "tell application \"Terminal\" to get tty of selected tab of front window");
+}
+
+QString paneInFront()
+{
+    return askOfTab("tell application \"iTerm2\" to tell current session of current window to get variable named \"tmuxWindowPane\"");
+}
+
 }
 
 bool TerminalFocus::focus(const NudgeEvent &event)
 {
-    if (appPath(event.terminalPid).isEmpty())
-        return false;
-    focusTab(event.terminalPid, event.tty, qApp, [](bool) {});
-    return true;
+    return focusAgent(event, qApp, [](bool) {});
 }
 
 void TerminalFocus::focus(const AgentSession &session, QObject *context, std::function<void(bool)> done)
 {
-    focusTab(session.terminalPid, session.tty, context, done);
+    focusAgent(session, context, done);
 }
 
 bool TerminalFocus::isFocused(const NudgeEvent &event)
 {
-    const QString app = appPath(event.terminalPid);
+    const std::optional<Tmux::Pane> pane = paneOf(event);
+    const Tab tab = tabOf(event, pane);
     NSRunningApplication *front = NSWorkspace.sharedWorkspace.frontmostApplication;
-    if (app.isEmpty() || QString::fromNSString(front.bundleURL.path) != app)
+    if (tab.app.isEmpty() || QString::fromNSString(front.bundleURL.path) != tab.app)
         return false;
-    const Kind kind = kindOf(app);
-    return kind == Kind::Other || event.tty.isEmpty() || ttyInFront(kind) == event.tty;
+    const Kind kind = kindOf(tab.app);
+    if (!tab.pane.isEmpty())
+        return kind == Kind::ITerm && paneInFront() == tab.pane;
+    if (pane && !pane->isShowing)
+        return false;
+    return kind == Kind::Other || tab.tty.isEmpty() || ttyInFront(kind) == tab.tty;
 }

@@ -93,24 +93,8 @@ bool readDetails(DWORD pid, AgentProcess &found)
     return ok;
 }
 
-}
-
-QList<AgentProcess> processesNamed(const QStringList &names)
+TerminalProcesses terminalOf(DWORD child, const QHash<DWORD, Process> &processes)
 {
-    QList<AgentProcess> result;
-    const auto processes = snapshot();
-    for (auto it = processes.cbegin(); it != processes.cend(); ++it) {
-        AgentProcess found{quint32(it.key()), {}, {}};
-        if (names.contains(it->name) && readDetails(it.key(), found))
-            result.append(found);
-    }
-    return result;
-}
-
-TerminalProcesses findTerminalProcesses(quint32 pid)
-{
-    const auto processes = snapshot();
-    DWORD child = pid ? pid : GetCurrentProcessId();
     QSet<DWORD> seen;
     while (processes.contains(child) && !seen.contains(child)) {
         seen.insert(child);
@@ -126,6 +110,27 @@ TerminalProcesses findTerminalProcesses(quint32 pid)
         child = parent;
     }
     return {};
+}
+
+}
+
+QList<AgentProcess> processesNamed(const QStringList &names)
+{
+    QList<AgentProcess> result;
+    const auto processes = snapshot();
+    for (auto it = processes.cbegin(); it != processes.cend(); ++it) {
+        AgentProcess found{quint32(it.key()), {}, {}};
+        if (names.contains(it->name) && readDetails(it.key(), found)) {
+            found.terminal = terminalOf(it.key(), processes);
+            result.append(found);
+        }
+    }
+    return result;
+}
+
+TerminalProcesses findTerminalProcesses(quint32 pid)
+{
+    return terminalOf(pid ? pid : GetCurrentProcessId(), snapshot());
 }
 
 bool isTerminalProcess(quint32 pid, const QStringList &others)

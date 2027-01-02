@@ -10,6 +10,9 @@ struct TerminalProcesses
     quint32 terminal = 0;   // WindowsTerminal.exe, Code.exe, ...; 0 if unknown
     quint32 tab = 0;        // the process the terminal started for the tab
     QString tty = {};       // what says which tab it is, except in Windows
+    // In tmux, its server's socket. The tty is then its pane's, and the
+    // terminal unknown: whichever shows that pane at the time.
+    QString tmux = {};
 };
 
 // Walks up from a process, this one by default. Works from WSL too: a Windows
@@ -27,6 +30,7 @@ struct AgentProcess
     quint32 pid = 0;
     QStringList arguments;
     QString folder;
+    TerminalProcesses terminal = {};
 };
 QList<AgentProcess> processesNamed(const QStringList &names);
 

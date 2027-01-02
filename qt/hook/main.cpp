@@ -94,6 +94,8 @@ int main(int argc, char *argv[])
         wire.insert(QStringLiteral("tab_pid"), qint64(terminal.tab));
     if (!terminal.tty.isEmpty())
         wire.insert(QStringLiteral("tty"), terminal.tty);
+    if (!terminal.tmux.isEmpty())
+        wire.insert(QStringLiteral("tmux"), terminal.tmux);
 
     QLocalSocket socket;
     socket.connectToServer(EventServer::pipeName());

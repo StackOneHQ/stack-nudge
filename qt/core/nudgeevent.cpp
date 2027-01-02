@@ -107,6 +107,7 @@ std::optional<NudgeEvent> NudgeEvent::parse(const QByteArray &line)
     event.terminalPid = pidFrom(json[QLatin1String("terminal_pid")]);
     event.tabPid = pidFrom(json[QLatin1String("tab_pid")]);
     event.tty = json[QLatin1String("tty")].toString();
+    event.tmux = json["tmux"].toString();
     event.isBlocking = event.kind == Kind::Permission && json[QLatin1String("has_action_button")].toBool();
     if (event.kind == Kind::Stop) {
         const QString question = AgentQuestion::question(json[QLatin1String("last_message")].toString());

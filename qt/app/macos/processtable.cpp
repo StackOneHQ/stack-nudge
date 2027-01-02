@@ -12,38 +12,13 @@
 #include <sys/sysctl.h>
 #include <unistd.h>
 
-QHash<quint32, ProcessTable::Process> ProcessTable::all()
-{
-    int query[] = {CTL_KERN, KERN_PROC, KERN_PROC_ALL};
-    size_t size = 0;
-    if (sysctl(query, 3, nullptr, &size, nullptr, 0) != 0)
-        return {};
-    // More may start before the second call.
-    std::vector<kinfo_proc> entries(size / sizeof(kinfo_proc) + 64);
-    size = entries.size() * sizeof(kinfo_proc);
-    if (sysctl(query, 3, entries.data(), &size, nullptr, 0) != 0)
-        return {};
-    QHash<quint32, Process> processes;
-    for (size_t i = 0; i < size / sizeof(kinfo_proc); ++i) {
-        const kinfo_proc &entry = entries[i];
-        const char *tty = entry.kp_eproc.e_tdev == NODEV ? nullptr : devname(entry.kp_eproc.e_tdev, S_IFCHR);
-        const bool named = tty && std::strncmp(tty, "tty", 3) == 0;
-        processes.insert(quint32(entry.kp_proc.p_pid),
-                         {quint32(entry.kp_eproc.e_ppid), entry.kp_eproc.e_ucred.cr_uid == getuid(),
-                          QString::fromUtf8(entry.kp_proc.p_comm), named ? "/dev/" + QString::fromUtf8(tty) : QString()});
-    }
-    return processes;
-}
+namespace {
 
-QString ProcessTable::program(quint32 pid)
-{
-    char path[PROC_PIDPATHINFO_MAXSIZE];
-    const int length = proc_pidpath(int(pid), path, sizeof path);
-    return length > 0 ? QString::fromUtf8(path, length) : QString();
-}
+struct Start { QStringList arguments; QList<QByteArray> environment; };
 
-// The number of arguments, the program's path, padding, then each argument.
-QStringList ProcessTable::arguments(quint32 pid)
+// The number of arguments, the program's path, padding, each argument, then
+// each variable.
+Start startedWith(quint32 pid)
 {
     int query[] = {CTL_KERN, KERN_PROCARGS2, int(pid)};
     size_t size = 0;
@@ -58,15 +33,72 @@ QStringList ProcessTable::arguments(quint32 pid)
     qsizetype at = block.indexOf('\0', sizeof count);
     while (at >= 0 && at < block.size() && block[at] == '\0')
         ++at;
-    QStringList arguments;
-    while (at >= 0 && at < block.size() && arguments.size() < count) {
+    Start start;
+    while (at >= 0 && at < block.size()) {
         qsizetype end = block.indexOf('\0', at);
         if (end < 0)
             end = block.size();
-        arguments.append(QString::fromUtf8(block.mid(at, end - at)));
+        const QByteArray text = block.mid(at, end - at);
+        if (start.arguments.size() < count)
+            start.arguments.append(QString::fromUtf8(text));
+        else if (text.isEmpty())
+            break;
+        else
+            start.environment.append(text);
         at = end + 1;
     }
-    return arguments;
+    return start;
+}
+
+}
+
+QHash<quint32, ProcessTable::Process> ProcessTable::all()
+{
+    int query[] = {CTL_KERN, KERN_PROC, KERN_PROC_ALL};
+    size_t size = 0;
+    if (sysctl(query, 3, nullptr, &size, nullptr, 0) != 0)
+        return {};
+    // More may start before the second call.
+    std::vector<kinfo_proc> entries(size / sizeof(kinfo_proc) + 64);
+    size = entries.size() * sizeof(kinfo_proc);
+    if (sysctl(query, 3, entries.data(), &size, nullptr, 0) != 0)
+        return {};
+    QHash<quint32, Process> processes;
+    // Finding a name looks through all of /dev.
+    QHash<dev_t, QString> ttys;
+    for (size_t i = 0; i < size / sizeof(kinfo_proc); ++i) {
+        const kinfo_proc &entry = entries[i];
+        const dev_t device = entry.kp_eproc.e_tdev;
+        if (device != NODEV && !ttys.contains(device)) {
+            const char *name = devname(device, S_IFCHR);
+            ttys.insert(device, name && std::strncmp(name, "tty", 3) == 0 ? "/dev/" + QString::fromUtf8(name) : QString());
+        }
+        processes.insert(quint32(entry.kp_proc.p_pid),
+                         {quint32(entry.kp_eproc.e_ppid), entry.kp_eproc.e_ucred.cr_uid == getuid(),
+                          QString::fromUtf8(entry.kp_proc.p_comm), ttys.value(device)});
+    }
+    return processes;
+}
+
+QString ProcessTable::program(quint32 pid)
+{
+    char path[PROC_PIDPATHINFO_MAXSIZE];
+    const int length = proc_pidpath(int(pid), path, sizeof path);
+    return length > 0 ? QString::fromUtf8(path, length) : QString();
+}
+
+QStringList ProcessTable::arguments(quint32 pid)
+{
+    return startedWith(pid).arguments;
+}
+
+QString ProcessTable::variable(quint32 pid, const QByteArray &name)
+{
+    for (const QByteArray &entry : startedWith(pid).environment) {
+        if (entry.startsWith(name + '='))
+            return QString::fromUtf8(entry.mid(name.size() + 1));
+    }
+    return {};
 }
 
 QString ProcessTable::folder(quint32 pid)
@@ -88,5 +120,6 @@ bool ProcessTable::isTerminal(quint32 pid, const Process &process)
     static const QSet<QString> names{
         "Terminal", "iTerm", "iTerm2", "Ghostty", "Warp", "WezTerm", "Alacritty", "kitty", "Hyper", "Tabby", "Rio",
         "Visual Studio Code", "Visual Studio Code - Insiders", "VSCodium", "Cursor", "Windsurf", "Antigravity", "Zed"};
-    return process.isOurs && names.contains(appPath(pid).section(u'/', -1).section(".app", 0, 0));
+    // iTerm keeps its tabs in a program of its own, outside the app.
+    return process.isOurs && (process.name.startsWith("iTermServer") || names.contains(appPath(pid).section(u'/', -1).section(".app", 0, 0)));
 }

@@ -20,6 +20,8 @@ QHash<quint32, Process> all();
 QString program(quint32 pid);
 QStringList arguments(quint32 pid);
 QString folder(quint32 pid);
+// One of its environment's, as it was when it started.
+QString variable(quint32 pid, const QByteArray &name);
 // A terminal, or an editor with one.
 bool isTerminal(quint32 pid, const Process &process);
 

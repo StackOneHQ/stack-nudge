@@ -16,6 +16,7 @@
 #include <QQmlApplicationEngine>
 #include <QRegularExpression>
 #include <QSignalSpy>
+#include <QStandardPaths>
 #include <QTcpServer>
 #include <QTcpSocket>
 #include <QTemporaryDir>
@@ -29,6 +30,7 @@
 #include <pty.h>
 #endif
 #ifndef Q_OS_WIN
+#include "tmux.h"
 #include <csignal>
 #include <sys/wait.h>
 #include <unistd.h>
@@ -341,7 +343,8 @@ private slots:
     static void installEngine(const QString &folder, const QByteArray &replies, bool model)
     {
         QDir().mkpath(folder + "/models");
-        QFile::copy(QCoreApplication::applicationFilePath(), folder + "/stackvox-prototype" + QLatin1String(Platform::exeSuffix));
+        qputenv("STACKVOX_CACHE_DIR", (folder + "/models").toUtf8());
+        QFile::copy(QCoreApplication::applicationFilePath(), folder + "/stackvox-engine" + QLatin1String(Platform::exeSuffix));
         writeTo(folder + "/replies", replies);
         for (const char *file : {"/models/kokoro-v1.0.onnx", "/models/voices-v1.0.bin"}) {
             if (model)
@@ -457,12 +460,76 @@ private slots:
         QCOMPARE(found.agent, QString("claude"));
         QCOMPARE(QFileInfo(found.path).canonicalFilePath(), QFileInfo(folder.path()).canonicalFilePath());
         QCOMPARE(found.tty, QString::fromLocal8Bit(ptsname(terminal)));
+        QVERIFY(found.tmux.isEmpty());
         scanner.stop(found);
         int status = 0;
         bool ended = false;
         QTRY_VERIFY(ended = ended || waitpid(pid, &status, WNOHANG) == pid);
         QVERIFY(WIFSIGNALED(status) && WTERMSIG(status) == SIGTERM);
         ::close(terminal);
+    }
+
+    // A tmux server of its own, with one person attached to it.
+    void findsAPaneInTmux()
+    {
+        if (QStandardPaths::findExecutable("tmux").isEmpty())
+            QSKIP("tmux isn't installed");
+        QTemporaryDir folder;
+        const QString program = folder.filePath("claude");
+        const QString socket = folder.filePath("s");
+        QVERIFY(QFile::copy(QCoreApplication::applicationFilePath(), program));
+        const auto tmux = [&socket](const QStringList &arguments) {
+            QProcess process;
+            process.start("tmux", QStringList{"-S", socket, "-f", "/dev/null"} + arguments);
+            process.waitForFinished(5000);
+            return QString::fromUtf8(process.readAllStandardOutput()).trimmed();
+        };
+        const auto stop = qScopeGuard([&tmux] { tmux({"kill-server"}); });
+        tmux({"new-session", "-d", "-s", "work", "sleep 60"});
+        tmux({"new-window", "-t", "work", program + " --sit"});
+        tmux({"new-window", "-t", "work", "sleep 60"});
+        tmux({"new-session", "-d", "-s", "other", "sleep 60"});
+
+        SessionScanner scanner;
+        AgentSession found;
+        connect(&scanner, &SessionScanner::scanned, this, [&](const QList<AgentSession> &sessions) {
+            for (const AgentSession &session : sessions) {
+                if (session.tmux == socket)
+                    found = session;
+            }
+        });
+        QTRY_VERIFY((scanner.scan(), found.pid != 0));
+        QCOMPARE(found.terminalPid, 0u);
+
+        std::optional<Tmux::Pane> pane = Tmux::find(found.tmux, found.tty);
+        QVERIFY(pane && !pane->client && !pane->isShowing);
+        QVERIFY(!Tmux::find(found.tmux, "/dev/nowhere"));
+
+        int terminal = -1;
+        const QByteArray path = socket.toUtf8();
+        const pid_t client = forkpty(&terminal, nullptr, nullptr, nullptr);
+        if (client == 0) {
+            setenv("TERM", "xterm", 1);
+            unsetenv("TMUX");
+            execlp("tmux", "tmux", "-S", path.constData(), "attach", "-t", "work", nullptr);
+            _exit(1);
+        }
+        QTRY_VERIFY((pane = Tmux::find(found.tmux, found.tty)) && pane->client);
+        QCOMPARE(pane->client->pid, quint32(client));
+        QCOMPARE(pane->client->tty, QString::fromLocal8Bit(ptsname(terminal)));
+        QVERIFY(!pane->isShowing && !pane->client->isControl && !pane->client->isElsewhere);
+        Tmux::show(found.tmux, *pane);
+        QVERIFY(Tmux::find(found.tmux, found.tty)->isShowing);
+
+        // Looking at another session, it's brought back.
+        tmux({"switch-client", "-c", pane->client->tty, "-t", "other"});
+        pane = Tmux::find(found.tmux, found.tty);
+        QVERIFY(pane && pane->client && pane->client->isElsewhere && !pane->isShowing);
+        Tmux::show(found.tmux, *pane);
+        QVERIFY(Tmux::find(found.tmux, found.tty)->isShowing);
+        tmux({"kill-server"});
+        ::close(terminal);
+        waitpid(client, nullptr, 0);
     }
 
     void findsCheckouts()
@@ -503,8 +570,9 @@ private slots:
             QSKIP("Set STACKNUDGE_LIVE_TEST to hear the real engine");
         QElapsedTimer clock;
         clock.start();
+        qunsetenv("STACKVOX_CACHE_DIR");
         {
-            VoiceEngine engine(QDir::homePath() + "/.stack-nudge/voice-engine");
+            VoiceEngine engine(qEnvironmentVariable("STACKNUDGE_LIVE_VOICES", QDir::homePath() + "/.stack-nudge/voice-engine"));
             if (!engine.isInstalled() || !engine.hasModel())
                 QSKIP("It isn't installed");
             QSignalSpy refused(&engine, &VoiceEngine::refused);

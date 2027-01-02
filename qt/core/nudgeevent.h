@@ -37,6 +37,7 @@ struct NudgeEvent
     quint32 terminalPid = 0;
     quint32 tabPid = 0;
     QString tty;            // the tab's, except in Windows
+    QString tmux;           // the socket of the tmux it's in
     // A hook is waiting on its connection for the answer. Cleared when the
     // connection drops, since nothing is left to read a decision.
     bool isBlocking = false;

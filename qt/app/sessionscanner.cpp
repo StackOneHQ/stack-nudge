@@ -5,6 +5,9 @@
 
 #include <QDir>
 #include <QFile>
+#include <QFuture>
+#include <QPromise>
+#include <QThreadPool>
 
 #include <algorithm>
 #include <memory>
@@ -27,6 +30,7 @@ const QStringList programs{"claude.exe", "codex.exe", "gemini.exe", "agy.exe", "
 const QStringList programs{"claude", "codex", "gemini", "agy", "pi", "node", "bun"};
 #endif
 
+// Reads every process and a few transcripts, so not on the interface's thread.
 QList<AgentSession> localSessions()
 {
     QList<AgentSession> sessions;
@@ -36,11 +40,12 @@ QList<AgentSession> localSessions()
         session.agent = AgentSessions::detectAgent(process.arguments);
         if (session.agent.isEmpty())
             continue;
-        const TerminalProcesses terminal = findTerminalProcesses(process.pid);
+        const TerminalProcesses &terminal = process.terminal;
         session.pid = process.pid;
         session.terminalPid = terminal.terminal;
         session.tabPid = terminal.tab;
         session.tty = terminal.tty;
+        session.tmux = terminal.tmux;
         session.path = process.folder;
         session.home = QDir::toNativeSeparators(home);
 #ifndef Q_OS_WIN
@@ -78,18 +83,24 @@ void SessionScanner::scan()
         return;
     Wsl::runningDistros(this, [this](const QStringList &distros) {
         struct Scan { QList<AgentSession> sessions; qsizetype waiting; };
-        const auto scan = std::make_shared<Scan>(Scan{localSessions(), distros.size()});
-        const auto finish = [this, scan] {
+        const auto scan = std::make_shared<Scan>(Scan{{}, distros.size() + 1});
+        const auto finish = [this, scan](const QList<AgentSession> &sessions) {
+            scan->sessions += sessions;
+            if (--scan->waiting > 0)
+                return;
             m_scanning = false;
             emit scanned(scan->sessions);
         };
-        if (distros.isEmpty())
-            finish();
+        const auto local = std::make_shared<QPromise<QList<AgentSession>>>();
+        local->start();
+        local->future().then(this, finish);
+        QThreadPool::globalInstance()->start([local] {
+            local->addResult(localSessions());
+            local->finish();
+        });
         for (const QString &distro : distros) {
-            Wsl::run(distro, AgentSessions::scanScript(), 5000, this, [scan, finish, distro](const QByteArray &output) {
-                scan->sessions += AgentSessions::parseScan(output, distro);
-                if (--scan->waiting == 0)
-                    finish();
+            Wsl::run(distro, AgentSessions::scanScript(), 5000, this, [finish, distro](const QByteArray &output) {
+                finish(AgentSessions::parseScan(output, distro));
             });
         }
     });

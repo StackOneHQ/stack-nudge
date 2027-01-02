@@ -72,6 +72,15 @@ QString ProcessTable::folder(quint32 pid)
     return link(pid, "cwd");
 }
 
+QString ProcessTable::variable(quint32 pid, const QByteArray &name)
+{
+    for (const QByteArray &entry : read(pid, "environ").split('\0')) {
+        if (entry.startsWith(name + '='))
+            return QString::fromUtf8(entry.mid(name.size() + 1));
+    }
+    return {};
+}
+
 bool ProcessTable::isTerminal(quint32 pid, const Process &process)
 {
     static const QSet<QString> names{

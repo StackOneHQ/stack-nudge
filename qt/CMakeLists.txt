@@ -89,6 +89,7 @@ else()
         app/unix/speaker.cpp
         app/unix/startup.cpp
         app/unix/taskbar.cpp
+        app/unix/tmux.cpp app/unix/tmux.h
         app/unix/toast.cpp)
     if(APPLE)
         list(APPEND process_sources app/macos/processtable.cpp app/macos/apppath.h)
@@ -192,6 +193,7 @@ qt_add_executable(test_app tests/test_app.cpp)
 target_link_libraries(test_app PRIVATE nudge_app nudge_appplugin Qt6::Test)
 if(UNIX)
     target_link_libraries(test_app PRIVATE util)
+    target_include_directories(test_app PRIVATE ${platform_includes})
 endif()
 add_test(NAME app COMMAND test_app)
 set_tests_properties(app PROPERTIES ENVIRONMENT "QT_QPA_PLATFORM=offscreen;QT_QUICK_BACKEND=software")
