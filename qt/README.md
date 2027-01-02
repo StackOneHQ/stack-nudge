@@ -86,7 +86,7 @@ On macOS and Linux, with [Qt](https://www.qt.io) from anywhere:
 
 ```sh
 cmake -S qt -B build -DCMAKE_PREFIX_PATH=<Qt>/6.8.3/<macos or gcc_64>
-cmake --build build --parallel && ctest --test-dir build
+cmake --build build --parallel 4 && ctest --test-dir build
 ```
 
 On a Mac that makes `StackNudgeQt.app`, and `qt/package-macos.sh` puts Qt inside

@@ -50,6 +50,8 @@ jobs:
           "$RUNNER_TEMP/venv/bin/pip" install aqtinstall==3.3.0
           "$RUNNER_TEMP/venv/bin/python" -m aqt install-qt ${{ matrix.host }} desktop "$QT_VERSION" ${{ matrix.arch }} \
             -O "$RUNNER_TEMP/Qt" --archives ${{ matrix.archives }}
+          # Unused, and packaging the Mac app would take them all along.
+          rm -r "$RUNNER_TEMP/Qt/$QT_VERSION"/*/plugins/sqldrivers
 
       - name: Install what Qt needs
         if: runner.os == 'Linux'
@@ -62,7 +64,7 @@ jobs:
         run: |
           cmake -S qt -B "$RUNNER_TEMP/build" -DCMAKE_BUILD_TYPE=Release \
             -DCMAKE_PREFIX_PATH="$(echo "$RUNNER_TEMP/Qt/$QT_VERSION"/*)"
-          cmake --build "$RUNNER_TEMP/build" --parallel
+          cmake --build "$RUNNER_TEMP/build" --parallel "$(getconf _NPROCESSORS_ONLN)"
           ctest --test-dir "$RUNNER_TEMP/build" --output-on-failure -j 3
 
       # Zipped here, as an artifact loses which files can be run.
@@ -74,7 +76,9 @@ jobs:
         if: runner.os == 'macOS'
         with:
           name: stack-nudge-qt-macos-arm64
-          path: ${{ runner.temp }}/StackNudgeQt.zip
+          path: |
+            ${{ runner.temp }}/StackNudgeQt.zip
+            ${{ runner.temp }}/build/packaged.png
           retention-days: 7
           if-no-files-found: error
 

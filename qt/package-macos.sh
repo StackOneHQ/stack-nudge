@@ -20,7 +20,6 @@ app="$build/StackNudgeQt.app"
   -verbose=1
 codesign --force --deep --sign - "$app"
 codesign --verify --deep --strict "$app"
-# Through Qt's own copy inside the app, so it also shows that is whole.
-QT_QPA_PLATFORM=offscreen QT_QUICK_BACKEND=software \
-  "$app/Contents/MacOS/StackNudgeQt" --screenshot "$build/packaged.png"
+# Shows that what it needs is all inside it.
+QT_QUICK_BACKEND=software "$app/Contents/MacOS/StackNudgeQt" --screenshot "$build/packaged.png"
 ditto -c -k --keepParent "$app" "$zip"
