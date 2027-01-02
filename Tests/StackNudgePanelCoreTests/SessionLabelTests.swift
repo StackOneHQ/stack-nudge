@@ -339,6 +339,20 @@ final class VoicePhraseTests: XCTestCase {
         XCTAssertNil(VoicePhrase.spoken(template: "all done", label: "auth"))
     }
 
+    func test_espeakLanguage_translatedPools() {
+        XCTAssertEqual(VoicePhrase.espeakLanguage(ofPool: "fr"), "fr-fr")
+        XCTAssertEqual(VoicePhrase.espeakLanguage(ofPool: "it"), "it")
+        XCTAssertEqual(VoicePhrase.espeakLanguage(ofPool: "pt"), "pt-br")
+    }
+
+    // English keeps whatever the stackvox config says, the Latin-script Hindi
+    // pool its English reading, and nil is a phrase from no pool or an older hook.
+    func test_espeakLanguage_leftToStackvoxOtherwise() {
+        XCTAssertNil(VoicePhrase.espeakLanguage(ofPool: "en"))
+        XCTAssertNil(VoicePhrase.espeakLanguage(ofPool: "hi"))
+        XCTAssertNil(VoicePhrase.espeakLanguage(ofPool: nil))
+    }
+
     // Substitution is a literal replace, not printf: a user-supplied phrase
     // from phrases.user.json with a stray % must not corrupt the output.
     func test_spoken_leavesOtherPercentTokensAlone() {

@@ -170,6 +170,7 @@ private struct NudgeEventDTO: Decodable {
     let hook_pid: Int?
     let voice_message: String?
     let voice_template: String?
+    let voice_language: String?
     let sound_name: String?
     let bypass_mute: Bool?
     // Claude Code's session UUID (distinct from session_id, which is the
@@ -258,6 +259,7 @@ private struct NudgeEventDTO: Decodable {
             hookPID: isFeed ? nil : AttentionPolicy.validHookPID(hook_pid),
             voiceMessage: voice_message,
             voiceTemplate: voice_template,
+            voiceLanguage: voice_language,
             soundName: sound_name,
             bypassMute: bypass_mute ?? false,
             claudeSessionID: claude_session_id,
