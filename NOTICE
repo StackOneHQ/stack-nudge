@@ -15,23 +15,27 @@ talks to it over its command line. They keep their own licenses, and the
 exact versions in a given build are listed in
 Contents/Resources/VOICE_ENGINE_VERSIONS.txt.
 
+The source of the GPL and LGPL parts is on the same release page as the app,
+in the file with "voice-engine-sources" in its name:
+https://github.com/StackOneHQ/stack-nudge/releases
+
 Builds without the voice engine don't include them. ./install.sh downloads
 them from PyPI into ~/.stack-nudge/venv instead.
 
 espeak-ng (text to phonemes)
   Copyright (c) the eSpeak NG authors
   Licensed under the GNU General Public License, version 3 or later
-  Source: https://github.com/espeak-ng/espeak-ng/tree/1.52.0
+  https://github.com/espeak-ng/espeak-ng
 
   This is the 1.52.0 build from the espeakng-loader package (MIT), unchanged
   apart from code signing. The scripts that build it are at
-  https://github.com/thewh1teagle/espeakng-loader
+  https://github.com/thewh1teagle/espeakng-loader. It has the Sonic library
+  built in (Apache-2.0, https://github.com/waywardgeek/sonic).
 
 phonemizer (Python interface to espeak-ng)
   Copyright (c) Mathieu Bernard, Hadrien Titeux and contributors
   Licensed under the GNU General Public License, version 3 or later
-  Source: https://pypi.org/project/phonemizer/#files
-          https://github.com/bootphon/phonemizer
+  https://github.com/bootphon/phonemizer
 
   The full text of the GPL is in licenses/GPL-3.0.txt
   (Contents/Resources/licenses/GPL-3.0.txt in the app).
@@ -39,11 +43,12 @@ phonemizer (Python interface to espeak-ng)
 libsndfile (audio files, with the libraries built into it)
   Copyright (c) Erik de Castro Lopo and contributors
   Licensed under the GNU Lesser General Public License, version 2.1 or later
-  Source: https://github.com/libsndfile/libsndfile
+  https://github.com/libsndfile/libsndfile
 
-  Comes with the soundfile package. Its license text, and the license and
-  source of each library built into it, are in _soundfile_data/COPYING and
-  licensing/license_notes.md under the venv's site-packages.
+  Comes with the soundfile package, as a shared library that can be replaced.
+  LAME and mpg123 are built into it, also under the LGPL. The license text is
+  in _soundfile_data/COPYING under the venv's site-packages, and the licenses
+  of everything built in are in licensing/license_notes.md there.
 
 stackvox (offline TTS engine)
   Copyright (c) StackOne Technologies Ltd.
@@ -55,8 +60,9 @@ stackvox (offline TTS engine)
 
 Python, and the other packages stackvox depends on
   Under permissive licenses (PSF, MIT, BSD and Apache-2.0). Python's is in
-  lib/python*/LICENSE.txt in the venv, and the packages keep theirs in their
-  own folders under site-packages.
+  lib/python*/LICENSE.txt in the venv, those of the libraries built into it
+  are in licenses/python (Contents/Resources/licenses/python in the app), and
+  the packages keep theirs in their own folders under site-packages.
 
 --------------------------------------------------------------------------------
 References

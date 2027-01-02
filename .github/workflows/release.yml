@@ -112,6 +112,14 @@ jobs:
       - name: Build ${{ matrix.arch }}
         run: bash build.sh ${{ matrix.arch }}
 
+      # Before notarizing, so a source that can't be fetched fails early.
+      - name: Collect the voice engine's sources
+        run: |
+          set -euo pipefail
+          scripts/collect-voice-engine-sources.sh \
+            build/StackNudge.app/Contents/Resources/VOICE_ENGINE_VERSIONS.txt \
+            "stack-nudge-${TARGET_TAG#v}-voice-engine-sources-${{ matrix.arch }}.tar.gz"
+
       # Submit the signed .app to Apple's notarization service. ditto
       # produces the zip Apple expects (preserves bundle metadata + xattrs).
       # --wait blocks until the service responds (typically a few minutes).
@@ -160,6 +168,7 @@ jobs:
           files: |
             stack-nudge-*-macos-${{ matrix.arch }}.tar.gz
             stack-nudge-*-macos-${{ matrix.arch }}.tar.gz.sha256
+            stack-nudge-*-voice-engine-sources-${{ matrix.arch }}.tar.gz
 
       # Always clean up the temporary keychain — leaves no signing
       # material on the runner if a subsequent job runs the same runner.
