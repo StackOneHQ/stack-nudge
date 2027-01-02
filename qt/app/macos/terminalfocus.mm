@@ -87,6 +87,30 @@ on run argv
     end tell
 end run)";
 
+// Whether that pane is the one in front, and no other server's has its number.
+// Going through them all takes a while, so only when it may be.
+constexpr char isPaneInFrontOfITerm[] = R"(
+on run argv
+    tell application "iTerm2"
+        tell current session of current window to set pane to (get variable named "tmuxWindowPane") as text
+        if pane is not (item 1 of argv) then return "no"
+        set found to 0
+        repeat with w in windows
+            repeat with t in tabs of w
+                repeat with s in sessions of t
+                    try
+                        tell s to set pane to (get variable named "tmuxWindowPane") as text
+                        tell s to set role to (get variable named "tmuxRole") as text
+                        if pane is (item 1 of argv) and role is not "gateway" then set found to found + 1
+                    end try
+                end repeat
+            end repeat
+        end repeat
+        if found is 1 then return "yes"
+    end tell
+    return "no"
+end run)";
+
 enum class Kind { Terminal, ITerm, Other };
 
 Kind kindOf(const QString &app)
@@ -172,10 +196,10 @@ bool focusAgent(const Agent &agent, QObject *context, const std::function<void(b
 }
 
 // What the app says of the tab in front, or empty when it can't.
-QString askOfTab(const char *question)
+QString askOfTab(const char *question, const QStringList &arguments = {})
 {
     QProcess script;
-    script.start("/usr/bin/osascript", {"-e", question});
+    script.start("/usr/bin/osascript", QStringList{"-e", question} + arguments);
     if (!script.waitForFinished(1000)) {
         script.kill();
         script.waitForFinished(200);
@@ -190,9 +214,9 @@ QString ttyInFront(Kind kind)
                                         : "tell application \"Terminal\" to get tty of selected tab of front window");
 }
 
-QString paneInFront()
+bool isPaneInFront(const QString &pane)
 {
-    return askOfTab("tell application \"iTerm2\" to tell current session of current window to get variable named \"tmuxWindowPane\"");
+    return askOfTab(isPaneInFrontOfITerm, {pane}) == "yes";
 }
 
 }
@@ -216,7 +240,7 @@ bool TerminalFocus::isFocused(const NudgeEvent &event)
         return false;
     const Kind kind = kindOf(tab.app);
     if (!tab.pane.isEmpty())
-        return kind == Kind::ITerm && paneInFront() == tab.pane;
+        return kind == Kind::ITerm && isPaneInFront(tab.pane);
     if (pane && !pane->isShowing)
         return false;
     return kind == Kind::Other || tab.tty.isEmpty() || ttyInFront(kind) == tab.tty;

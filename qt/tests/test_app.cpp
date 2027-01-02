@@ -536,7 +536,7 @@ private slots:
 
         // Sessions that share its window each have a current one, and only the
         // client's counts. The pane is listed under both, in order of name.
-        for (const QString &name : {"a-shared", "z-shared"}) {
+        for (const QString name : {"a-shared", "z-shared"}) {
             tmux({"new-session", "-d", "-s", name, "-t", "work"});
             tmux({"switch-client", "-c", pane->client->tty, "-t", name});
             tmux({"select-window", "-t", name + ":0"});
