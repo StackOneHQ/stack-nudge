@@ -25,7 +25,7 @@ QList<AgentSession> windowsSessions()
 {
     QList<AgentSession> sessions;
     const QString home = QDir::homePath();
-    for (const AgentProcess &process : processesNamed({"claude.exe", "codex.exe", "gemini.exe", "node.exe", "bun.exe"})) {
+    for (const AgentProcess &process : processesNamed({"claude.exe", "codex.exe", "gemini.exe", "agy.exe", "node.exe", "bun.exe"})) {
         AgentSession session;
         session.agent = AgentSessions::detectAgent(process.arguments);
         if (session.agent.isEmpty())

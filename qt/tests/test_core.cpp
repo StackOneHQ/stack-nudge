@@ -356,6 +356,10 @@ private slots:
         QCOMPARE(detectAgent({"C:\\Users\\me\\.local\\bin\\claude.exe"}), QString("claude"));
         QCOMPARE(detectAgent({"node", "/usr/lib/node_modules/@openai/codex/bin/codex.js"}), QString("codex"));
         QCOMPARE(detectAgent({"node", "--no-warnings", "/opt/gemini-cli/dist/index.js"}), QString("gemini"));
+        QCOMPARE(detectAgent({"node", "C:\\npm\\node_modules\\@earendil-works\\pi-coding-agent\\dist\\bundle\\cli.js"}), QString("pi"));
+        QCOMPARE(detectAgent({"pi"}), QString("pi"));
+        QCOMPARE(detectAgent({"node", "/usr/lib/node_modules/@google/antigravity-cli/index.js"}), QString("agy"));
+        QCOMPARE(detectAgent({"node", "/home/pi/server.js"}), QString());
         QCOMPARE(detectAgent({"codex", "-c", "features.x=true", "app-server"}), QString());
         QCOMPARE(detectAgent({"claude", "daemon", "run"}), QString());
         QCOMPARE(detectAgent({"/bin/bash", "-c", "claude"}), QString());
@@ -565,6 +569,35 @@ private slots:
             QVERIFY(connected(bad, "claude-code", program).isEmpty());
         }
         QCOMPARE(windowsProgram("C:\\a b\\stack-nudge-hook.exe"), QString("\"C:/a b/stack-nudge-hook.exe\""));
+    }
+
+    void hooksForTheOtherAgents()
+    {
+        using namespace HookSetup;
+        const QString program = windowsProgram("C:\\a b\\stack-nudge-hook.exe");
+        const QByteArray gemini = R"({"theme":"x","hooks":{"AfterAgent":[{"hooks":[{"type":"command","command":"say done"}]}]}})";
+        const QByteArray with = connected(gemini, "gemini", program);
+        QCOMPARE(state(with, "gemini", program), State::Connected);
+        const QJsonValue added = QJsonDocument::fromJson(with)["hooks"]["AfterAgent"][1]["hooks"][0];
+        QCOMPARE(added["timeout"].toInt(), 30'000);
+        QCOMPARE(added["command"].toString(), QString("& \"C:/a b/stack-nudge-hook.exe\" gemini stop"));
+        QCOMPARE(connected(with, "gemini", program), with);
+        QCOMPARE(QJsonDocument::fromJson(disconnected(with, "gemini")), QJsonDocument::fromJson(gemini));
+
+        const QByteArray cursor = R"({"version":1,"hooks":{"stop":[{"command":"say done"}]}})";
+        const QByteArray flat = connected(cursor, "cursor", program);
+        QCOMPARE(state(flat, "cursor", program), State::Connected);
+        QCOMPARE(QJsonDocument::fromJson(flat)["hooks"]["stop"][1]["command"].toString(),
+                 QString("\"C:/a b/stack-nudge-hook.exe\" cursor stop"));
+        QCOMPARE(QJsonDocument::fromJson(disconnected(flat, "cursor")), QJsonDocument::fromJson(cursor));
+
+        QCOMPARE(state({}, "pi", program), State::Missing);
+        const QByteArray extension = connected({}, "pi", program);
+        QVERIFY(extension.contains("[\"\\\"C:/a b/stack-nudge-hook.exe\\\" pi stop\"]"));
+        QCOMPARE(state(extension, "pi", program), State::Connected);
+        QCOMPARE(state(extension, "pi", wslProgram("/mnt/c/x/stack-nudge-hook.exe")), State::Outdated);
+        QCOMPARE(state("export default 1", "pi", program), State::Unreadable);
+        QVERIFY(connected("export default 1", "pi", program).isEmpty());
     }
 
     void settingsChangeOnlyWhenAsked()

@@ -98,24 +98,25 @@ QString AgentSession::statusLabel(const QDateTime &now) const
 
 QString AgentSessions::canonicalAgent(const QString &agent)
 {
-    return agent == "claude-code" ? "claude" : agent;
+    return agent == "claude-code" ? "claude" : agent.startsWith("antigravity") ? "agy" : agent;
 }
 
 QString AgentSessions::detectAgent(const QStringList &arguments)
 {
     if (arguments.isEmpty())
         return {};
-    static const QStringList agents{"claude", "codex", "gemini"};
+    static const QStringList agents{"claude", "codex", "gemini", "agy", "pi"};
     qsizetype script = 0;
     QString agent = baseName(arguments.first());
     if (agent == "node" || agent == "bun" || agent == "deno") {
         // npm installs run as `node …/bin/codex` or `node …/gemini-cli/…`.
-        static const QRegularExpression name("[/\\\\@](claude|codex|gemini)(-code|-cli)?(\\.js|[/\\\\]|$)");
+        static const QRegularExpression name("[/\\\\@](claude|codex|gemini|agy|antigravity|pi(?=-coding-agent))"
+                                             "(-code|-cli|-coding-agent)?(\\.js|[/\\\\]|$)");
         agent.clear();
         for (qsizetype i = 1; i < arguments.size() && agent.isEmpty(); ++i) {
             if (arguments[i].startsWith(u'-'))
                 continue;
-            agent = name.match(arguments[i]).captured(1);
+            agent = canonicalAgent(name.match(arguments[i]).captured(1));
             script = i;
             break;
         }
@@ -215,7 +216,7 @@ printf 'H\t%s\n' "$HOME"
 for p in /proc/[0-9]*; do
   [ -O "$p" ] || continue
   a=$(tr '\n\t\0' '  \037' < "$p/cmdline" 2>/dev/null) || continue
-  case "$a" in *claude*|*codex*|*gemini*) ;; *) continue ;; esac
+  case "$a" in *claude*|*codex*|*gemini*|*antigravity*|*pi-coding-agent*) ;; agy|agy[!a-z]*|*/agy|*/agy[!a-z]*|pi|pi[!a-z]*|*/pi|*/pi[!a-z]*) ;; *) continue ;; esac
   tty=$(readlink "$p/fd/0" 2>/dev/null)
   case "$tty" in /dev/pts/*) ;; *) continue ;; esac
   pid=${p#/proc/}

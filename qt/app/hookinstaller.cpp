@@ -13,11 +13,19 @@ struct Agent { const char *id; const char *label; const char *folder; const char
 constexpr Agent agents[] = {
     {"claude-code", "Claude Code", ".claude", "settings.json"},
     {"codex", "Codex", ".codex", "hooks.json"},
+    {"cursor", "Cursor", ".cursor", "hooks.json"},
+    {"gemini", "Gemini", ".gemini", "settings.json"},
+    {"antigravity", "Antigravity", ".gemini/antigravity-cli", "settings.json"},
+    {"pi", "pi", ".pi/agent", "extensions/stack-nudge.ts"},
 };
 
 const Agent &agentFor(const QString &id)
 {
-    return id == QLatin1String(agents[1].id) ? agents[1] : agents[0];
+    for (const Agent &agent : agents) {
+        if (id == QLatin1String(agent.id))
+            return agent;
+    }
+    return agents[0];
 }
 
 QString hookExe()
@@ -138,20 +146,27 @@ void HookInstaller::toggle(const QString &id)
         const bool connected = HookSetup::state(file, target.agent, program) == HookSetup::State::Connected;
         const QByteArray contents = connected ? HookSetup::disconnected(file, target.agent)
                                               : HookSetup::connected(file, target.agent, program);
-        if (contents.isEmpty())
+        if (contents.isEmpty() && !(connected && HookSetup::isWholeFile(target.agent)))
             emit failed(tr("%1's settings aren't valid JSON, so they were left alone.").arg(target.label));
         else
             write(target, contents);
     });
 }
 
-// Keeps a copy of the file as it was, and writes through a link rather than
+// With no contents, removes the file. Otherwise keeps a copy of it as it was, and writes through a link rather than
 // over it, for settings kept in a dotfiles folder.
 void HookInstaller::write(const Target &target, const QByteArray &contents)
 {
     const Agent &agent = agentFor(target.agent);
     if (target.distro.isEmpty()) {
         const QString path = windowsFile(agent);
+        if (contents.isEmpty()) {
+            if (!QFile::remove(path))
+                emit failed(tr("Couldn't remove %1.").arg(QDir::toNativeSeparators(path)));
+            refresh();
+            return;
+        }
+        QDir().mkpath(QFileInfo(path).path());
         const QString backup = path + ".stack-nudge-backup";
         QFile::remove(backup);
         const bool copied = !QFile::exists(path) || QFile::copy(path, backup);
@@ -163,11 +178,12 @@ void HookInstaller::write(const Target &target, const QByteArray &contents)
         return;
     }
     const QByteArray script = QByteArray("f=\"$HOME/") + agent.folder + '/' + agent.file + "\"\n"
+        + (contents.isEmpty() ? QByteArray("rm -- \"$f\" && echo ok\n") : "mkdir -p \"$(dirname \"$f\")\" || exit 1\n"
         "new=$(mktemp) || exit 1\n"
         "printf %s '" + contents.toBase64() + "' | base64 -d > \"$new\" && [ -s \"$new\" ] || exit 1\n"
         "if [ -e \"$f\" ]; then cp -pL \"$f\" \"$f.stack-nudge-backup\" || exit 1; fi\n"
         "cat \"$new\" > \"$f\" && echo ok\n"
-        "rm -f \"${new:?}\"\n";
+        "rm -f \"${new:?}\"\n");
     Wsl::run(target.distro, script, 5000, this, [this, target](const QByteArray &output) {
         if (output.trimmed() != "ok")
             emit failed(tr("Couldn't write the settings for %1.").arg(target.label));

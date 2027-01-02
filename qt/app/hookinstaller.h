@@ -7,8 +7,8 @@
 
 #include <functional>
 
-// Connects Claude Code and Codex, in Windows and in running WSL distros, by
-// adding our hooks to their settings. Nothing is changed until it's asked to.
+// Connects the agents found in Windows and in running WSL distros, by adding
+// our hooks to their settings. Nothing is changed until it's asked to.
 class HookInstaller : public QObject
 {
     Q_OBJECT
@@ -16,7 +16,7 @@ class HookInstaller : public QObject
 public:
     struct Target
     {
-        QString agent;      // claude-code or codex
+        QString agent;      // as HookSetup has it
         QString distro;     // empty for Windows
         QString label;      // "Claude Code · Ubuntu"
         HookSetup::State state = HookSetup::State::Missing;

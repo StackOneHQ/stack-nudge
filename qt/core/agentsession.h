@@ -14,7 +14,7 @@ struct AgentSession
 {
     qint64 pid = 0;
     QString distro = {};         // empty in Windows itself
-    QString agent = {};          // claude, codex or gemini
+    QString agent = {};          // claude, codex, gemini, agy or pi
     QString path = {};
     QString home = {};           // to shorten `path` with
     // How to find its tab: the tty in WSL, the processes in Windows.

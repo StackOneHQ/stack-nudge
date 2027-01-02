@@ -9,12 +9,30 @@
 
 namespace {
 
+// Gemini and Antigravity count in milliseconds, the others in seconds.
 struct Hook { const char *event; const char *argument; int timeout; };
-constexpr Hook hooks[] = {{"Stop", "stop", 30}, {"PermissionRequest", "permission", 600}};
+
+QList<Hook> hooksFor(const QString &agent)
+{
+    if (agent == "gemini" || agent == "antigravity")
+        return {{"AfterAgent", "stop", 30'000}, {"Notification", "permission", 30'000}};
+    if (agent == "cursor")
+        return {{"stop", "stop", 0}};
+    return {{"Stop", "stop", 30}, {"PermissionRequest", "permission", 600}};
+}
+
+// Cursor lists its commands directly. The others group them by what they match.
+bool isFlat(const QString &agent)
+{
+    return agent == "cursor";
+}
 
 QString command(const QString &program, const QString &agent, const Hook &hook)
 {
-    return program + u' ' + agent + u' ' + QLatin1String(hook.argument);
+    // Gemini runs hooks with PowerShell on Windows, where a quoted path on its
+    // own is only text.
+    const bool needsCall = program.startsWith(u'"') && (agent == "gemini" || agent == "antigravity");
+    return (needsCall ? "& " : "") + program + u' ' + agent + u' ' + QLatin1String(hook.argument);
 }
 
 // Only a plain run of our program: a wrapper or a redirect around it is the
@@ -22,13 +40,13 @@ QString command(const QString &program, const QString &agent, const Hook &hook)
 bool isOurs(const QString &command, const QString &agent)
 {
     static const QRegularExpression pattern(
-        "^(?:WSLENV=\"[^\"]*\" )?(['\"]?)[^'\"|;&<>]*stack-nudge-hook\\.exe\\1 (\\S+) [a-z]+$");
+        "^(?:& )?(?:WSLENV=\"[^\"]*\" )?(['\"]?)[^'\"|;&<>]*stack-nudge-hook\\.exe\\1 (\\S+) [a-z]+$");
     return pattern.match(command).captured(2) == agent;
 }
 
 // nullopt when the file isn't JSON we understand. No file, or an empty one, is
 // an empty object.
-std::optional<QJsonObject> read(const QByteArray &file)
+std::optional<QJsonObject> read(const QByteArray &file, const QString &agent)
 {
     if (file.trimmed().isEmpty())
         return QJsonObject();
@@ -38,6 +56,7 @@ std::optional<QJsonObject> read(const QByteArray &file)
     const QJsonValue all = document["hooks"];
     if (!all.isUndefined() && !all.isObject())
         return std::nullopt;
+    const QList<Hook> hooks = hooksFor(agent);
     for (const Hook &hook : hooks) {
         const QJsonValue entries = all[QLatin1String(hook.event)];
         if (entries.isUndefined())
@@ -58,6 +77,11 @@ QJsonArray without(const QJsonArray &entries, const QString &agent)
     QJsonArray kept;
     for (const QJsonValue &value : entries) {
         QJsonObject entry = value.toObject();
+        if (isFlat(agent)) {
+            if (!isOurs(entry["command"].toString(), agent))
+                kept.append(value);
+            continue;
+        }
         const QJsonArray commands = entry["hooks"].toArray();
         QJsonArray others;
         for (const QJsonValue &one : commands) {
@@ -74,15 +98,59 @@ QJsonArray without(const QJsonArray &entries, const QString &agent)
     return kept;
 }
 
+// What hooks/pi/stack-nudge.ts does on a Mac, less the tmux part. Nothing that
+// goes wrong in it may reach the session.
+QByteArray extension(const QString &program)
+{
+    // cmd takes an unquoted / for an option.
+    const QString quoted = program.startsWith(u'"') || program.startsWith("WSLENV=") ? program : u'"' + program + u'"';
+    const QByteArray command = QJsonDocument(QJsonArray{quoted + " pi stop"}).toJson(QJsonDocument::Compact);
+    return R"TS(// Tells StackNudge when pi is done. Made by stack-nudge for Windows, which
+// replaces it: changes here are lost.
+import type { ExtensionAPI } from "@earendil-works/pi-coding-agent";
+import { spawn } from "node:child_process";
+import { basename } from "node:path";
+
+const [command] = )TS" + command + R"TS(;
+
+const sessionId = (file: string | undefined): string | undefined =>
+  file && basename(file, ".jsonl").replace(/^[^_]*_/, "");
+
+export default function (pi: ExtensionAPI): void {
+  pi.on("agent_settled", async (_event, ctx) => {
+    if (!ctx.isIdle()) return;
+    try {
+      const file = ctx.sessionManager?.getSessionFile();
+      const child = spawn(command, { shell: true, windowsHide: true, stdio: ["pipe", "ignore", "ignore"] });
+      child.on("error", () => {});
+      child.stdin?.on("error", () => {});
+      child.stdin?.end(JSON.stringify({
+        hook_event_name: "stop",
+        session_id: sessionId(file),
+        transcript_path: file,
+        cwd: process.cwd(),
+      }));
+      child.unref();
+    } catch {
+      // pi carries on without a nudge
+    }
+  });
+}
+)TS";
+}
+
 QByteArray edited(const QByteArray &file, const QString &agent, const QString &program)
 {
-    auto root = read(file);
+    auto root = read(file, agent);
     if (!root)
         return {};
     QJsonObject all = (*root)["hooks"].toObject();
+    const QList<Hook> hooks = hooksFor(agent);
     for (const Hook &hook : hooks) {
         QJsonArray entries = without(all[QLatin1String(hook.event)].toArray(), agent);
-        if (!program.isEmpty()) {
+        if (!program.isEmpty() && isFlat(agent)) {
+            entries.append(QJsonObject{{"type", "command"}, {"command", command(program, agent, hook)}});
+        } else if (!program.isEmpty()) {
             entries.append(QJsonObject{
                 {"matcher", ""},
                 {"hooks", QJsonArray{QJsonObject{{"type", "command"}, {"timeout", hook.timeout},
@@ -104,15 +172,20 @@ QByteArray edited(const QByteArray &file, const QString &agent, const QString &p
 
 HookSetup::State HookSetup::state(const QByteArray &file, const QString &agent, const QString &program)
 {
-    const auto root = read(file);
+    if (isWholeFile(agent)) {
+        return file.trimmed().isEmpty() ? State::Missing : file == extension(program) ? State::Connected
+             : file.contains("stack-nudge") ? State::Outdated : State::Unreadable;
+    }
+    const auto root = read(file, agent);
     if (!root)
         return State::Unreadable;
-    int ours = 0;
-    int current = 0;
+    qsizetype ours = 0;
+    qsizetype current = 0;
+    const QList<Hook> hooks = hooksFor(agent);
     for (const Hook &hook : hooks) {
         const QJsonArray entries = (*root)["hooks"][QLatin1String(hook.event)].toArray();
         for (const QJsonValue &entry : entries) {
-            const QJsonArray commands = entry["hooks"].toArray();
+            const QJsonArray commands = isFlat(agent) ? QJsonArray{entry} : entry["hooks"].toArray();
             for (const QJsonValue &one : commands) {
                 const QString text = one["command"].toString();
                 ours += isOurs(text, agent);
@@ -120,17 +193,24 @@ HookSetup::State HookSetup::state(const QByteArray &file, const QString &agent, 
             }
         }
     }
-    return ours == 0 ? State::Missing : ours == 2 && current == 2 ? State::Connected : State::Outdated;
+    return ours == 0 ? State::Missing : ours == hooks.size() && current == hooks.size() ? State::Connected : State::Outdated;
 }
 
 QByteArray HookSetup::connected(const QByteArray &file, const QString &agent, const QString &program)
 {
+    if (isWholeFile(agent))
+        return state(file, agent, program) == State::Unreadable ? QByteArray() : extension(program);
     return edited(file, agent, program);
 }
 
 QByteArray HookSetup::disconnected(const QByteArray &file, const QString &agent)
 {
-    return edited(file, agent, {});
+    return isWholeFile(agent) ? QByteArray() : edited(file, agent, {});
+}
+
+bool HookSetup::isWholeFile(const QString &agent)
+{
+    return agent == "pi";
 }
 
 // Forward slashes: agents on Windows run hooks through Git Bash when it's there.

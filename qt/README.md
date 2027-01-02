@@ -23,8 +23,12 @@ closed.
 
 Slack can message you when you're away from the computer.
 
-**Not yet:** the animated companion, extensions, MCP, and agents other than Claude
-Code and Codex.
+Cursor, Gemini, Antigravity and pi can be connected too. They say when they're
+done, and Gemini and Antigravity when they need approval, which you give in
+their own terminal. None of the four has been tried with the real agent yet.
+
+**Not yet:** the animated companion, extensions, MCP, and usage for Gemini,
+Antigravity and pi.
 
 ## Installing
 
@@ -74,8 +78,11 @@ copy in use.
 ## Connecting agents
 
 Start StackNudge, press `Ctrl+,`, open **Agents** and press `⏎` on
-one. That adds its hooks to `~/.claude/settings.json` or `~/.codex/hooks.json`,
-in Windows or in WSL, and first saves the file as `*.stack-nudge-backup`. `⏎`
+one. That adds its hooks to its settings, `~/.claude/settings.json` for Claude
+Code, in Windows or in WSL, and first saves the file as `*.stack-nudge-backup`.
+pi has no hooks, so it gets an extension,
+`~/.pi/agent/extensions/stack-nudge.ts`. Only agents whose folder is there are
+listed. `⏎`
 again takes them out; do that before deleting a copy you built. After moving it, a row
 reads "Needs updating" until you press `⏎` on it.
 
