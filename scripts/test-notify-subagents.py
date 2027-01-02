@@ -41,10 +41,8 @@ REPO_ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 NOTIFY = sys.argv[1] if len(sys.argv) > 1 else os.path.join(REPO_ROOT, "notify.sh")
 NOJQ_BIN = os.path.join(tempfile.gettempdir(), "stack-nudge-test-nojq-bin")
 
-# How long to wait for the panel payload. A case expecting no event has nothing
-# to wait for, so it only needs long enough that a regression would have posted.
+# How long to wait for the panel payload.
 POST_TIMEOUT_S = 20
-NO_POST_WAIT_S = 5
 
 # name, agent, payload fields, env, expected banner title (None = no event at all)
 CASES = [
@@ -194,14 +192,15 @@ def build_nojq_path():
                 os.symlink(os.path.join(source_dir, entry), link)
 
 
-def posted_title(agent, payload_fields, env_overrides, expect_event, without_jq,
+def posted_title(agent, payload_fields, env_overrides, without_jq,
                  event="permission", transcript_lines=None, field="title"):
     """Run one hook invocation; return the posted payload's `field`, or None."""
     home = tempfile.mkdtemp(prefix="stack-nudge-test-home-")
     os.makedirs(os.path.join(home, ".stack-nudge"))
 
+    panel_sock = os.path.join(home, ".stack-nudge", "panel.sock")
     server = socket.socket(socket.AF_UNIX, socket.SOCK_STREAM)
-    server.bind(os.path.join(home, ".stack-nudge", "panel.sock"))
+    server.bind(panel_sock)
     server.listen(1)
     server.settimeout(POST_TIMEOUT_S)
     received = {}
@@ -246,20 +245,34 @@ def posted_title(agent, payload_fields, env_overrides, expect_event, without_jq,
     hook = subprocess.Popen(
         [NOTIFY, agent, event],
         stdin=subprocess.PIPE,
-        stdout=subprocess.DEVNULL,
+        stdout=subprocess.PIPE,
         stderr=subprocess.DEVNULL,
         env=env,
     )
     hook.stdin.write(json.dumps(payload).encode())
     hook.stdin.close()
 
-    listener.join(timeout=POST_TIMEOUT_S if expect_event else NO_POST_WAIT_S)
+    def end_wait_when_nothing_can_post():
+        # The hook posts from a background child that shares its stdout, so
+        # end-of-file means they have all exited. An event already sent is ahead
+        # of this empty connection in the queue, so it is still the one read.
+        hook.stdout.read()
+        try:
+            with socket.socket(socket.AF_UNIX, socket.SOCK_STREAM) as client:
+                client.connect(panel_sock)
+        except OSError:
+            pass
+
+    threading.Thread(target=end_wait_when_nothing_can_post, daemon=True).start()
+    listener.join(timeout=POST_TIMEOUT_S)
     hook.kill()
     hook.wait()
     server.close()
     shutil.rmtree(home, ignore_errors=True)
 
     if "payload" not in received:
+        return "<hook still running after %ds>" % POST_TIMEOUT_S
+    if not received["payload"]:
         return None
     try:
         return json.loads(received["payload"]).get(field)
@@ -269,8 +282,8 @@ def posted_title(agent, payload_fields, env_overrides, expect_event, without_jq,
 
 def run_case(name, agent, payload_fields, env_overrides, expected, without_jq=False,
              event="permission", transcript_lines=None):
-    actual = posted_title(agent, payload_fields, env_overrides, expected is not None,
-                          without_jq, event, transcript_lines)
+    actual = posted_title(agent, payload_fields, env_overrides, without_jq, event,
+                          transcript_lines)
     passed = actual == expected
     print("%-4s %-36s expected=%-34r actual=%r"
           % ("PASS" if passed else "FAIL",
@@ -298,8 +311,7 @@ def main():
                              transcript_lines=lines)
                     for (name, agent, lines, expected) in NO_JQ_STOP_CASES]
         for (name, event, expected) in EVENT_ARG_CASES:
-            actual = posted_title("claude-code", {}, {}, expected is not None, False,
-                                  event=event, field="event")
+            actual = posted_title("claude-code", {}, {}, False, event=event, field="event")
             results.append(actual == expected)
             print("%-4s %-36s expected=%-34r actual=%r"
                   % ("PASS" if actual == expected else "FAIL", name, expected, actual))
