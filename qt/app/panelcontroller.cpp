@@ -194,8 +194,10 @@ PanelController::PanelController(QObject *parent)
     connect(this, &PanelController::graphChanged, this, &PanelController::hintsChanged);
     connect(this, &PanelController::menuChanged, this, &PanelController::hintsChanged);
     connect(&m_sessions, &SessionStore::namesChanged, &m_store, &EventStore::refreshAges);
+    showPiRows();
     connect(&m_usage, &UsageProbe::updated, this, [this] {
         emit usageChanged();
+        showPiRows();
         if (!m_usage.isBusy() && !m_sample)
             checkQuotas();
     });
@@ -524,8 +526,8 @@ QVariantList PanelController::hints() const
             const QStringList agents = graphAgents();
             return {hint(tr("Measure"), QStringLiteral("\u2191\u2193")), hint(tr("Hours"), "W"),
                     hint(tr("Refresh"), "R", !m_tokens.isBusy()),
-                    hint(m_usagePane == 1 ? tr("Limits") : capitalized(agents[m_usagePane - 2]), left),
-                    hint(m_usagePane < agents.size() ? capitalized(agents[m_usagePane]) : tr("Next"), right,
+                    hint(m_usagePane == 1 ? tr("Limits") : Usage::agentName(agents[m_usagePane - 2]), left),
+                    hint(m_usagePane < agents.size() ? Usage::agentName(agents[m_usagePane]) : tr("Next"), right,
                          m_usagePane < agents.size())};
         }
         return {hint(tr("Scroll"), QStringLiteral("\u2191\u2193")), hint(tr("Refresh"), "R", !m_usage.isBusy()),
@@ -1270,7 +1272,7 @@ QVariantMap PanelController::outcomes() const
 QStringList PanelController::graphAgents() const
 {
     QStringList agents;
-    for (const QString &agent : {QStringLiteral("claude"), QStringLiteral("codex")}) {
+    for (const QString &agent : {QStringLiteral("claude"), QStringLiteral("codex"), QStringLiteral("pi")}) {
         bool known = !m_tokens.turns(agent).isEmpty();
         for (const UsageReading &reading : m_usage.readings())
             known = known || reading.agent == agent;
@@ -1336,7 +1338,7 @@ QVariantMap PanelController::graph() const
         if (tick.time().hour() % every == 0 && at >= 0.02)
             ticks.append(QVariantMap{{"label", tick.toString("HH:mm")}, {"at", at}});
     }
-    return {{"title", capitalized(agent)}, {"metric", UsageHistory::metricLabel(metric)}, {"hours", hours},
+    return {{"title", Usage::agentName(agent)}, {"metric", UsageHistory::metricLabel(metric)}, {"hours", hours},
             {"total", UsageHistory::countLabel(total)}, {"peak", peak},
             {"peakLabel", tr("%1 in %2 min").arg(UsageHistory::countLabel(peak)).arg(seconds / 60)},
             {"bars", shown}, {"ticks", ticks},
@@ -1585,6 +1587,8 @@ void PanelController::changeSetting(const QString &key)
         loadPhrases();
     if (!m_sample)
         previewSound(key);
+    if (key.startsWith("STACKNUDGE_PI_"))
+        setPiBudget();
     if (key == "STACKNUDGE_STALLED_MIN")
         m_sessions.setStalledAfter(m_settings.choice(key));
     if (key == "STACKNUDGE_GITHUB")
@@ -1736,6 +1740,8 @@ QVariantList PanelController::usage() const
         for (const QuotaTier &tier : reading.tiers) {
             const bool over = tier.resetsAt.isValid() && tier.resetsAt <= now;
             QStringList notes;
+            if (!tier.detail.isEmpty())
+                notes.append(tier.detail);
             if (over)
                 notes.append(tr("Has reset since"));
             else if (const QString reset = tier.resetLabel(now); !reset.isEmpty())
@@ -1761,7 +1767,19 @@ QVariantList PanelController::usage() const
 void PanelController::refreshUsage()
 {
     m_usage.setFolders(m_config.text("STACKNUDGE_CLAUDE_CONFIG_DIRS"), m_config.text("STACKNUDGE_CODEX_HOMES"));
+    setPiBudget();
     m_usage.refresh();
+}
+
+void PanelController::showPiRows()
+{
+    for (const char *key : {"STACKNUDGE_PI_API_BUDGET", "STACKNUDGE_PI_LOCAL_BUDGET"})
+        m_settings.setHidden(key, !m_usage.hasPi());
+}
+
+void PanelController::setPiBudget()
+{
+    m_usage.setPiBudget({m_settings.choice("STACKNUDGE_PI_API_BUDGET"), m_settings.choice("STACKNUDGE_PI_LOCAL_BUDGET")});
 }
 
 QString PanelController::usageNote() const
@@ -1769,9 +1787,9 @@ QString PanelController::usageNote() const
     if (!m_settings.flag("STACKNUDGE_QUOTA_TRACKING"))
         return tr("Quota tracking is off. Turn it on in Settings, under Usage.");
     if (!m_usage.hasAnswered())
-        return tr("Asking Claude and Codex\u2026");
-    return Platform::hasWsl ? tr("Nothing to show. Sign in to Claude Code or Codex, and keep WSL running if they're in there.")
-                            : tr("Nothing to show. Sign in to Claude Code or Codex.");
+        return tr("Asking your agents\u2026");
+    return Platform::hasWsl ? tr("Nothing to show. Sign in to Claude Code, Codex or Antigravity, and keep WSL running if they're in there.")
+                            : tr("Nothing to show. Sign in to Claude Code, Codex or Antigravity.");
 }
 
 // One toast for each limit each time it fills past the threshold, remembered
@@ -1783,6 +1801,9 @@ void PanelController::checkQuotas()
     const QDateTime now = QDateTime::currentDateTime();
     const int threshold = m_settings.choice("STACKNUDGE_QUOTA_THRESHOLD");
     for (const UsageReading &reading : m_usage.readings()) {
+        // Nothing stops when pi goes over, as it's only a budget.
+        if (reading.agent == "pi")
+            continue;
         for (const QuotaTier &tier : reading.tiers) {
             if (tier.used < threshold || (tier.resetsAt.isValid() && tier.resetsAt <= now))
                 continue;

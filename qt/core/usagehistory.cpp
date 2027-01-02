@@ -12,7 +12,7 @@ qint64 valueOf(const TokenTurn &turn, UsageHistory::Metric metric)
 {
     switch (metric) {
     case UsageHistory::Metric::Output:            return turn.output;
-    case UsageHistory::Metric::WithoutCacheReads: return turn.input + turn.cacheWrite + turn.output;
+    case UsageHistory::Metric::WithoutCacheReads: return turn.withoutCacheReads();
     case UsageHistory::Metric::InputAndCache:     return turn.input + turn.cacheRead + turn.cacheWrite;
     case UsageHistory::Metric::Turns:             return 1;
     }
@@ -41,7 +41,8 @@ QString UsageHistory::metricLabel(Metric metric)
     return {};
 }
 
-// C or X (Claude, Codex), time, id, input, output, cache read, cache write.
+// C, X or P (Claude, Codex, pi), time, id, input, output, cache read, cache write;
+// and for pi its model, provider and 1 when that costs nothing.
 // Quotes inside a JSON string are escaped, so "key": only ever matches a key.
 QByteArray UsageHistory::scanScript()
 {
@@ -66,7 +67,26 @@ FNR == 1 { last = -1 }
   u = substr($0, j); c = num(u, "cached_input_tokens"); n = num(u, "input_tokens") - c
   printf "X\t%s\t\t%d\t%d\t%d\t0\n", str($0, "timestamp"), n > 0 ? n : 0, num(u, "output_tokens"), c
 }' {} +
-exit 0
+)SH" + piScript(1) + "exit 0\n";
+}
+
+// Whatever else has a "model" in it, such as a tool's input, comes before the
+// message's own.
+QByteArray UsageHistory::piScript(int days)
+{
+    return R"SH(
+export LC_ALL=C
+[ -d "$HOME/.pi/agent/sessions" ] && find "$HOME/.pi/agent/sessions" -name '*.jsonl' -mmin -)SH" + QByteArray::number(days * 1440) + R"SH( -exec awk '
+function num(s, k,  i) { i = index(s, "\"" k "\":"); return i ? substr(s, i + length(k) + 3, 18) + 0 : 0 }
+function str(s, k,  i, r) { i = index(s, "\"" k "\":\""); if (!i) return ""; r = substr(s, i + length(k) + 4, 90); return substr(r, 1, index(r, "\"") - 1) }
+function last(s, k,  i, r) { r = ""; while (i = index(s, "\"" k "\":\"")) { s = substr(s, i + length(k) + 4); r = substr(s, 1, index(s, "\"") - 1) } return r }
+/"role":"assistant"/ && /"usage":\{/ {
+  u = $0; while (i = index(u, "\"usage\":{")) u = substr(u, i + 9)
+  h = substr($0, 1, length($0) - length(u))
+  n = num(u, "input"); r = num(u, "cacheRead"); w = num(u, "cacheWrite"); o = num(u, "output")
+  rest = num(u, "totalTokens") - n - r - w; if (rest > o) o = rest
+  printf "P\t%s\t%s\t%d\t%d\t%d\t%d\t%s\t%s\t%d\n", str($0, "timestamp"), str($0, "id"), n, o, r, w, last(h, "model"), last(h, "provider"), num(u, "total") <= 0
+}' {} +
 )SH";
 }
 
@@ -75,13 +95,19 @@ UsageHistory::Turns UsageHistory::parseScan(const QByteArray &output)
     Turns turns;
     for (const QByteArray &line : output.split('\n')) {
         const QList<QByteArray> fields = line.split('\t');
-        if (fields.size() != 7)
+        const bool isPi = fields[0] == "P";
+        if (fields.size() != (isPi ? 10 : 7))
             continue;
-        const TokenTurn turn{QDateTime::fromString(QString::fromLatin1(fields[1]), Qt::ISODateWithMs),
+        TokenTurn turn{QDateTime::fromString(QString::fromLatin1(fields[1]), Qt::ISODateWithMs),
                              QString::fromLatin1(fields[2]), fields[3].toLongLong(), fields[4].toLongLong(),
                              fields[5].toLongLong(), fields[6].toLongLong()};
+        if (isPi) {
+            turn.model = QString::fromUtf8(fields[7]);
+            turn.provider = QString::fromUtf8(fields[8]);
+            turn.isFree = fields[9] == "1";
+        }
         if (turn.at.isValid())
-            (fields[0] == "C" ? turns.claude : turns.codex).append(turn);
+            (isPi ? turns.pi : fields[0] == "C" ? turns.claude : turns.codex).append(turn);
     }
     return turns;
 }
@@ -122,6 +148,27 @@ QList<TokenTurn> UsageHistory::parseCodex(const QByteArray &rollout, qint64 *pre
     });
     if (previousTotal)
         *previousTotal = previous;
+    return turns;
+}
+
+QList<TokenTurn> UsageHistory::parsePi(const QByteArray &transcript)
+{
+    QList<TokenTurn> turns;
+    forEachObject(transcript, "\"usage\"", [&turns](const QJsonObject &record) {
+        const QJsonObject message = record["message"].toObject();
+        const QJsonObject usage = message["usage"].toObject();
+        const auto at = QDateTime::fromString(record["timestamp"].toString(), Qt::ISODateWithMs);
+        if (message["role"].toString() != "assistant" || usage.isEmpty() || !at.isValid())
+            return;
+        TokenTurn turn{at, record["id"].toString(), usage["input"].toInteger(), usage["output"].toInteger(),
+                       usage["cacheRead"].toInteger(), usage["cacheWrite"].toInteger()};
+        // `output` has the reasoning in it, except from a provider or two.
+        turn.output = std::max(turn.output, usage["totalTokens"].toInteger() - turn.input - turn.cacheRead - turn.cacheWrite);
+        turn.model = message["model"].toString();
+        turn.provider = message["provider"].toString();
+        turn.isFree = usage["cost"].toObject()["total"].toDouble() <= 0;
+        turns.append(turn);
+    });
     return turns;
 }
 

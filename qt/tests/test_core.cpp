@@ -702,6 +702,119 @@ private slots:
         QCOMPARE(UsageHistory::countLabel(999'960), QString("1.0M"));
     }
 
+    void antigravityUsage()
+    {
+        const QDateTime now = QDateTime::fromString("2027-01-02T11:25:22Z", Qt::ISODate);
+        const QByteArray answer = R"({"status":"SUCCESS","command":{"name":"usage","data":{"groups":[
+            {"name":"Gemini Models","buckets":[
+                {"id":"gemini-weekly","window":"weekly","remaining_fraction":0.78,"reset_time":"2027-01-09T11:25:22Z"},
+                {"id":"gemini-5h","window":"5h","remaining_fraction":0.9,"reset_time":"2027-01-02T16:25:22Z"}]},
+            {"name":"Claude and GPT models","buckets":[
+                {"id":"3p-weekly","window":"weekly","remaining_fraction":1},
+                {"id":"3p-5h","window":"5h","remaining_fraction":0.25}]}]}}})";
+        const auto reading = Usage::parseAgy(answer, now);
+        QVERIFY(reading);
+        QCOMPARE(reading->tiers.size(), 4);
+        // The shortest first, then the fullest.
+        QCOMPARE(reading->tiers[0].name, QStringLiteral("Claude and GPT \u00B7 current session"));
+        QCOMPARE(reading->tiers[0].used, 75.0);
+        QVERIFY(!reading->tiers[0].resetsAt.isValid());
+        QCOMPARE(reading->tiers[1].name, QStringLiteral("Gemini \u00B7 current session"));
+        QCOMPARE(reading->tiers[1].resetsAt, now.addSecs(5 * 3600));
+        QCOMPARE(qRound(reading->tiers[2].used), 22);
+        QCOMPARE(Usage::title(*reading), QString("Antigravity"));
+        QVERIFY(!Usage::parseAgy("", now));
+        QVERIFY(!Usage::parseAgy("Error: Please sign in", now));
+        QVERIFY(!Usage::parseAgy(R"({"status":"ERROR"})", now));
+        QVERIFY(Usage::agyHasUsage("Available subcommands:\n  update  Update CLI\n  usage           Show account quota usage\n"));
+        QVERIFY(!Usage::agyHasUsage("Usage of agy:\n  update          Update CLI\n"));
+        // pi and agy come after the others, whatever order they answer in.
+        const auto sorted = Usage::distinct({*reading, {"claude", {}, {}, {}, {}, {}, {}, now}});
+        QCOMPARE(sorted[0].agent, QString("claude"));
+    }
+
+    static QByteArray piTurn(const char *id, const char *at, const char *model, const char *provider, const char *usage)
+    {
+        // A tool's input can have a model of its own.
+        return QByteArray(R"({"type":"message","id":")") + id + R"(","timestamp":")" + at
+            + R"(","message":{"role":"assistant","content":[{"type":"toolCall","arguments":{"model":"other","provider":"none"}}],"provider":")"
+            + provider + R"(","model":")" + model + R"(","usage":)" + usage + R"(,"stopReason":"stop","timestamp":1798889100598}})" "\n";
+    }
+
+    static QByteArray piTranscript()
+    {
+        return R"({"type":"session","version":3,"id":"s","timestamp":"2027-01-02T09:00:00.000Z","cwd":"/src"})" "\n"
+            R"({"type":"message","id":"u","timestamp":"2027-01-02T09:00:00.000Z","message":{"role":"user","content":[{"type":"text","text":"\"usage\":{"}]}})" "\n"
+            + piTurn("a", "2027-01-02T09:00:01.000Z", "gpt", "openai", R"({"input":484,"output":50,"cacheRead":1000,"cacheWrite":6,"reasoning":20,"totalTokens":1540,"cost":{"input":0.1,"total":0.0012}})")
+            + piTurn("b", "2027-01-02T10:00:00.000Z", "qwen", "ollama", R"({"input":100,"output":10,"cacheRead":0,"cacheWrite":0,"reasoning":5,"totalTokens":115,"cost":{"input":0,"total":0}})");
+    }
+
+    void piTokens()
+    {
+        const auto turns = UsageHistory::parsePi(piTranscript());
+        QCOMPARE(turns.size(), 2);
+        QCOMPARE(turns[0].model, QString("gpt"));
+        QCOMPARE(turns[0].output, 50);      // reasoning is in there already
+        QCOMPARE(turns[0].withoutCacheReads(), 540);
+        QVERIFY(!turns[0].isFree);
+        QCOMPARE(turns[1].output, 15);      // and here it isn't
+        QVERIFY(turns[1].isFree);
+#ifdef Q_OS_UNIX
+        // The script has to say the same, whichever awk runs it.
+        QTemporaryDir home;
+        QVERIFY(QDir(home.path()).mkpath(".pi/agent/sessions/--src--"));
+        QFile file(home.filePath(".pi/agent/sessions/--src--/one.jsonl"));
+        QVERIFY(file.open(QIODevice::WriteOnly));
+        file.write(piTranscript());
+        file.close();
+        QProcess shell;
+        auto environment = QProcessEnvironment::systemEnvironment();
+        environment.insert("HOME", home.path());
+        shell.setProcessEnvironment(environment);
+        shell.start("/bin/sh", {"-c", QString::fromUtf8(UsageHistory::piScript(8))});
+        QVERIFY(shell.waitForFinished());
+        const auto scanned = UsageHistory::parseScan(shell.readAllStandardOutput()).pi;
+        QCOMPARE(scanned.size(), turns.size());
+        for (qsizetype i = 0; i < turns.size(); ++i) {
+            const auto fields = [](const TokenTurn &turn) {
+                return std::tuple(turn.at, turn.id, turn.input, turn.output, turn.cacheRead, turn.cacheWrite, turn.model, turn.provider, turn.isFree);
+            };
+            QVERIFY(fields(scanned[i]) == fields(turns[i]));
+        }
+#endif
+    }
+
+    void piBudget()
+    {
+        // A Saturday.
+        const QDateTime now(QDate(2027, 1, 2), QTime(12, 0));
+        const auto turn = [&now](int hoursAgo, qint64 tokens, const char *model, const char *provider, bool isFree) {
+            TokenTurn one{now.addSecs(-3600 * hoursAgo), {}, tokens, 0, 1'000'000, 0};
+            one.model = model;
+            one.provider = provider;
+            one.isFree = isFree;
+            return one;
+        };
+        const QList<TokenTurn> turns{turn(1, 1500, "gpt", "openai", false), turn(30, 500, "gpt", "openai", false),
+                                     turn(2, 400, "qwen", "ollama", true), turn(24 * 7, 9000, "gpt", "openai", false)};
+        const auto reading = Usage::piReading(turns, {1000, 800}, now, Qt::Monday);
+        QVERIFY(reading);
+        QCOMPARE(reading->tiers.size(), 4);
+        QCOMPARE(reading->tiers[0].name, QStringLiteral("gpt \u00B7 today"));
+        QCOMPARE(reading->tiers[0].used, 150.0);
+        QCOMPARE(reading->tiers[0].detail, QString("1.5K of 1.0K tokens"));
+        QCOMPARE(reading->tiers[0].resetsAt, QDate(2027, 1, 3).startOfDay());
+        QCOMPARE(reading->tiers[1].used, 50.0);
+        QCOMPARE(qRound(reading->tiers[2].used), 29);
+        QCOMPARE(reading->tiers[2].resetsAt, QDate(2027, 1, 4).startOfDay());
+        // A week that starts today has nothing from yesterday.
+        QCOMPARE(qRound(Usage::piReading(turns, {1000, 0}, now, Qt::Saturday)->tiers[1].used), 21);
+        QVERIFY(!Usage::piReading(turns, {}, now, Qt::Monday));
+        // The provider only when there are two of them.
+        const auto two = Usage::piReading({turn(1, 5, "gpt", "openai", false), turn(1, 9, "gpt", "azure", false)}, {1000, 0}, now, Qt::Monday);
+        QCOMPARE(two->tiers[0].name, QStringLiteral("gpt (azure) \u00B7 today"));
+    }
+
     void sessionsToResume()
     {
         const QString a = "11111111-2222-3333-4444-555555555555";

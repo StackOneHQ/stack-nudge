@@ -3,11 +3,16 @@
 #include <QHash>
 #include <QJsonDocument>
 #include <QJsonObject>
+#include <QJsonArray>
 #include <QLocale>
+#include <QMap>
+#include <QProcess>
 #include <QRegularExpression>
+#include <QSet>
 #include <QTimeZone>
 
 #include <algorithm>
+#include <tuple>
 
 namespace {
 
@@ -262,9 +267,105 @@ bool Usage::parseCodex(const QByteArray &output, const QDateTime &now, UsageRead
     return true;
 }
 
+QByteArray Usage::agyScript()
+{
+    return QByteArray(findTool) + R"SH(
+find_tool agy || exit 0
+timeout 5 "$tool" --help < /dev/null 2>&1 | grep -q '^ *usage ' || exit 0
+timeout 25 "$tool" --log-file /dev/null usage --json < /dev/null 2>/dev/null
+)SH";
+}
+
+bool Usage::agyHasUsage(const QByteArray &help)
+{
+    for (const QByteArray &line : help.split('\n')) {
+        if (line.trimmed().startsWith("usage "))
+            return true;
+    }
+    return false;
+}
+
+// Each run would leave a log behind.
+QStringList Usage::agyArguments()
+{
+    return {"--log-file", QProcess::nullDevice(), "usage", "--json"};
+}
+
+std::optional<UsageReading> Usage::parseAgy(const QByteArray &output, const QDateTime &now)
+{
+    const QJsonObject answer = QJsonDocument::fromJson(output.mid(std::max<qsizetype>(0, output.indexOf('{')))).object();
+    UsageReading reading;
+    reading.agent = "agy";
+    reading.measuredAt = now;
+    for (const QJsonValue &group : answer["command"][QLatin1String("data")][QLatin1String("groups")].toArray()) {
+        QString models = group[QLatin1String("name")].toString();
+        models.remove(QRegularExpression(" models$", QRegularExpression::CaseInsensitiveOption));
+        for (const QJsonValue &bucket : group[QLatin1String("buckets")].toArray()) {
+            const QJsonValue left = bucket[QLatin1String("remaining_fraction")];
+            if (!left.isDouble())
+                continue;
+            const QString window = bucket[QLatin1String("window")].toString();
+            const qint64 secs = window == "weekly" ? sevenDays : window == "5h" ? fiveHours : 0;
+            reading.tiers.append({models + QStringLiteral(" \u00B7 ") + (secs ? windowName(secs).toLower() : window),
+                                  std::clamp((1 - left.toDouble()) * 100, 0.0, 100.0),
+                                  QDateTime::fromString(bucket[QLatin1String("reset_time")].toString(), Qt::ISODate), secs});
+        }
+    }
+    // Shortest first, as the others are, then fullest, which the widget shows.
+    std::stable_sort(reading.tiers.begin(), reading.tiers.end(), [](const QuotaTier &a, const QuotaTier &b) {
+        return a.windowSecs != b.windowSecs ? a.windowSecs < b.windowSecs : a.used > b.used;
+    });
+    return reading.tiers.isEmpty() ? std::nullopt : std::optional(reading);
+}
+
+std::optional<UsageReading> Usage::piReading(const QList<TokenTurn> &collapsed, const PiBudget &budget, const QDateTime &now,
+                                             Qt::DayOfWeek weekStart)
+{
+    UsageReading reading;
+    reading.agent = "pi";
+    reading.plan = "budget";
+    reading.measuredAt = now;
+    const QDate today = now.date();
+    const QDate monday = today.addDays(-((today.dayOfWeek() - int(weekStart) + 7) % 7));
+    for (const int days : {1, 7}) {
+        const QDateTime start = (days == 1 ? today : monday).startOfDay();
+        const QDateTime end = (days == 1 ? today : monday).addDays(days).startOfDay();
+        // One model can be had from two providers, or both free and paid for.
+        QMap<std::tuple<QString, QString, bool>, qint64> spent;
+        QMap<QString, QSet<QString>> providers;
+        for (const TokenTurn &turn : collapsed) {
+            if (turn.at < start || turn.at >= end || turn.withoutCacheReads() <= 0)
+                continue;
+            spent[{turn.model, turn.provider, turn.isFree}] += turn.withoutCacheReads();
+            providers[turn.model].insert(turn.provider);
+        }
+        QList<QuotaTier> tiers;
+        for (auto it = spent.cbegin(); it != spent.cend(); ++it) {
+            const auto &[model, provider, isFree] = it.key();
+            const qint64 allowed = (isFree ? budget.local : budget.paid) * days;
+            if (allowed <= 0)
+                continue;
+            const QString name = (model.isEmpty() ? QStringLiteral("Unknown model") : model)
+                + (providers[model].size() > 1 ? " (" + provider + u')' : QString());
+            // Past 100% too: going over is what a budget is there to show.
+            tiers.append({name + QStringLiteral(" \u00B7 ") + (days == 1 ? "today" : "this week"), 100.0 * double(it.value()) / double(allowed),
+                          end, start.secsTo(end),
+                          QString("%1 of %2 tokens").arg(UsageHistory::countLabel(it.value()), UsageHistory::countLabel(allowed))});
+        }
+        std::stable_sort(tiers.begin(), tiers.end(), [](const QuotaTier &a, const QuotaTier &b) { return a.used > b.used; });
+        reading.tiers += tiers;
+    }
+    return reading.tiers.isEmpty() ? std::nullopt : std::optional(reading);
+}
+
+QString Usage::agentName(const QString &agent)
+{
+    return agent == "codex" ? "Codex" : agent == "agy" ? "Antigravity" : agent == "pi" ? "pi" : "Claude";
+}
+
 QString Usage::title(const UsageReading &reading)
 {
-    const QString agent = reading.agent == "codex" ? "Codex" : "Claude";
+    const QString agent = agentName(reading.agent);
     return reading.login.isEmpty() ? agent : agent + QStringLiteral(" \u00B7 ") + reading.login;
 }
 
@@ -280,6 +381,10 @@ QList<UsageReading> Usage::distinct(const QList<UsageReading> &readings)
         else if (same->tiers.isEmpty() && !reading.tiers.isEmpty())
             *same = reading;
     }
+    static const QStringList order{"claude", "codex", "agy", "pi"};
+    std::stable_sort(kept.begin(), kept.end(), [](const UsageReading &a, const UsageReading &b) {
+        return order.indexOf(a.agent) < order.indexOf(b.agent);
+    });
     return kept;
 }
 

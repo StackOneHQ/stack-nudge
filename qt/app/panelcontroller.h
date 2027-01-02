@@ -247,6 +247,8 @@ private:
     bool speaks() const;
     bool hasVoice() const;
     void refreshUsage();
+    void showPiRows();
+    void setPiBudget();
     // Anything but a phrase may have file names and the like in it.
     void sayAloud(const QString &text, bool isPhrase);
     void stopSpeaking();

@@ -74,7 +74,11 @@ void scheduleScreenshot(PanelController &controller, QQuickWindow *window, const
         {"claude", "Ubuntu", "a", "me@example.com", "max",
          {{"Current session", 62, now.addSecs(7200), 5 * 3600}, {"Current week (all models)", 23, now.addDays(3), 7 * 86400}}, {}, now},
         {"codex", "Ubuntu", "b", "me@example.com", "plus",
-         {{"Current week", 86, now.addDays(1), 7 * 86400}}, {}, now.addSecs(-600)}});
+         {{"Current week", 86, now.addDays(1), 7 * 86400}}, {}, now.addSecs(-600)},
+        {"agy", "Ubuntu", {}, {}, {},
+         {{"Gemini \u00B7 current session", 35, now.addSecs(9000), 5 * 3600}, {"Gemini \u00B7 current week", 12, now.addDays(5), 7 * 86400}}, {}, now},
+        {"pi", {}, {}, {}, "budget",
+         {{"qwen3-coder \u00B7 today", 64, now.addSecs(30'000), 86400, "320K of 500K tokens"}}, {}, now}});
     UsageHistory::Turns turns;
     for (int i = 0; i < 400; ++i) {
         const int minutes = (i * i * 7 + i * 13) % 1400;

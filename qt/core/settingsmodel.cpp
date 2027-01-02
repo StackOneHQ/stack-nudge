@@ -2,6 +2,7 @@
 
 #include "kokorovoices.h"
 #include "platform.h"
+#include "usagehistory.h"
 
 #include <algorithm>
 
@@ -19,8 +20,12 @@ struct Spec
     const char *name = "";  // a named choice's fallback, or how a number's 0 reads
 };
 
+// A unit that shortens the number too: "1.5M tokens".
+constexpr char tokens[] = " tokens";
+
 const QList<Spec> &specs()
 {
+    static const QList<int> piBudgets{0, 250'000, 500'000, 1'000'000, 1'500'000, 2'000'000, 3'000'000, 5'000'000, 10'000'000};
     static const QList<Spec> all{
         {"Notifications", "STACKNUDGE_BANNER", "Notifications", Spec::Toggle, 1},
         {"Notifications", "STACKNUDGE_MUTE_WHEN_FOCUSED", "Mute when focused", Spec::Toggle, 1},
@@ -46,6 +51,8 @@ const QList<Spec> &specs()
         {"Usage", "STACKNUDGE_CONTEXT_ALERT_THRESHOLD", "Context alert at", Spec::Choice, 0,
          {0, 100, 150, 175, 200, 300, 500, 750}, "K tokens"},
         {"Usage", "STACKNUDGE_QUOTA_SHOW_REMAINING", "Show what's left", Spec::Toggle, 0},
+        {"Usage", "STACKNUDGE_PI_API_BUDGET", "pi budget a day, paid models", Spec::Choice, 1'500'000, piBudgets, tokens},
+        {"Usage", "STACKNUDGE_PI_LOCAL_BUDGET", "pi budget a day, local models", Spec::Choice, 500'000, piBudgets, tokens},
         {"Appearance", "STACKNUDGE_THEME", "Accent colour", Spec::Named, 0, {}, "", "blue"},
         {"Appearance", "STACKNUDGE_FLOATING_WIDGET", "Floating widget", Spec::Named, 0, {}, "", "off"},
         {"Appearance", "STACKNUDGE_COMPACT_CONTENT", "Widget shows", Spec::Named, 0, {}, "", "sessions"},
@@ -168,7 +175,7 @@ QList<SettingsModel::Row> SettingsModel::currentRows() const
         } else if (spec.kind == Spec::Choice) {
             row.kind = Row::Kind::Choice;
             const int value = choice(id);
-            row.value = value == 0 ? (*spec.name ? QString::fromLatin1(spec.name) : QStringLiteral("Off")) : QString::number(value) + QLatin1String(spec.unit);
+            row.value = value == 0 ? (*spec.name ? QString::fromLatin1(spec.name) : QStringLiteral("Off")) : (spec.unit == tokens ? UsageHistory::countLabel(value) : QString::number(value)) + QLatin1String(spec.unit);
         } else if (spec.kind == Spec::Named) {
             row.kind = Row::Kind::Choice;
             row.value = m_options.value(id).isEmpty() ? QStringLiteral("None installed") : shownAs(spec, text(id));
@@ -209,6 +216,8 @@ void SettingsModel::setRow(const QString &id, const QString &value, bool on)
 
 void SettingsModel::setHidden(const QString &id, bool hidden)
 {
+    if (m_hidden.contains(id) == hidden)
+        return;
     if (hidden)
         m_hidden.insert(id);
     else

@@ -3,9 +3,13 @@
 #include "platform.h"
 #include "wsl.h"
 
+#include <QCoreApplication>
 #include <QDir>
 #include <QFile>
+#include <QLocale>
+#include <QPointer>
 #include <QStandardPaths>
+#include <QThreadPool>
 #include <QTimer>
 
 #include <algorithm>
@@ -29,11 +33,12 @@ QProcessEnvironment environmentFor(const QString &name, const QString &folder)
 // Runs a tool on this computer. In Windows npm installs are .cmd files, which
 // QProcess can start too.
 void runTool(const QString &program, const QStringList &arguments, const QProcessEnvironment &environment, int timeoutMs, QObject *context,
-             std::function<void(const QByteArray &)> done)
+             std::function<void(const QByteArray &)> done, QProcess::ProcessChannelMode channels = QProcess::SeparateChannels)
 {
     auto *process = new QProcess(context);
     Wsl::hideConsole(*process);
     process->setProcessEnvironment(environment);
+    process->setProcessChannelMode(channels);
     process->setWorkingDirectory(QDir::tempPath());
     process->setStandardInputFile(QProcess::nullDevice());
     const auto finish = [process, done = std::move(done), reported = std::make_shared<bool>(false)] {
@@ -75,10 +80,12 @@ void UsageProbe::refresh()
     Wsl::runningDistros(this, [this](const QStringList &distros) {
         // A distro that has stopped keeps its last reading.
         const QStringList places = QStringList{QString()} + distros;
-        m_waiting = int(places.size()) * 3;
+        m_waiting = int(places.size()) * 5;
         for (const QString &distro : places) {
             askClaude(distro);
             askCodex(distro);
+            askAgy(distro);
+            askPi(distro);
             if (distro.isEmpty()) {
                 askOthers(distro, Logins::scan(QDir::homePath(), m_claudeFolders, m_codexFolders));
             } else {
@@ -232,4 +239,78 @@ void UsageProbe::askCodex(const QString &distro, const QString &folder)
     process->start();
     process->write(Usage::codexRequests());
     QTimer::singleShot(20'000, process, stop);
+}
+
+void UsageProbe::askAgy(const QString &distro)
+{
+    const QString key = "agy:" + distro;
+    const auto parse = [this, key, distro](const QByteArray &output) {
+        std::optional<UsageReading> reading = Usage::parseAgy(output, QDateTime::currentDateTime());
+        if (reading)
+            reading->place = place(distro);
+        finish(key, reading ? &*reading : nullptr);
+    };
+    if (!distro.isEmpty()) {
+        Wsl::run(distro, Usage::agyScript(), 40'000, this, parse);
+        return;
+    }
+    const QString tool = QStandardPaths::findExecutable("agy");
+    if (tool.isEmpty()) {
+        finish(key, nullptr);
+        return;
+    }
+    const auto environment = QProcessEnvironment::systemEnvironment();
+    runTool(tool, {"--help"}, environment, 5000, this, [this, tool, environment, parse](const QByteArray &help) {
+        if (Usage::agyHasUsage(help))
+            runTool(tool, Usage::agyArguments(), environment, 25'000, this, parse);
+        else
+            parse({});
+    }, QProcess::MergedChannels);
+}
+
+void UsageProbe::askPi(const QString &distro)
+{
+    const auto add = [this, distro](const QList<TokenTurn> &turns) {
+        m_pi.insert(distro, turns);
+        updatePi();
+        finish({}, nullptr);
+    };
+    if (!distro.isEmpty()) {
+        Wsl::run(distro, UsageHistory::piScript(Usage::piDays), 30'000, this,
+                 [add](const QByteArray &output) { add(UsageHistory::parseScan(output).pi); });
+        return;
+    }
+    QThreadPool::globalInstance()->start([self = QPointer(this), add, transcripts = m_transcripts, folder = QDir::homePath() + "/.pi/agent/sessions"] {
+        const QList<TokenTurn> turns = transcripts->read(folder, UsageHistory::Source::Pi, Usage::piDays);
+        QMetaObject::invokeMethod(qApp, [self, add, turns] {
+            if (self)
+                add(turns);
+        });
+    });
+}
+
+void UsageProbe::setPiBudget(const Usage::PiBudget &budget)
+{
+    m_piBudget = budget;
+    if (hasPi())
+        updatePi();
+}
+
+bool UsageProbe::hasPi() const
+{
+    return std::any_of(m_pi.cbegin(), m_pi.cend(), [](const QList<TokenTurn> &turns) { return !turns.isEmpty(); });
+}
+
+void UsageProbe::updatePi()
+{
+    QList<TokenTurn> all;
+    for (const QList<TokenTurn> &turns : m_pi)
+        all += turns;
+    const auto reading = Usage::piReading(UsageHistory::collapse(all), m_piBudget, QDateTime::currentDateTime(),
+                                          QLocale::system().firstDayOfWeek());
+    // Nothing spent, or no budget, is nothing to show.
+    if (reading)
+        m_readings.insert("pi", *reading);
+    else
+        m_readings.remove("pi");
 }

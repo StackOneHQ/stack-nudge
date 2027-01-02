@@ -144,6 +144,7 @@ qt_add_library(nudge_app STATIC
     app/terminalwindow.h
     app/toast.h
     app/tokenhistory.cpp app/tokenhistory.h
+    app/transcripts.cpp app/transcripts.h
     app/updater.cpp app/updater.h
     app/usageprobe.cpp app/usageprobe.h
     app/voiceengine.cpp app/voiceengine.h

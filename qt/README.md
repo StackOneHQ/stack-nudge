@@ -16,7 +16,8 @@ terminal, on the right tab in Windows Terminal; the Events (with history),
 Sessions, Usage and Settings pages; connecting agents from Settings; starting at
 login. Agents can run in Windows or in WSL.
 
-Usage also graphs tokens over the last day, and Sessions can start and resume
+Usage shows the limits of Claude Code, Codex and Antigravity, and what pi has
+used of a budget you set. It also graphs tokens over the last day, and Sessions can start and resume
 Claude Code, flag stalled sessions and warn when a context fills up. Outcomes
 shows what agents spent by ticket and branch, and how much of it shipped.
 
@@ -34,8 +35,7 @@ Cursor, Gemini, Antigravity and pi can be connected too. They say when they're
 done, and Gemini and Antigravity when they need approval, which you give in
 their own terminal. None of the four has been tried with the real agent yet.
 
-**Not yet:** the animated companion, extensions, MCP, and usage for Gemini,
-Antigravity and pi.
+**Not yet:** the animated companion, extensions, MCP, and usage for Gemini.
 
 ## Installing
 
@@ -190,6 +190,11 @@ its two arguments.
 | `R` | Refresh |
 | `P` | On the limits, pause or resume checking them |
 
+pi has no limits of its own, so its tokens are counted from its transcripts
+against a budget a day, and seven times that a week. Settings, under Usage, has
+one for models that cost money and one for local ones, once pi has been used.
+Going over stops nothing.
+
 | Key | On Outcomes |
 |-----|--------|
 | `→` / `←` | From the overview to the tickets, and back |
@@ -296,7 +301,7 @@ An empty distro means this computer everywhere, so a Mac or a Linux machine is
 Windows with no WSL.
 
 Sessions in WSL come from a short script run in each distro, and limits from
-`claude /usage` and `codex app-server`, run where you're signed in. Only distros
+`claude /usage`, `codex app-server` and `agy usage`, run where you're signed in. Only distros
 already running are asked, and sessions only while the panel or the widget is
 showing, so WSL can still shut down. StackNudge never reads a token.
 

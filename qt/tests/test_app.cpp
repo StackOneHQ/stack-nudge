@@ -605,7 +605,7 @@ private slots:
     void graphPanes()
     {
         QSignalSpy warnings(m_engine.get(), &QQmlEngine::warnings);
-        m_panel->tokenHistory()->showSample({{{QDateTime::currentDateTime(), "r", 1, 200, 3, 4}}, {}});
+        m_panel->tokenHistory()->showSample({{{QDateTime::currentDateTime(), "r", 1, 200, 3, 4}}, {}, {}});
         press(Qt::Key_3, Qt::ControlModifier);
         press(Qt::Key_Right);
         QVERIFY(m_panel->onGraph());

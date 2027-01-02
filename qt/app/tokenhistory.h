@@ -1,6 +1,6 @@
 #pragma once
 
-#include "usagehistory.h"
+#include "transcripts.h"
 
 #include <QElapsedTimer>
 #include <QHash>
@@ -30,18 +30,12 @@ signals:
     void updated();
 
 private:
-    // What has been read of a transcript so far. They only ever grow, and some
-    // reach a gigabyte.
-    struct File { qint64 read = 0; qint64 total = -1; QList<TokenTurn> turns; };
-    using Files = QHash<QString, File>;
-    static QList<TokenTurn> readNew(Files &files, const QString &folder, bool codex);
-
     void finish(const QString &place, const UsageHistory::Turns &turns);
 
     // A distro that has stopped keeps its last answer.
     QHash<QString, UsageHistory::Turns> m_places;
     // Only touched by the one reading thread there is at a time.
-    std::shared_ptr<Files> m_files = std::make_shared<Files>();
+    std::shared_ptr<Transcripts> m_transcripts = std::make_shared<Transcripts>();
     QElapsedTimer m_started;
     int m_lastSeconds = 0;
     int m_waiting = 0;
