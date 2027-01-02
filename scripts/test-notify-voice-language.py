@@ -77,8 +77,8 @@ def main():
                 "STACKNUDGE_VOICE_NAME": voice,
                 "WITH_STACKVOX": "yes" if with_stackvox else "no",
             }
-            posted_event = harness.posted_title("codex", {}, env, True, False, event, field="event")
-            actual = harness.posted_title("codex", {}, env, True, False, event, field="voice_language")
+            posted_event = harness.posted_title("codex", {}, env, False, event, field="event")
+            actual = harness.posted_title("codex", {}, env, False, event, field="voice_language")
             # Nothing posted at all would also read as "no language".
             ok = posted_event == event and actual == expected
             passed += ok
