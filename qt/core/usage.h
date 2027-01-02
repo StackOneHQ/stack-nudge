@@ -32,13 +32,15 @@ struct UsageReading
     QList<QuotaTier> tiers;
     QString problem;            // why there are no tiers
     QDateTime measuredAt;
+    QString login = {};         // which, when it isn't the usual one
 };
 
 // Everything here comes from the vendors' own command-line tools, run where
 // you're signed in. StackNudge never reads a token.
 namespace Usage {
 
-QByteArray claudeScript(bool withPlan);
+// `folder` is another login's, as Logins finds them; empty for the usual one.
+QByteArray claudeScript(bool withPlan, const QString &folder = {});
 UsageReading parseClaude(const QByteArray &output, const QDateTime &now);
 // The text of `claude /usage`.
 QList<QuotaTier> parseClaudeText(const QString &text, const QDateTime &now);
@@ -46,7 +48,7 @@ QList<QuotaTier> parseClaudeText(const QString &text, const QDateTime &now);
 QDateTime parseReset(const QString &text, const QDateTime &now);
 
 // Starts `codex app-server`, which answers JSON-RPC lines.
-QString codexCommand();
+QString codexCommand(const QString &folder = {});
 QByteArray codexRequests();
 // False until every answer is in `output`.
 bool parseCodex(const QByteArray &output, const QDateTime &now, UsageReading &reading);
@@ -56,6 +58,9 @@ bool parseCodex(const QByteArray &output, const QDateTime &now, UsageReading &re
 std::pair<const QuotaTier *, const QuotaTier *> shortAndLong(const UsageReading &reading);
 // "5h" or "7d"; empty when the window isn't known.
 QString shortWindow(const QuotaTier &tier);
+
+// "Claude", or "Claude · work" for another login.
+QString title(const UsageReading &reading);
 
 // One reading per account, for a login used in Windows and in WSL.
 QList<UsageReading> distinct(const QList<UsageReading> &readings);

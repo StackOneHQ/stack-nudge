@@ -28,6 +28,11 @@ find_tool() {
 }
 )SH";
 
+QByteArray exported(const QByteArray &name, const QString &folder)
+{
+    return folder.isEmpty() ? QByteArray() : name + "='" + folder.toUtf8().replace("'", "'\\''") + "'; export " + name + '\n';
+}
+
 QByteArray section(const QByteArray &output, const QByteArray &name)
 {
     const QByteArray header = '\x1e' + name + '\n';
@@ -106,10 +111,10 @@ QString QuotaTier::resetLabel(const QDateTime &now) const
 // `claude` too old to know it prints nothing, and is asked again without. Each
 // run leaves an empty session behind, so it happens in a folder of its own and
 // that one session file is removed.
-QByteArray Usage::claudeScript(bool withPlan)
+QByteArray Usage::claudeScript(bool withPlan, const QString &folder)
 {
-    return QByteArray(findTool) + R"SH(
-printf '\036config\n'; cat "$HOME/.claude.json" 2>/dev/null
+    return exported("CLAUDE_CONFIG_DIR", folder) + findTool + R"SH(
+printf '\036config\n'; cat "${CLAUDE_CONFIG_DIR:-$HOME}/.claude.json" 2>/dev/null
 find_tool claude || exit 0
 printf '\036found\nyes\n'
 dir=/tmp/stack-nudge-usage-$(id -u)
@@ -120,7 +125,7 @@ code=$?
 [ -n "$usage" ] || [ $code = 124 ] || usage=$(timeout 25 "$tool" --print --output-format json /usage < /dev/null 2>/dev/null)
 printf '\036usage\n%s\n' "$usage"
 id=$(printf '%s' "$usage" | sed -n 's/.*"session_id" *: *"\([0-9a-f-]*\)".*/\1/p' | head -n 1)
-saved="$HOME/.claude/projects/$(printf '%s' "$dir" | sed 's#[/.]#-#g')"
+saved="${CLAUDE_CONFIG_DIR:-$HOME/.claude}/projects/$(printf '%s' "$dir" | sed 's#[/.]#-#g')"
 [ -z "$id" ] || rm -f "${saved:?}/${id:?}.jsonl"
 )SH";
 }
@@ -202,9 +207,9 @@ QDateTime Usage::parseReset(const QString &text, const QDateTime &now)
 }
 
 // As one `sh -c` argument rather than on stdin, which is the server's.
-QString Usage::codexCommand()
+QString Usage::codexCommand(const QString &folder)
 {
-    return QString::fromLatin1(findTool) + "find_tool codex || exit 3\nexec \"$tool\" app-server 2>/dev/null\n";
+    return QString::fromUtf8(exported("CODEX_HOME", folder)) + QLatin1String(findTool) + "find_tool codex || exit 3\nexec \"$tool\" app-server 2>/dev/null\n";
 }
 
 // The limits are asked for twice, because versions disagree on whether that
@@ -255,6 +260,12 @@ bool Usage::parseCodex(const QByteArray &output, const QDateTime &now, UsageRead
         : error.contains("401") ? "Codex's sign-in has expired. Run `codex login`."
                                 : "Codex gave no limits for this login.";
     return true;
+}
+
+QString Usage::title(const UsageReading &reading)
+{
+    const QString agent = reading.agent == "codex" ? "Codex" : "Claude";
+    return reading.login.isEmpty() ? agent : agent + QStringLiteral(" \u00B7 ") + reading.login;
 }
 
 QList<UsageReading> Usage::distinct(const QList<UsageReading> &readings)

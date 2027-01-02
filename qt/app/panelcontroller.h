@@ -246,6 +246,7 @@ private:
     void speak(const QString &name, bool permission);
     bool speaks() const;
     bool hasVoice() const;
+    void refreshUsage();
     // Anything but a phrase may have file names and the like in it.
     void sayAloud(const QString &text, bool isPhrase);
     void stopSpeaking();

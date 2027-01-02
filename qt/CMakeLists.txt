@@ -30,6 +30,7 @@ qt_add_library(nudge_core STATIC
     core/hooksetup.cpp core/hooksetup.h
     core/keyactions.cpp core/keyactions.h
     core/kokorovoices.cpp core/kokorovoices.h
+    core/logins.cpp core/logins.h
     core/nudgeevent.cpp core/nudgeevent.h
     core/eventserver.cpp core/eventserver.h
     core/outcomes.cpp core/outcomes.h

@@ -249,6 +249,13 @@ Sessions in WSL come from a short script run in each distro, and limits from
 already running are asked, and sessions only while the panel or the widget is
 showing, so WSL can still shut down. StackNudge never reads a token.
 
+Claude Code and Codex keep another login in a folder of its own, set with
+`CLAUDE_CONFIG_DIR` or `CODEX_HOME`. Each gets its own row on Usage, asked at
+most every five minutes. They're found up to two levels under your home folder
+and, in WSL, from what's running; list any others, separated by commas, in
+`STACKNUDGE_CLAUDE_CONFIG_DIRS` and `STACKNUDGE_CODEX_HOMES` in the config. The
+token graphs and Sessions' context sizes only cover the usual folders so far.
+
 Windows can't tell which tab a WSL session is in, so opening one writes a unique
 title to its terminal for a moment, finds the tab showing it and puts the old
 title back.

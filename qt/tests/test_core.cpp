@@ -9,6 +9,7 @@
 #include "hooksetup.h"
 #include "keyactions.h"
 #include "kokorovoices.h"
+#include "logins.h"
 #include "outcomes.h"
 #include "panelplacement.h"
 #include "phrases.h"
@@ -569,6 +570,30 @@ private slots:
             QVERIFY(connected(bad, "claude-code", program).isEmpty());
         }
         QCOMPARE(windowsProgram("C:\\a b\\stack-nudge-hook.exe"), QString("\"C:/a b/stack-nudge-hook.exe\""));
+    }
+
+    void otherLogins()
+    {
+        QTemporaryDir home;
+        for (const char *file : {".claude.json", ".claude-work/.claude.json", "accounts/me/.claude.json", ".codex/auth.json",
+                                 ".codex/version.json", "work/.codex/auth.json", "work/.codex/version.json",
+                                 ".pi/agent/auth.json", "a/b/c/.claude.json", "a/b/d/.claude.json"}) {
+            const QString path = home.filePath(file);
+            QDir().mkpath(QFileInfo(path).path());
+            QFile made(path);
+            QVERIFY(made.open(QIODevice::WriteOnly));
+        }
+        QStringList found;
+        for (const Logins::Login &login : Logins::scan(home.path(), "~/a/b/c, ~/.claude, relative, ~/nowhere", ""))
+            found.append(login.agent + u' ' + Logins::label(login));
+        QCOMPARE(found, (QStringList{"claude c", "claude work", "claude me", "codex work"}));
+
+        const QByteArray script = Logins::script("~/it's", "");
+        QVERIFY(script.contains("listed claude .claude.json '~/it'\\''s'\n"));
+        QCOMPARE(Logins::parse("claude\t/h/.claude-x\nclaude\t/h/.claude-x\n\ncodex\t/h/y\n").size(), 2);
+        QVERIFY(Usage::claudeScript(false, "/h/a b").startsWith("CLAUDE_CONFIG_DIR='/h/a b'; export CLAUDE_CONFIG_DIR\n"));
+        QVERIFY(Usage::codexCommand("/h/y").startsWith("CODEX_HOME='/h/y'; export CODEX_HOME\n"));
+        QVERIFY(!Usage::claudeScript(false).contains("export"));
     }
 
     void hooksForTheOtherAgents()

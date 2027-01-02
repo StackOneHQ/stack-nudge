@@ -1,5 +1,6 @@
 #pragma once
 
+#include "logins.h"
 #include "usage.h"
 
 #include <QHash>
@@ -8,7 +9,7 @@
 #include <functional>
 
 // Asks every signed-in Claude Code and Codex, in Windows and in running WSL
-// distros, what it has used.
+// distros, what it has used: each login, when there's more than one.
 class UsageProbe : public QObject
 {
     Q_OBJECT
@@ -16,6 +17,8 @@ class UsageProbe : public QObject
 public:
     using QObject::QObject;
 
+    // Folders to ask about as well, as they are in the config.
+    void setFolders(const QString &claude, const QString &codex) { m_claudeFolders = claude; m_codexFolders = codex; }
     void refresh();
     bool isBusy() const { return m_waiting > 0; }
     bool hasAnswered() const { return m_answered; }
@@ -26,10 +29,15 @@ signals:
     void updated();
 
 private:
-    void askClaude(const QString &distro);
-    void askCodex(const QString &distro);
+    void askOthers(const QString &distro, const QList<Logins::Login> &logins);
+    // `folder` is empty for the usual login.
+    void askClaude(const QString &distro, const QString &folder = {});
+    void askCodex(const QString &distro, const QString &folder = {});
     void finish(const QString &key, const UsageReading *reading);
 
+    QString m_claudeFolders;
+    QString m_codexFolders;
+    QHash<QString, QDateTime> m_askedAt;    // the other logins
     int m_waiting = 0;
     bool m_answered = false;
     QMap<QString, UsageReading> m_readings;

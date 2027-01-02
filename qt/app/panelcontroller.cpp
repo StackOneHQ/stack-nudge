@@ -1264,7 +1264,7 @@ void PanelController::performOnUsage(Action action)
             m_lastTokens = {};
         } else {
             m_lastUsage = QDateTime::currentDateTime();
-            m_usage.refresh();
+            refreshUsage();
         }
         break;
     default: return;
@@ -1710,11 +1710,17 @@ QVariantList PanelController::usage() const
         }
         const bool stale = reading.measuredAt.secsTo(now) > 120;
         cards.append(QVariantMap{
-            {"title", reading.agent == "codex" ? "Codex" : "Claude"}, {"plan", capitalized(reading.plan)},
+            {"title", Usage::title(reading)}, {"plan", capitalized(reading.plan)},
             {"account", reading.account}, {"problem", reading.problem}, {"tiers", tiers},
             {"age", stale ? EventStore::ageLabel(reading.measuredAt, now) : QString()}});
     }
     return cards;
+}
+
+void PanelController::refreshUsage()
+{
+    m_usage.setFolders(m_config.text("STACKNUDGE_CLAUDE_CONFIG_DIRS"), m_config.text("STACKNUDGE_CODEX_HOMES"));
+    m_usage.refresh();
 }
 
 QString PanelController::usageNote() const
@@ -1746,7 +1752,7 @@ void PanelController::checkQuotas()
             if (last.size() == 2 && std::abs(last[0].toLongLong() - period) <= 1 && last[1].toInt() >= threshold)
                 continue;
             m_state.setValue(key, QStringList{QString::number(period), QString::number(threshold)});
-            alert(tr("%1 \u00B7 %2 at %3%").arg(reading.agent == "codex" ? "Codex" : "Claude", tier.name).arg(qRound(tier.used)),
+            alert(tr("%1 \u00B7 %2 at %3%").arg(Usage::title(reading), tier.name).arg(qRound(tier.used)),
                   tier.resetsAt.isValid() ? tr("Resets ") + tier.resetLabel(now) : QString());
         }
     }
@@ -1806,7 +1812,7 @@ void PanelController::tick()
     const int pollSeconds = visible && m_page == Page::Usage ? 60 : m_settings.choice("STACKNUDGE_USAGE_POLL_MIN") * 60;
     if (m_settings.flag("STACKNUDGE_QUOTA_TRACKING") && due(m_lastUsage, pollSeconds)) {
         m_lastUsage = now;
-        m_usage.refresh();
+        refreshUsage();
     }
     if (now.time().second() % 5 == 0) {
         if (visible)
