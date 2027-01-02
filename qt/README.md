@@ -1,7 +1,8 @@
-# StackNudge for Windows (Qt)
+# StackNudge in Qt
 
-An early Windows version of the panel, in C++ and Qt 6. The macOS app in
-`panel/` is unaffected and shares no code with it.
+The panel in C++ and Qt 6, to become the one app for Windows, macOS and Linux.
+It only runs on Windows so far. Until it does everything the macOS app in
+`panel/` does, that one carries on; they share no code.
 
 **Works today:** tray icon, notifications and reminders, a global hotkey;
 approving and denying Claude Code and Codex prompts; jumping to an agent's

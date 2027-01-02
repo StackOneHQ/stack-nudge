@@ -108,6 +108,33 @@ jobs:
       - name: install.sh hook wiring tests
         run: python3 scripts/test-hook-wiring.py
 
+  # The half of qt/ with no UI or platform calls, ahead of the app itself
+  # running there.
+  qt-core:
+    name: qt core tests (${{ matrix.name }})
+    runs-on: ${{ matrix.runner }}
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { name: macos, runner: macos-15, host: mac, arch: clang_64, archives: qtbase }
+          - { name: linux, runner: ubuntu-24.04, host: linux, arch: linux_gcc_64, archives: qtbase icu }
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v6
+
+      - name: Fetch Qt
+        run: |
+          python3 -m venv "$RUNNER_TEMP/venv"
+          "$RUNNER_TEMP/venv/bin/pip" install aqtinstall==3.3.0
+          "$RUNNER_TEMP/venv/bin/python" -m aqt install-qt ${{ matrix.host }} desktop 6.8.3 ${{ matrix.arch }} \
+            -O "$RUNNER_TEMP/Qt" --archives ${{ matrix.archives }}
+
+      - name: Build and test
+        run: |
+          cmake -S qt -B "$RUNNER_TEMP/build" -DCMAKE_BUILD_TYPE=Release -DCMAKE_PREFIX_PATH="$(echo "$RUNNER_TEMP"/Qt/6.8.3/*)"
+          cmake --build "$RUNNER_TEMP/build" --parallel
+          ctest --test-dir "$RUNNER_TEMP/build" --output-on-failure
+
   build-windows:
     name: windows build and tests
     runs-on: windows-2022

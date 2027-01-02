@@ -4,7 +4,10 @@ project(StackNudge VERSION 2.16.0 LANGUAGES CXX) # x-release-please-version
 set(CMAKE_CXX_STANDARD 20)
 set(CMAKE_CXX_STANDARD_REQUIRED ON)
 
-find_package(Qt6 6.5 REQUIRED COMPONENTS Core Network Gui Qml Quick Widgets Test)
+find_package(Qt6 6.5 REQUIRED COMPONENTS Core Network Test)
+if(WIN32)
+    find_package(Qt6 6.5 REQUIRED COMPONENTS Gui Qml Quick Widgets)
+endif()
 qt_standard_project_setup(REQUIRES 6.5)
 if(QT_KNOWN_POLICY_QTP0004)
     qt_policy(SET QTP0004 NEW)
@@ -17,7 +20,8 @@ else()
     add_compile_options(-Wall -Wextra)
 endif()
 
-# Portable: no UI and no Windows calls, so it builds and tests anywhere.
+# Portable: no UI and no Windows calls. CI builds and tests it on macOS and
+# Linux too, where the app itself doesn't run yet.
 qt_add_library(nudge_core STATIC
     core/agentquestion.cpp core/agentquestion.h
     core/agentsession.cpp core/agentsession.h

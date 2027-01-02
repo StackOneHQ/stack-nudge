@@ -11,7 +11,7 @@ EventServer::EventServer(QObject *parent) : QObject(parent)
 QString EventServer::pipeName()
 {
     const QString override = qEnvironmentVariable("STACKNUDGE_PIPE");
-    return override.isEmpty() ? QStringLiteral("stack-nudge-panel-") + qEnvironmentVariable("USERNAME") : override;
+    return override.isEmpty() ? QStringLiteral("stack-nudge-panel-") + qEnvironmentVariable("USERNAME", qEnvironmentVariable("USER")) : override;
 }
 
 bool EventServer::listen(const QString &name)
