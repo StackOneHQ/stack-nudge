@@ -7,7 +7,7 @@ they share no code.
 | | |
 |-|-|
 | Windows | In use, and everything below is about it unless it says otherwise |
-| macOS | Opens, runs and notifies on a Mac. Voices and opening tabs haven't been tried on one |
+| macOS | Runs, notifies and opens an agent's tab in iTerm2. Voices and Terminal's tabs haven't been tried |
 | Linux | Works, except for the gaps [below](#on-linux). Tried with real terminals on X11, sway and KDE's Wayland, not yet on somebody's own desktop |
 
 **Works today:** tray icon, notifications and reminders, a global hotkey;
@@ -88,6 +88,10 @@ On macOS and Linux, with [Qt](https://www.qt.io) from anywhere:
 cmake -S qt -B build -DCMAKE_PREFIX_PATH=<Qt>/6.8.3/<macos or gcc_64>
 cmake --build build --parallel 4 && ctest --test-dir build
 ```
+
+With Xcode 26, linking Qt 6.8 stops at `framework 'AGL' not found`, which its SDK
+no longer has. Nothing here uses it, so give the first command another in its place:
+`-DWrapOpenGL_AGL="$(xcrun --show-sdk-path)/System/Library/Frameworks/OpenGL.framework"`.
 
 On a Mac that makes `StackNudgeQt.app`, and `qt/package-macos.sh` puts Qt inside
 it so that it runs on others. CI attaches one to each pull request that changes

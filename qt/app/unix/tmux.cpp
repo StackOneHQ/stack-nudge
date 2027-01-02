@@ -1,5 +1,6 @@
 #include "tmux.h"
 
+#include <QHash>
 #include <QProcess>
 #include <QStandardPaths>
 
@@ -29,19 +30,25 @@ std::optional<Tmux::Pane> Tmux::find(const QString &socket, const QString &tty)
 {
     if (tty.isEmpty())
         return {};
-    const QByteArray listing = run(socket, {"list-panes", "-a", "-F", "P #{pane_tty} #{pane_id} #{session_id} #{window_active}#{pane_active}", ";",
+    const QByteArray listing = run(socket, {"list-panes", "-a", "-F", "P #{pane_tty} #{pane_id} #{session_id} #{window_id} #{window_active}#{pane_active}", ";",
                                             "list-clients", "-F", "C #{client_tty} #{client_pid} #{session_id} #{client_control_mode} #{client_activity}"});
     std::optional<Pane> pane;
+    // Sessions can share a window, each with a current one of its own.
+    QHash<QByteArray, bool> isCurrentIn;
     QByteArray session;
+    QByteArray window;
     qint64 latest = -1;
     for (const QByteArray &line : listing.split('\n')) {
         const QList<QByteArray> fields = line.split(' ');
-        if (fields.size() == 5 && fields[0] == "P" && QString::fromUtf8(fields[1]) == tty) {
-            // A window can be in two sessions; either will do.
-            pane = Pane{QString::fromUtf8(fields[2]), fields[4] == "11", {}};
-            session = fields[3];
+        if (fields.size() == 6 && fields[0] == "P" && QString::fromUtf8(fields[1]) == tty) {
+            if (!pane) {
+                pane = Pane{QString::fromUtf8(fields[2]), {}, false, {}};
+                session = fields[3];
+                window = fields[4];
+            }
+            isCurrentIn[fields[3]] |= fields[5] == "11";
         } else if (fields.size() == 6 && fields[0] == "C" && pane) {
-            const Client client{fields[2].toUInt(), QString::fromUtf8(fields[1]), fields[4] == "1", fields[3] != session};
+            const Client client{fields[2].toUInt(), QString::fromUtf8(fields[1]), fields[4] == "1", !isCurrentIn.contains(fields[3])};
             // One that draws its panes itself can't be turned to another session.
             if (client.isElsewhere && client.isControl)
                 continue;
@@ -51,18 +58,22 @@ std::optional<Tmux::Pane> Tmux::find(const QString &socket, const QString &tty)
             if (isNearer || (!isFurther && used > latest)) {
                 pane->client = client;
                 latest = used;
+                if (!client.isElsewhere)
+                    session = fields[3];
             }
         }
     }
-    if (pane && (!pane->client || pane->client->isElsewhere))
-        pane->isShowing = false;
+    if (pane) {
+        pane->window = QString::fromUtf8(session + ':' + window);
+        pane->isShowing = pane->client && !pane->client->isElsewhere && isCurrentIn.value(session);
+    }
     return pane;
 }
 
 void Tmux::show(const QString &socket, const Pane &pane)
 {
-    QStringList arguments{"select-window", "-t", pane.id, ";", "select-pane", "-t", pane.id};
+    QStringList arguments{"select-window", "-t", pane.window, ";", "select-pane", "-t", pane.id};
     if (pane.client && pane.client->isElsewhere)
-        arguments << ";" << "switch-client" << "-c" << pane.client->tty << "-t" << pane.id;
+        arguments << ";" << "switch-client" << "-c" << pane.client->tty << "-t" << pane.window;
     run(socket, arguments);
 }

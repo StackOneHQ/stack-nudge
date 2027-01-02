@@ -16,7 +16,8 @@
 namespace {
 
 // Terminal and iTerm can say which tab has a tty. The tty reaches a script as
-// an argument, never as part of it.
+// an argument, never as part of it. The window comes last, as they're numbered
+// from the front and moving one changes which the others are.
 constexpr char selectInTerminal[] = R"(
 on run argv
     tell application "Terminal"
@@ -44,9 +45,9 @@ on run argv
                 repeat with s in sessions of t
                     try
                         if tty of s is (item 1 of argv) then
-                            select w
-                            tell t to select
                             tell s to select
+                            tell t to select
+                            select w
                             activate
                             return "found"
                         end if
@@ -58,27 +59,31 @@ on run argv
 end run)";
 
 // With `tmux -CC` iTerm shows each pane as a session of its own, which has a pane
-// number and no tty. The one tmux was started in is its "gateway".
+// number and no tty. The one tmux was started in is its "gateway". Another
+// server's pane can have the same number, and then it could be either.
 constexpr char selectPaneInITerm[] = R"(
 on run argv
     tell application "iTerm2"
+        set matches to {}
         repeat with w in windows
             repeat with t in tabs of w
                 repeat with s in sessions of t
                     try
                         tell s to set pane to (get variable named "tmuxWindowPane") as text
                         tell s to set role to (get variable named "tmuxRole") as text
-                        if pane is (item 1 of argv) and role is not "gateway" then
-                            select w
-                            tell t to select
-                            tell s to select
-                            activate
-                            return "found"
-                        end if
+                        if pane is (item 1 of argv) and role is not "gateway" then set end of matches to {w, t, s}
                     end try
                 end repeat
             end repeat
         end repeat
+        if (count of matches) is 1 then
+            set {w, t, s} to item 1 of matches
+            tell s to select
+            tell t to select
+            select w
+            activate
+            return "found"
+        end if
     end tell
 end run)";
 

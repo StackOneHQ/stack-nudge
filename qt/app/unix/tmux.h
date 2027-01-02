@@ -21,6 +21,7 @@ struct Client
 struct Pane
 {
     QString id;                 // "%4"
+    QString window;             // "$1:@3", in the session its client is showing
     bool isShowing = false;
     std::optional<Client> client;   // the one last used
 };

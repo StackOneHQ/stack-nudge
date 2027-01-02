@@ -30,6 +30,7 @@
 #include <pty.h>
 #endif
 #ifndef Q_OS_WIN
+#include "processchain.h"
 #include "tmux.h"
 #include <csignal>
 #include <sys/wait.h>
@@ -464,7 +465,8 @@ private slots:
         QCOMPARE(found.agent, QString("claude"));
         QCOMPARE(QFileInfo(found.path).canonicalFilePath(), QFileInfo(folder.path()).canonicalFilePath());
         QCOMPARE(found.tty, QString::fromLocal8Bit(ptsname(terminal)));
-        QVERIFY(found.tmux.isEmpty());
+        // The tests may be running in tmux themselves.
+        QCOMPARE(found.tmux, findTerminalProcesses(0).tmux);
         scanner.stop(found);
         int status = 0;
         bool ended = false;
@@ -531,6 +533,19 @@ private slots:
         QVERIFY(pane && pane->client && pane->client->isElsewhere && !pane->isShowing);
         Tmux::show(found.tmux, *pane);
         QVERIFY(Tmux::find(found.tmux, found.tty)->isShowing);
+
+        // Sessions that share its window each have a current one, and only the
+        // client's counts. The pane is listed under both, in order of name.
+        for (const QString &name : {"a-shared", "z-shared"}) {
+            tmux({"new-session", "-d", "-s", name, "-t", "work"});
+            tmux({"switch-client", "-c", pane->client->tty, "-t", name});
+            tmux({"select-window", "-t", name + ":0"});
+            pane = Tmux::find(found.tmux, found.tty);
+            QVERIFY(pane && pane->client && !pane->client->isElsewhere && !pane->isShowing);
+            Tmux::show(found.tmux, *pane);
+            QVERIFY(Tmux::find(found.tmux, found.tty)->isShowing);
+            QCOMPARE(tmux({"display-message", "-p", "-t", name + ":", "#{pane_id}"}), pane->id);
+        }
         tmux({"kill-server"});
         ::close(terminal);
         waitpid(client, nullptr, 0);
