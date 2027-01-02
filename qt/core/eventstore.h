@@ -1,5 +1,6 @@
 #pragma once
 
+#include "eventfilter.h"
 #include "eventlog.h"
 #include "nudgeevent.h"
 
@@ -16,12 +17,14 @@ class EventStore : public QAbstractListModel
     Q_OBJECT
     Q_PROPERTY(int selectedIndex READ selectedIndex WRITE setSelectedIndex NOTIFY selectionChanged)
     Q_PROPERTY(int count READ count NOTIFY eventsChanged)
+    // How many rows the filter leaves.
+    Q_PROPERTY(int shownCount READ shownCount NOTIFY eventsChanged)
     Q_PROPERTY(int pendingCount READ pendingCount NOTIFY eventsChanged)
 
 public:
     enum Role { KindRole = Qt::UserRole + 1, TitleRole, MessageRole, ProjectRole, AgeRole,
                 BlockingRole, QuestionRole, UnreadRole, SnoozedRole,
-                SourceRole, TagRole, SeverityRole, MembersRole, ExpandedRole };
+                SourceRole, TagRole, SeverityRole, MembersRole, ExpandedRole, ShownRole };
 
     static constexpr int maxTotal = 100;
     // Each feed has its own allowance, so a busy week of pull requests can't
@@ -36,6 +39,7 @@ public:
     QHash<int, QByteArray> roleNames() const override;
 
     int count() const { return int(m_events.size()); }
+    int shownCount() const;
     int pendingCount() const;
     int selectedIndex() const;
     void setSelectedIndex(int index);
@@ -62,6 +66,9 @@ public:
     void refreshAges();
     const QList<NudgeEvent> &events() const { return m_events; }
 
+    const EventFilter &filter() const { return m_filter; }
+    void setFilter(const EventFilter &filter);
+
     void setMaxPerSession(int count);
     // What to call an event's session in its row, instead of its folder.
     void setNamer(std::function<QString(const NudgeEvent &)> namer) { m_namer = std::move(namer); }
@@ -80,6 +87,9 @@ signals:
 private:
     int indexOf(const QUuid &id) const;
     void removeAt(int row);
+    // The first row showing, or none: a hidden one is never selected, since
+    // keys act on the selection.
+    void selectFirst();
     void prune();
     void rowChanged(int row);
     std::optional<NudgeEvent> takeEarlier(const NudgeEvent &event);
@@ -87,6 +97,7 @@ private:
     QList<NudgeEvent> m_events;
     QUuid m_selected;
     QSet<QUuid> m_expanded;
+    EventFilter m_filter;
     int m_maxPerSession = 5;
     std::function<QString(const NudgeEvent &)> m_namer;
 };

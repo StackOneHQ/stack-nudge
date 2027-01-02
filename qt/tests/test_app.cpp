@@ -284,6 +284,47 @@ private slots:
         QVERIFY(SecretStore(secret).read().isEmpty());
     }
 
+    void chipsTakeTheKeys()
+    {
+        QSignalSpy warnings(m_engine.get(), &QQmlEngine::warnings);
+        addEvent("done", false);
+        press(Qt::Key_F);
+        QCOMPARE(m_panel->filterIndex(), -1);   // nothing to choose between
+        m_panel->store()->append(*NudgeEvent::parse(R"({"agent":"GitHub","event":"other","source":"github","tag":"ci","title":"CI","message":"Failing"})"));
+        addEvent("prompt", true);
+        QCOMPARE(m_panel->filterChips().size(), 3);
+        press(Qt::Key_F);
+        QCOMPARE(m_panel->filterIndex(), 0);
+        press(Qt::Key_Return);                  // None, and not an answer
+        QCOMPARE(m_panel->store()->count(), 3);
+        QCOMPARE(m_panel->store()->shownCount(), 1);
+        press(Qt::Key_Backspace);
+        QCOMPARE(m_panel->store()->count(), 3);
+        press(Qt::Key_Right);
+        press(Qt::Key_Right);
+        press(Qt::Key_Right);
+        QCOMPARE(m_panel->filterIndex(), 2);
+        press(Qt::Key_Return, Qt::ShiftModifier);
+        QCOMPARE(m_panel->store()->shownCount(), 2);
+        press(Qt::Key_Down);
+        QCOMPARE(m_panel->filterIndex(), -1);
+        press(Qt::Key_F);
+        press(Qt::Key_2, Qt::ControlModifier);
+        press(Qt::Key_1, Qt::ControlModifier);
+        QCOMPARE(m_panel->filterIndex(), -1);
+        QCOMPARE(warnings.count(), 0);
+    }
+
+    void accentFollowsSettings()
+    {
+        const QColor before = m_panel->accent();
+        press(Qt::Key_Comma, Qt::ControlModifier);
+        m_panel->settings()->openCategory("Appearance");
+        press(Qt::Key_Space);
+        press(Qt::Key_Right);
+        QVERIFY(m_panel->accent() != before);
+    }
+
     void updateMenu()
     {
         press(Qt::Key_Comma, Qt::ControlModifier);
@@ -399,7 +440,7 @@ private slots:
         press(Qt::Key_Comma, Qt::ControlModifier);
         press(Qt::Key_Down);
         press(Qt::Key_Right);
-        for (int i = 0; i < 3; ++i)
+        for (int i = 0; i < 4; ++i)
             press(Qt::Key_Down);
         press(Qt::Key_Return);
         QCOMPARE(m_panel->pageName(), QString("phrases"));

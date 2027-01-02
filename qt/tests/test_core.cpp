@@ -1060,6 +1060,55 @@ git rev-parse main~1; git branch -qD gone
         QVERIFY(!Outcomes::parseCapture(run(Outcomes::captureScript(dir.path(), "claude", {}))));
     }
 
+    void filterNeverHidesAPrompt()
+    {
+        const auto event = [](const char *kind, const char *source, const char *tag) {
+            return *NudgeEvent::parse(QByteArray(R"({"agent":"x","title":"t","event":")") + kind + R"(","source":")" + source
+                                      + R"(","tag":")" + tag + R"(","message":")" + tag + kind + "\"}");
+        };
+        EventStore store;
+        store.append(event("stop", "", ""));
+        store.append(event("permission", "", ""));
+        store.append(event("other", "github", "review-request"));
+        store.append(event("other", "github", "ci"));
+        const QStringList keys = EventFilter::keysIn(store.events());
+        QCOMPARE(keys, (QStringList{"agent:done", "ci", "review-request"}));
+        QCOMPARE(EventFilter::labelOf("ci"), QString("CI"));
+        QCOMPARE(EventFilter::labelOf("review-request"), QString("Review request"));
+
+        store.setSelectedIndex(0);
+        EventFilter filter;
+        filter.toggleAll(keys);
+        store.setFilter(filter);
+        QCOMPARE(store.shownCount(), 1);
+        QCOMPARE(store.selected()->kind, NudgeEvent::Kind::Permission);
+        store.moveSelection(1);
+        store.moveSelection(-5);
+        QCOMPARE(store.selected()->kind, NudgeEvent::Kind::Permission);
+        // Nothing showing means nothing for a key to act on, whatever arrives.
+        store.remove(store.selected()->id);
+        QVERIFY(!store.selected());
+        NudgeEvent late = event("stop", "", "");
+        late.message = "later";
+        store.append(late);
+        QVERIFY(!store.selected());
+
+        filter.showOnly("agent:done", keys);
+        store.setFilter(filter);
+        QCOMPARE(store.selected()->message, QString("later"));
+        store.moveSelection(1'000'000);
+        QCOMPARE(store.selectedIndex(), store.count() - 1);
+        filter.toggleAll(keys);
+        QVERIFY(filter.showsAll(keys));
+
+        using enum Keys::Action;
+        QCOMPARE(Keys::events(Qt::Key_F, Qt::NoModifier, false), FocusChips);
+        QCOMPARE(Keys::chips(Qt::Key_Return, Qt::ShiftModifier, false), OnlyChip);
+        QCOMPARE(Keys::chips(Qt::Key_Space, Qt::NoModifier, true), Swallow);
+        for (const int key : {Qt::Key_Backspace, Qt::Key_O, Qt::Key_C, Qt::Key_S})
+            QCOMPARE(Keys::chips(key, Qt::NoModifier, false), Swallow);
+    }
+
     void readsSlackSetup()
     {
         QCOMPARE(Slack::readSetup(" xoxb-123-abc\n").token, QString("xoxb-123-abc"));

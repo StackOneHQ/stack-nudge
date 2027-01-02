@@ -1,9 +1,11 @@
 // Drives the real hook executable against a server on a throwaway pipe.
 
+#include "config.h"
 #include "eventserver.h"
 
 #include <QElapsedTimer>
 #include <QProcess>
+#include <QTemporaryDir>
 #include <QTest>
 
 static QString hookPath;
@@ -60,6 +62,29 @@ private slots:
             QVERIFY(out.isEmpty());
         else
             QVERIFY2(out.contains(expected), out);
+    }
+
+    void subagentsCanBeLeftOut()
+    {
+        QTemporaryDir home;
+        qputenv("STACKNUDGE_HOME", home.path().toUtf8());
+        const QByteArray asks = R"({"tool_name":"AskUserQuestion","agent_id":"a1","agent_type":"Explore"})";
+        QProcess shown;
+        start(shown, QStringLiteral("permission"), asks);
+        QTRY_COMPARE(shown.state(), QProcess::NotRunning);
+        QTRY_COMPARE(m_received.size(), 1);
+        QVERIFY(m_received[0].title.contains("Explore"));
+
+        Config::load(home.filePath("config")).set("STACKNUDGE_SUBAGENT_NUDGES", "off");
+        QProcess left;
+        start(left, QStringLiteral("permission"), asks);
+        QTRY_COMPARE(left.state(), QProcess::NotRunning);
+        QProcess own;
+        start(own, QStringLiteral("stop"), "{}");
+        QTRY_COMPARE(own.state(), QProcess::NotRunning);
+        QTRY_COMPARE(m_received.size(), 2);
+        QCOMPARE(m_received[1].kind, NudgeEvent::Kind::Stop);
+        qunsetenv("STACKNUDGE_HOME");
     }
 
     void stopAndQuestionsDontWait()

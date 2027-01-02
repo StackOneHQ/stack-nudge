@@ -23,8 +23,8 @@ closed.
 
 Slack can message you when you're away from the computer.
 
-**Not yet:** the animated companion, filters on Events, reading a selection
-aloud, extensions and MCP.
+**Not yet:** the animated companion, extensions, MCP, and agents other than Claude
+Code and Codex.
 
 ## Installing
 
@@ -118,6 +118,7 @@ its two arguments.
 | `S` / `⇧S` | Snooze a waiting prompt for 5 / 15 minutes |
 | `U` / `A` | Toggle read; mark all read |
 | `M` | Mute, or resume |
+| `F` | The chips above the list, one for each kind of event. `← →` move, `Space` or `⏎` shows or hides a kind, `⇧⏎` shows only that one, `F` or `↓` goes back. Prompts always show |
 | `H` | History. There, type or `/` to search, `⏎` opens the session if it's running, or the link, `←` goes back |
 | `Space` / `→` / `←` | Show or hide the comments behind a pull request's row |
 | `C` | Clear everything that isn't from an agent; `C` again confirms, any other key backs out |
@@ -200,11 +201,20 @@ opens the page above. They come from `phrases/`, in the language of the voice,
 and your changes are in `phrases.user.json`, in the macOS app's format. That
 app's own voices, from stackvox, don't run on Windows.
 
+`Ctrl+Alt+S` reads aloud what's selected in the app you're in, and again stops it;
+**Settings → Voice** changes the shortcut. Where an app won't say what's selected,
+it's copied, and the text that was on the clipboard put back. That isn't done in
+terminals and editors, where `Ctrl+C` with nothing selected would stop what's
+running.
+
 In Settings, `→` or `⏎` opens a category and `←` leaves
 it; `⏎` or `Space` changes a row, and on a value starts choosing, when `←`
 and `→` step through it.
 
 Clicking an event or a notification opens the terminal. It never approves.
+
+`STACKNUDGE_SUBAGENT_NUDGES=off` in the config leaves out prompts from subagents,
+which then only show in the agent's own terminal.
 
 Settings are kept in `%USERPROFILE%\.stack-nudge\config`, in the macOS app's
 format, next to the history (`events.jsonl`), session names

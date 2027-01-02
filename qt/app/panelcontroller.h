@@ -19,6 +19,7 @@
 #include "updater.h"
 #include "usageprobe.h"
 
+#include <QColor>
 #include <QObject>
 #include <QPointer>
 #include <QQuickWindow>
@@ -27,6 +28,8 @@
 #include <QTimer>
 
 #include <optional>
+
+class QMenu;
 
 // Owns the stores, the panel window and the tray icon, and turns keys, clicks
 // and hook traffic into actions on them.
@@ -63,6 +66,10 @@ class PanelController : public QObject
     Q_PROPERTY(QVariantList phrases READ phrases NOTIFY phrasesChanged)
     Q_PROPERTY(int phraseIndex READ phraseIndex NOTIFY phraseIndexChanged)
     Q_PROPERTY(QString phraseHelp READ phraseHelp NOTIFY phraseIndexChanged)
+    // The chips over Events, All or None first. Empty until there's a choice.
+    Q_PROPERTY(QVariantList filterChips READ filterChips NOTIFY filterChanged)
+    Q_PROPERTY(int filterIndex READ filterIndex NOTIFY filterIndexChanged)
+    Q_PROPERTY(QColor accent READ accent NOTIFY accentChanged)
     Q_PROPERTY(QVariantMap widget READ widget NOTIFY widgetChanged)
     Q_PROPERTY(bool menuOpen READ isMenuOpen NOTIFY menuChanged)
     Q_PROPERTY(QString menuTitle READ menuTitle NOTIFY menuChanged)
@@ -112,6 +119,9 @@ public:
     QVariantList phrases() const;
     int phraseIndex() const { return m_phraseIndex; }
     QString phraseHelp() const;
+    QVariantList filterChips() const;
+    int filterIndex() const;
+    QColor accent() const;
     QVariantMap widget() const;
     bool isMenuOpen() const { return !m_menuTitle.isEmpty(); }
     QString menuTitle() const { return m_menuTitle; }
@@ -131,6 +141,7 @@ public:
     Q_INVOKABLE void clickRow(int row);
     Q_INVOKABLE void clickCategory(int index);
     Q_INVOKABLE void clickMenu(int index);
+    Q_INVOKABLE void clickChip(int index, bool only);
     Q_INVOKABLE void openFromWidget() { show(); }
     Q_INVOKABLE void grabWidget();
     Q_INVOKABLE void dragWidget();
@@ -159,6 +170,9 @@ signals:
     void pullIndexChanged();
     void phrasesChanged();
     void phraseIndexChanged();
+    void filterChanged();
+    void filterIndexChanged();
+    void accentChanged();
     void widgetChanged();
     void menuChanged();
     void menuIndexChanged();
@@ -178,6 +192,9 @@ private:
     bool handleKey(const QKeyEvent &key);
     void perform(Keys::Action action);
     void performOnEvents(Keys::Action action);
+    void performOnChips(Keys::Action action);
+    QStringList filterKeys() const;
+    void applyChip(const QString &key, bool only);
     void performOnSessions(Keys::Action action);
     void performOnSettings(Keys::Action action);
     void performOnUsage(Keys::Action action);
@@ -200,6 +217,9 @@ private:
     void cancelField();
     void recordHotkey(const QKeyEvent &key);
     void setHotkey();
+    void setSpeakHotkey();
+    void speakSelection();
+    void fillTrayMenu(QMenu *menu);
     void changeSetting(const QString &key);
     void triggerSetting(const QString &id);
     void updateAgents();
@@ -212,6 +232,7 @@ private:
     void openFeed(const QUuid &id);
     void snooze(int minutes);
     void toggleMute();
+    void muteFor(int minutes);
     bool isMuted() const { return m_mute.isActive(); }
     void receive(const NudgeEvent &event);
     bool add(const NudgeEvent &event);
@@ -259,7 +280,8 @@ private:
     Speaker m_speaker;
     PhraseBook m_phrases;
     int m_phraseIndex = 0;
-    GlobalHotkey m_hotkey;
+    GlobalHotkey m_hotkey{1};
+    GlobalHotkey m_speakHotkey{2};
     QString m_hotkeyLabel;
     QSystemTrayIcon m_tray;
     QPointer<QQuickWindow> m_window;
@@ -272,6 +294,9 @@ private:
     QString m_fieldText;
     AgentSession m_renaming;
     bool m_recording = false;
+    bool m_recordingSpeak = false;    // that shortcut rather than the panel's
+    bool m_onChips = false;
+    QString m_chip;             // the one last used; empty is All or None
     bool m_onTickets = false;
     int m_outcomeWindow = 1;
     int m_ticketIndex = 0;

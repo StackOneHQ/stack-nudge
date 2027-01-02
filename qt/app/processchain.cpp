@@ -127,3 +127,9 @@ TerminalProcesses findTerminalProcesses(quint32 pid)
     }
     return {};
 }
+
+bool isTerminalProcess(quint32 pid, const QStringList &others)
+{
+    const QString name = snapshot().value(pid).name;
+    return isTerminal(name) || others.contains(name);
+}

@@ -84,8 +84,26 @@ std::optional<Keys::Action> Keys::events(int key, Qt::KeyboardModifiers modifier
     case Qt::Key_Right:     return Action::Expand;
     case Qt::Key_Left:      return Action::Collapse;
     case Qt::Key_C:         return Action::ClearFeed;
+    case Qt::Key_F:         return Action::FocusChips;
     default:                return std::nullopt;
     }
+}
+
+std::optional<Keys::Action> Keys::chips(int key, Qt::KeyboardModifiers modifiers, bool isRepeat)
+{
+    modifiers = relevant(modifiers);
+    if (modifiers & ~Qt::KeyboardModifiers(Qt::ShiftModifier))
+        return std::nullopt;
+    if (isReturn(key) && modifiers == Qt::ShiftModifier)
+        return isRepeat ? Action::Swallow : Action::OnlyChip;
+    if (modifiers != Qt::NoModifier)
+        return Action::Swallow;
+    if (key == Qt::Key_Left)  return Action::PreviousChip;
+    if (key == Qt::Key_Right) return Action::NextChip;
+    if (isRepeat)             return Action::Swallow;
+    if (key == Qt::Key_F || key == Qt::Key_Down)
+        return Action::LeaveChips;
+    return isReturn(key) || key == Qt::Key_Space ? Action::ToggleChip : Action::Swallow;
 }
 
 // Typing searches, so this page has no single-letter commands.

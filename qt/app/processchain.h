@@ -15,6 +15,10 @@ struct TerminalProcesses
 // there has the tab's wsl.exe as an ancestor.
 TerminalProcesses findTerminalProcesses(quint32 pid = 0);
 
+// Whether it's a terminal or an editor with one, or has one of `others` as its
+// program.
+bool isTerminalProcess(quint32 pid, const QStringList &others = {});
+
 // A running process whose program has one of `names`, e.g. "claude.exe". Only
 // our own user's, since the details of anyone else's can't be read.
 struct AgentProcess

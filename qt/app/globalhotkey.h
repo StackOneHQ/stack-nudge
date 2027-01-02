@@ -10,7 +10,8 @@ class GlobalHotkey : public QObject, public QAbstractNativeEventFilter
     Q_OBJECT
 
 public:
-    explicit GlobalHotkey(QObject *parent = nullptr);
+    // `id` tells the app's own hotkeys apart.
+    explicit GlobalHotkey(int id, QObject *parent = nullptr);
     ~GlobalHotkey() override;
 
     // Replaces the one before. False when another app already holds the
@@ -25,5 +26,6 @@ signals:
     void triggered();
 
 private:
+    const int m_id;
     bool m_registered = false;
 };

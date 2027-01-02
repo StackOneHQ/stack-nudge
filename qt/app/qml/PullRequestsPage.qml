@@ -41,7 +41,7 @@ Item {
                 width: parent.width
                 height: 47
                 radius: 6
-                color: row.ListView.isCurrentItem ? "#22325a" : hover.hovered ? "#282828" : "transparent"
+                color: row.ListView.isCurrentItem ? Theme.selection : hover.hovered ? "#282828" : "transparent"
 
                 PanelText {
                     id: title

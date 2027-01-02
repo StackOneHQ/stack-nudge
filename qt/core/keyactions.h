@@ -28,6 +28,8 @@ enum class Action {
     History,
     ToggleExpanded, Expand, Collapse,   // the comments behind a row
     ClearFeed,
+    // The chips over Events
+    FocusChips, LeaveChips, PreviousChip, NextChip, ToggleChip, OnlyChip,
     // History
     FocusFilter, TypeInFilter,
     // Sessions
@@ -56,6 +58,8 @@ int tabNumber(int key, Qt::KeyboardModifiers modifiers);
 
 // What a key does on a page with no field in use. nullopt leaves it to Qt.
 std::optional<Action> events(int key, Qt::KeyboardModifiers modifiers, bool isRepeat);
+// While the chips over the list have the keyboard, it has none of its own.
+std::optional<Action> chips(int key, Qt::KeyboardModifiers modifiers, bool isRepeat);
 std::optional<Action> history(int key, Qt::KeyboardModifiers modifiers, bool isRepeat, const QString &text);
 std::optional<Action> sessions(int key, Qt::KeyboardModifiers modifiers, bool isRepeat);
 // Panes side by side: the limits, which scroll, then a graph for each agent.

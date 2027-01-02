@@ -49,6 +49,7 @@ QVariant EventStore::data(const QModelIndex &index, int role) const
     case TagRole:      return event.tag;
     case SeverityRole: return NudgeEvent::severityName(event.severity);
     case ExpandedRole: return isExpanded(event.id);
+    case ShownRole:    return m_filter.shows(event);
     case MembersRole: {
         QVariantList members;
         for (const FeedMember &member : event.members)
@@ -64,7 +65,14 @@ QHash<int, QByteArray> EventStore::roleNames() const
     return {{KindRole, "kind"}, {TitleRole, "title"}, {MessageRole, "message"}, {ProjectRole, "project"},
             {AgeRole, "age"}, {BlockingRole, "blocking"}, {QuestionRole, "question"},
             {UnreadRole, "unread"}, {SnoozedRole, "snoozed"}, {SourceRole, "source"}, {TagRole, "tag"},
-            {SeverityRole, "severity"}, {MembersRole, "members"}, {ExpandedRole, "expanded"}};
+            {SeverityRole, "severity"}, {MembersRole, "members"}, {ExpandedRole, "expanded"},
+            {ShownRole, "shown"}};
+}
+
+int EventStore::shownCount() const
+{
+    return int(std::count_if(m_events.cbegin(), m_events.cend(),
+                             [this](const NudgeEvent &event) { return m_filter.shows(event); }));
 }
 
 int EventStore::pendingCount() const
@@ -100,7 +108,33 @@ void EventStore::setSelectedIndex(int index)
 
 void EventStore::moveSelection(int delta)
 {
-    setSelectedIndex(selectedIndex() + delta);
+    QList<int> shown;
+    for (int i = 0; i < count(); ++i) {
+        if (m_filter.shows(m_events[i]))
+            shown.append(i);
+    }
+    if (shown.isEmpty())
+        return;
+    const int at = std::max(0, int(shown.indexOf(selectedIndex())));
+    setSelectedIndex(shown[std::clamp(at + delta, 0, int(shown.size()) - 1)]);
+}
+
+void EventStore::selectFirst()
+{
+    const auto first = std::find_if(m_events.cbegin(), m_events.cend(),
+                                    [this](const NudgeEvent &event) { return m_filter.shows(event); });
+    m_selected = first == m_events.cend() ? QUuid() : first->id;
+}
+
+void EventStore::setFilter(const EventFilter &filter)
+{
+    m_filter = filter;
+    if (!selected() || !m_filter.shows(*selected()))
+        selectFirst();
+    if (!m_events.isEmpty())
+        emit dataChanged(index(0), index(count() - 1), {ShownRole});
+    emit selectionChanged();
+    emit eventsChanged();
 }
 
 const NudgeEvent *EventStore::selected() const
@@ -144,8 +178,10 @@ bool EventStore::append(const NudgeEvent &event)
     m_events.prepend(added);
     endInsertRows();
     prune();
-    if (select)
+    if (select && m_filter.shows(added))
         m_selected = event.id;
+    else if (!selected())
+        selectFirst();
     emit selectionChanged();
     emit eventsChanged();
     return true;
@@ -225,7 +261,7 @@ void EventStore::restoreFeed(const QList<EventRecord> &records, const QDateTime 
     endResetModel();
     prune();
     if (!selected())
-        m_selected = m_events.first().id;
+        selectFirst();
     emit selectionChanged();
     emit eventsChanged();
 }
@@ -274,9 +310,8 @@ void EventStore::remove(const QUuid &id)
     m_expanded.remove(id);
     if (feed)
         emit feedRemoved(id);
-    if (wasSelected) {
-        m_selected = m_events.isEmpty() ? QUuid() : m_events.first().id;
-    }
+    if (wasSelected)
+        selectFirst();
     // The selected row's index can move even when the selection doesn't.
     emit selectionChanged();
     emit eventsChanged();

@@ -38,7 +38,7 @@ Rectangle {
             width: ListView.view.width
             height: 28
             radius: 5
-            color: ListView.isCurrentItem ? "#22325a" : hover.hovered ? "#353535" : "transparent"
+            color: ListView.isCurrentItem ? Theme.selection : hover.hovered ? "#353535" : "transparent"
             PanelText {
                 id: name
                 text: item.modelData.label

@@ -32,6 +32,7 @@ const QList<Spec> &specs()
         {"Voice", "STACKNUDGE_VOICE", "Say it aloud, instead of a sound", Spec::Toggle, 0},
         {"Voice", "STACKNUDGE_VOICE_NAME", "Voice", Spec::Named},
         {"Voice", "STACKNUDGE_VOICE_SPEED", "Speed", Spec::Named, 0, {}, "", "1.1"},
+        {"Voice", "speak-hotkey", "Read the selection aloud", Spec::Action},
         {"Voice", "phrases", "Edit phrases", Spec::Action},
         {"Agents", "agents", "", Spec::Info},
         {"Usage", "STACKNUDGE_QUOTA_TRACKING", "Quota tracking", Spec::Toggle, 1},
@@ -41,6 +42,7 @@ const QList<Spec> &specs()
         {"Usage", "STACKNUDGE_CONTEXT_ALERT_THRESHOLD", "Context alert at", Spec::Choice, 0,
          {0, 100, 150, 175, 200, 300, 500, 750}, "K tokens"},
         {"Usage", "STACKNUDGE_QUOTA_SHOW_REMAINING", "Show what's left", Spec::Toggle, 0},
+        {"Appearance", "STACKNUDGE_THEME", "Accent colour", Spec::Named, 0, {}, "", "blue"},
         {"Appearance", "STACKNUDGE_FLOATING_WIDGET", "Floating widget", Spec::Named, 0, {}, "", "off"},
         {"Appearance", "STACKNUDGE_COMPACT_CONTENT", "Widget shows", Spec::Named, 0, {}, "", "sessions"},
         {"Appearance", "STACKNUDGE_COMPACT_SNAP", "Snap to corners", Spec::Toggle, 1},
@@ -48,6 +50,7 @@ const QList<Spec> &specs()
         {"Appearance", "STACKNUDGE_COMPACT_ALPHA", "Widget opacity", Spec::Named, 0, {}, "%", "1.0"},
         {"Panel", "hotkey", "Shortcut", Spec::Action},
         {"Panel", "login", "Start at login", Spec::Action},
+        {"Panel", "STACKNUDGE_PANEL_PIN", "Stay open when you click away", Spec::Toggle, 1},
         {"Panel", "STACKNUDGE_KEEP_OPEN_WHEN_EMPTY", "Keep open when empty", Spec::Toggle, 0},
         {"Events", "STACKNUDGE_EVENTS_PER_SESSION", "Events per session", Spec::Choice, 5, {3, 5, 10, 20, 50}},
         {"Events", "STACKNUDGE_EVENT_HISTORY", "Keep a history", Spec::Toggle, 1},
@@ -111,6 +114,7 @@ int SettingsModel::choice(const QString &key) const
 static QString shownAs(const Spec &spec, const QString &value)
 {
     static const QHash<QString, QString> names{
+        {"blue", "Blue"}, {"cyan", "Cyan"}, {"violet", "Violet"}, {"mint", "Mint"}, {"rose", "Rose"}, {"system", "Windows' own"},
         {"off", "Off"}, {"pill", "Pill"}, {"sessions", "Usage and sessions"}, {"usage", "Usage"},
         {"tl", "Top left"}, {"tr", "Top right"}, {"bl", "Bottom left"}, {"br", "Bottom right"}};
     return *spec.unit == '%' ? QString::number(qRound(value.toDouble() * 100)) + u'%' : names.value(value, value);

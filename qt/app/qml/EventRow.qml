@@ -17,6 +17,7 @@ Item {
     required property string severity
     property bool unread: false
     property bool snoozed: false
+    property bool shown: true
     property bool selected: false
 
     property var members: []
@@ -31,19 +32,20 @@ Item {
     readonly property color shade: source === "" ? (asks ? "#f0994a" : "#5ac85a")
         : severity === "alert" ? "#f0616d" : severity === "action" ? "#f0994a" : "#8a8f98"
 
-    height: 49 + (expanded ? comments.height + 5 : 0)
+    visible: shown
+    height: shown ? 49 + (expanded ? comments.height + 5 : 0) : 0
     opacity: snoozed ? 0.5 : 1
 
     Rectangle {
         anchors.fill: parent
         radius: 6
-        color: row.selected ? "#22325a" : hover.hovered ? "#282828" : "transparent"
+        color: row.selected ? Theme.selection : hover.hovered ? "#282828" : "transparent"
     }
     Rectangle {
         visible: row.unread
         width: 3
         radius: 1
-        color: row.blocking ? "#e0485a" : "#3b82e0"
+        color: row.blocking ? "#e0485a" : Theme.accent
         anchors { left: parent.left; top: parent.top; bottom: parent.bottom; margins: 1 }
     }
     Rectangle {

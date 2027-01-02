@@ -2,6 +2,7 @@
 
 #include "panelplacement.h"
 #include "startup.h"
+#include "selectedtext.h"
 #include "taskbar.h"
 #include "terminalfocus.h"
 #include "toast.h"
@@ -116,6 +117,7 @@ PanelController::PanelController(QObject *parent)
         m_settings.setOptions(key, Speaker::sounds());
     m_settings.setOptions("STACKNUDGE_VOICE_NAME", m_speaker.voices());
     m_settings.setOptions("STACKNUDGE_VOICE_SPEED", {"0.6", "0.7", "0.8", "0.9", "1.0", "1.1", "1.2", "1.3", "1.4", "1.5", "1.6"});
+    m_settings.setOptions("STACKNUDGE_THEME", {"blue", "cyan", "violet", "mint", "rose", "system"});
     m_settings.setOptions("STACKNUDGE_FLOATING_WIDGET", {"off", "pill"});
     m_settings.setOptions("STACKNUDGE_COMPACT_CONTENT", {"sessions", "usage"});
     m_settings.setOptions("STACKNUDGE_COMPACT_CORNER", {"tl", "tr", "bl", "br"});
@@ -185,21 +187,14 @@ PanelController::PanelController(QObject *parent)
     connect(&m_tick, &QTimer::timeout, this, &PanelController::tick);
 
     connect(&m_hotkey, &GlobalHotkey::triggered, this, &PanelController::toggle);
+    connect(&m_speakHotkey, &GlobalHotkey::triggered, this, &PanelController::speakSelection);
+    connect(&m_store, &EventStore::eventsChanged, this, &PanelController::filterChanged);
+    connect(this, &PanelController::filterChanged, this, &PanelController::filterIndexChanged);
     emit muteChanged();
 
     auto *menu = new QMenu;
     connect(this, &QObject::destroyed, menu, &QObject::deleteLater);
-    menu->addAction(tr("Open panel"), this, &PanelController::show);
-    QAction *mute = menu->addAction(tr("Mute notifications"), this, &PanelController::toggleMute);
-    connect(menu, &QMenu::aboutToShow, this, [this, mute] {
-        mute->setText(isMuted() ? tr("Resume notifications (%1 left)").arg(muteLabel()) : tr("Mute notifications"));
-    });
-    menu->addAction(tr("Settings"), this, [this] {
-        openPage(Page::Settings);
-        show();
-    });
-    menu->addSeparator();
-    menu->addAction(tr("Quit StackNudge"), qApp, &QCoreApplication::quit);
+    fillTrayMenu(menu);
     m_tray.setIcon(QIcon(QStringLiteral(":/logo.png")));
     m_tray.setContextMenu(menu);
     connect(&m_tray, &QSystemTrayIcon::activated, this, [this](QSystemTrayIcon::ActivationReason reason) {
@@ -214,11 +209,49 @@ PanelController::PanelController(QObject *parent)
     });
 }
 
+void PanelController::fillTrayMenu(QMenu *menu)
+{
+    menu->addAction(tr("Open panel"), this, &PanelController::show);
+    menu->addSeparator();
+    QAction *resume = menu->addAction({}, this, &PanelController::toggleMute);
+    QMenu *mute = menu->addMenu(tr("Mute notifications"));
+    for (const int minutes : {15, 30, 60, 120}) {
+        mute->addAction(minutes < 60 ? tr("For %1 minutes").arg(minutes) : minutes == 60 ? tr("For an hour") : tr("For 2 hours"),
+                        this, [this, minutes] { muteFor(minutes); });
+    }
+    QHash<QString, QAction *> toggles;
+    for (const auto &[key, label] : {std::pair{"STACKNUDGE_BANNER", tr("Show notifications")},
+                                     std::pair{"STACKNUDGE_VOICE", tr("Say them aloud")},
+                                     std::pair{"STACKNUDGE_MUTE_WHEN_FOCUSED", tr("Mute when focused")}}) {
+        QAction *toggle = menu->addAction(label, this, [this, id = QString::fromLatin1(key)] {
+            m_config.set(id, m_settings.flag(id) ? "false" : "true");
+            changeSetting(id);
+            emit m_settings.changed();
+        });
+        toggle->setCheckable(true);
+        toggles.insert(key, toggle);
+    }
+    connect(menu, &QMenu::aboutToShow, this, [this, resume, mute, toggles] {
+        resume->setVisible(isMuted());
+        resume->setText(tr("Resume notifications (%1 left)").arg(muteLabel()));
+        mute->menuAction()->setVisible(!isMuted());
+        for (auto it = toggles.cbegin(); it != toggles.cend(); ++it)
+            it.value()->setChecked(m_settings.flag(it.key()));
+    });
+    menu->addSeparator();
+    menu->addAction(tr("Settings"), this, [this] {
+        openPage(Page::Settings);
+        show();
+    });
+    menu->addAction(tr("Quit StackNudge"), qApp, &QCoreApplication::quit);
+}
+
 bool PanelController::listen()
 {
     if (!m_server.listen(EventServer::pipeName()))
         return false;
     setHotkey();
+    setSpeakHotkey();
     m_settings.setRow("login", {}, Startup::isEnabled());
     m_hooks.refresh();
     m_slack.start();
@@ -243,6 +276,15 @@ void PanelController::setWindow(QQuickWindow *window)
     connect(window, &QWindow::xChanged, this, &PanelController::windowMoved);
     connect(window, &QWindow::yChanged, this, &PanelController::windowMoved);
     connect(window, &QWindow::visibleChanged, this, &PanelController::updateWidget);
+    connect(window, &QWindow::activeChanged, this, [this] {
+        // A shortcut is pressed with the panel in front, and sizing or a menu
+        // can take the focus for a moment.
+        QTimer::singleShot(150ms, this, [this] {
+            if (!m_sample && !m_recording && m_window->isVisible() && !m_window->isActive()
+                && !m_settings.flag("STACKNUDGE_PANEL_PIN"))
+                hide();
+        });
+    });
 }
 
 void PanelController::setWidget(QQuickWindow *window)
@@ -406,6 +448,9 @@ QVariantList PanelController::hints() const
     case Page::Events: {
         const NudgeEvent *event = m_store.selected();
         const bool waiting = event && event->isBlocking;
+        if (m_onChips)
+            return {hint(tr("Move"), QStringLiteral("\u2190\u2192")), hint(tr("Show or hide"), "Space"),
+                    hint(tr("Only this"), QStringLiteral("\u21E7\u23CE"), !m_chip.isEmpty()), hint(tr("Events"), "F")};
         if (m_confirmingClear)
             return {hint(tr("Clear %1").arg(counted(m_store.feedCount(), "feed event")), "C")};
         return {hint(waiting ? tr("Approve") : tr("Open"), enter, event),
@@ -494,6 +539,8 @@ void PanelController::openPage(Page page)
     }
     m_page = page;
     m_confirmingClear = false;
+    if (std::exchange(m_onChips, false))
+        emit filterIndexChanged();
     emit pageChanged();
     // You may have signed in since it last found nothing.
     if (page == Page::PullRequests && !m_gitHub.snapshot())
@@ -598,8 +645,12 @@ void PanelController::hide()
 {
     if (canCancel())
         cancelField();
-    if (std::exchange(m_confirmingClear, false))
+    const bool confirming = std::exchange(m_confirmingClear, false);
+    const bool onChips = std::exchange(m_onChips, false);
+    if (confirming || onChips)
         emit hintsChanged();
+    if (onChips)
+        emit filterIndexChanged();
     if (m_window)
         m_window->hide();
 }
@@ -667,7 +718,9 @@ bool PanelController::handleKey(const QKeyEvent &key)
 
     std::optional<Action> action;
     switch (m_page) {
-    case Page::Events:   action = Keys::events(key.key(), key.modifiers(), key.isAutoRepeat()); break;
+    case Page::Events:
+        action = m_onChips ? Keys::chips(key.key(), key.modifiers(), key.isAutoRepeat())
+            : Keys::events(key.key(), key.modifiers(), key.isAutoRepeat()); break;
     case Page::History:  action = Keys::history(key.key(), key.modifiers(), key.isAutoRepeat(), key.text()); break;
     case Page::Sessions: action = Keys::sessions(key.key(), key.modifiers(), key.isAutoRepeat()); break;
     case Page::Usage:    action = Keys::usage(key.key(), key.modifiers(), key.isAutoRepeat(), onGraph()); break;
@@ -707,7 +760,12 @@ void PanelController::perform(Action action)
         return;
     }
     switch (m_page) {
-    case Page::Events:   performOnEvents(action); break;
+    case Page::Events:
+        if (m_onChips || action == Action::FocusChips)
+            performOnChips(action);
+        else
+            performOnEvents(action);
+        break;
     case Page::Sessions: performOnSessions(action); break;
     case Page::Settings: performOnSettings(action); break;
     case Page::Usage:    performOnUsage(action); break;
@@ -821,6 +879,85 @@ void PanelController::performOnEvents(Action action)
         break;
     default: break;
     }
+}
+
+QStringList PanelController::filterKeys() const
+{
+    return EventFilter::keysIn(m_store.events());
+}
+
+// One kind of event leaves nothing to choose between, unless it's hidden.
+QVariantList PanelController::filterChips() const
+{
+    const QStringList keys = filterKeys();
+    const EventFilter &filter = m_store.filter();
+    if (keys.isEmpty() || (keys.size() == 1 && filter.showsAll(keys)))
+        return {};
+    QVariantList chips{QVariantMap{{"label", filter.showsAll(keys) ? tr("None") : tr("All")}, {"on", false}, {"unread", 0}}};
+    for (const QString &key : keys) {
+        const auto unread = std::count_if(m_store.events().cbegin(), m_store.events().cend(), [&key](const NudgeEvent &event) {
+            return event.isPending() && EventFilter::keyOf(event) == key;
+        });
+        chips.append(QVariantMap{{"label", EventFilter::labelOf(key)}, {"on", filter.shows(key)}, {"unread", int(unread)}});
+    }
+    return chips;
+}
+
+int PanelController::filterIndex() const
+{
+    return m_onChips ? int(filterKeys().indexOf(m_chip)) + 1 : -1;
+}
+
+void PanelController::applyChip(const QString &key, bool only)
+{
+    EventFilter filter = m_store.filter();
+    if (key.isEmpty())
+        filter.toggleAll(filterKeys());
+    else if (only)
+        filter.showOnly(key, filterKeys());
+    else
+        filter.toggle(key);
+    m_store.setFilter(filter);
+}
+
+void PanelController::clickChip(int index, bool only)
+{
+    applyChip(filterKeys().value(index - 1), only);
+}
+
+void PanelController::performOnChips(Action action)
+{
+    if (filterChips().isEmpty()) {
+        m_onChips = false;
+        emit filterIndexChanged();
+        emit hintsChanged();
+        return;
+    }
+    // The chip it was on may have gone with its last event.
+    const QStringList chips = QStringList{QString()} + filterKeys();
+    const int at = std::max(0, int(chips.indexOf(m_chip)));
+    switch (action) {
+    case Action::FocusChips:   m_onChips = true; break;
+    case Action::LeaveChips:   m_onChips = false; break;
+    case Action::PreviousChip: m_chip = chips[std::max(0, at - 1)]; break;
+    case Action::NextChip:     m_chip = chips[std::min(at + 1, int(chips.size()) - 1)]; break;
+    case Action::ToggleChip:   applyChip(chips[at], false); break;
+    case Action::OnlyChip:     applyChip(chips[at], true); break;
+    default: break;
+    }
+    if (filterChips().isEmpty())
+        m_onChips = false;
+    emit filterIndexChanged();
+    emit hintsChanged();
+}
+
+QColor PanelController::accent() const
+{
+    static const QHash<QString, QColor> colors{{"cyan", "#66d9ff"}, {"violet", "#b88cff"}, {"mint", "#80f2c7"}, {"rose", "#ff8cc7"}};
+    const QString name = m_settings.text("STACKNUDGE_THEME");
+    if (name == "system")
+        return QGuiApplication::palette().color(QPalette::Accent);
+    return colors.value(name, "#3b82e0");
 }
 
 void PanelController::performOnSessions(Action action)
@@ -1332,8 +1469,10 @@ void PanelController::cancelField()
 {
     if (isMenuOpen())
         closeMenu();
-    if (std::exchange(m_recording, false))
+    if (std::exchange(m_recording, false)) {
         setHotkey();
+        setSpeakHotkey();
+    }
     // Cleared while it's still the filter, so the list comes back whole.
     setFieldText({});
     m_field.clear();
@@ -1348,11 +1487,14 @@ void PanelController::recordHotkey(const QKeyEvent &key)
         return;
     m_ignoreRepeatsOf = key.key();
     m_recording = false;
-    if (m_hotkey.registerKey(*spec))
-        m_config.set("STACKNUDGE_PANEL_HOTKEY", spec->spec());
+    GlobalHotkey &hotkey = m_recordingSpeak ? m_speakHotkey : m_hotkey;
+    const QString other = m_recordingSpeak ? m_hotkeyLabel : m_settings.value("speak-hotkey");
+    if (spec->label() != other && hotkey.registerKey(*spec))
+        m_config.set(m_recordingSpeak ? "STACKNUDGE_SPEAK_HOTKEY" : "STACKNUDGE_PANEL_HOTKEY", spec->spec());
     else
-        say(tr("%1 is taken by another app.").arg(spec->label()));
+        say(tr("%1 is taken already.").arg(spec->label()));
     setHotkey();
+    setSpeakHotkey();
     emit hintsChanged();
 }
 
@@ -1364,8 +1506,30 @@ void PanelController::setHotkey()
     emit hotkeyChanged();
 }
 
+void PanelController::setSpeakHotkey()
+{
+    const auto spec = HotkeySpec::parse(m_config.text("STACKNUDGE_SPEAK_HOTKEY", "ctrl+alt+s"));
+    m_settings.setRow("speak-hotkey", spec && m_speakHotkey.registerKey(*spec) ? spec->label() : tr("Not set"));
+}
+
+// Again, or with nothing selected, it stops.
+void PanelController::speakSelection()
+{
+    if (m_speaker.voices().isEmpty()) {
+        say(tr("No voices installed."));
+        return;
+    }
+    SelectedText::read(this, [this](const QString &text) {
+        m_speaker.stop();
+        if (!text.isEmpty())
+            m_speaker.speak(text, m_settings.text("STACKNUDGE_VOICE_NAME"), m_settings.text("STACKNUDGE_VOICE_SPEED").toDouble());
+    });
+}
+
 void PanelController::changeSetting(const QString &key)
 {
+    if (key == "STACKNUDGE_THEME")
+        emit accentChanged();
     if (key == "STACKNUDGE_EVENTS_PER_SESSION")
         m_store.setMaxPerSession(m_settings.choice(key));
     if (key.startsWith("STACKNUDGE_COMPACT_") || key == "STACKNUDGE_FLOATING_WIDGET") {
@@ -1398,11 +1562,13 @@ void PanelController::triggerSetting(const QString &id)
 {
     if (id == "mute") {
         toggleMute();
-    } else if (id == "hotkey") {
+    } else if (id == "hotkey" || id == "speak-hotkey") {
         // Ours too: pressing it again has to reach the recorder.
         m_hotkey.unregisterKey();
+        m_speakHotkey.unregisterKey();
         m_recording = true;
-        m_settings.setRow("hotkey", tr("Press a shortcut\u2026"));
+        m_recordingSpeak = id == "speak-hotkey";
+        m_settings.setRow(id, tr("Press a shortcut\u2026"));
     } else if (id == "login") {
         Startup::setEnabled(!Startup::isEnabled());
         m_settings.setRow("login", {}, Startup::isEnabled());
@@ -1780,10 +1946,17 @@ void PanelController::toggleMute()
 {
     if (isMuted()) {
         m_mute.stop();
+        emit muteChanged();
+        updateTray();
     } else {
-        m_mute.start(std::chrono::minutes(m_settings.choice("STACKNUDGE_MUTE_DURATION_MIN")));
-        m_speaker.stop();
+        muteFor(m_settings.choice("STACKNUDGE_MUTE_DURATION_MIN"));
     }
+}
+
+void PanelController::muteFor(int minutes)
+{
+    m_mute.start(std::chrono::minutes(minutes));
+    m_speaker.stop();
     emit muteChanged();
     updateTray();
 }

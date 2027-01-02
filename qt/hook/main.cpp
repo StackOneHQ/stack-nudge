@@ -3,6 +3,7 @@
 // prints the decision. Silence on stdout always means "use your own prompt", so
 // every failure here exits 0 having printed nothing.
 
+#include "config.h"
 #include "eventserver.h"
 #include "hookpayload.h"
 #include "processchain.h"
@@ -53,6 +54,10 @@ int main(int argc, char *argv[])
     const HookPayload payload(args[1], args[2], readStdin());
     if (qEnvironmentVariable("STACKNUDGE_HEADLESS_NUDGES") != QLatin1String("on")
         && HookPayload::isHeadless(args[1], qEnvironmentVariable("CLAUDE_CODE_ENTRYPOINT")))
+        return 0;
+
+    // The agent still asks in its own terminal.
+    if (!payload.subagentLabel().isEmpty() && Config::load().text("STACKNUDGE_SUBAGENT_NUDGES") == "off")
         return 0;
 
     if (args[2] == QLatin1String("stop")) {

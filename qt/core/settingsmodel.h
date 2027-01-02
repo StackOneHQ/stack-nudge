@@ -43,6 +43,7 @@ public:
 
     // Rows whose state lives outside the config.
     void setRow(const QString &id, const QString &value, bool on = false);
+    QString value(const QString &id) const { return m_external.value(id).value; }
     void setAgentRows(const QList<Row> &rows);
 
     void openCategory(const QString &name);

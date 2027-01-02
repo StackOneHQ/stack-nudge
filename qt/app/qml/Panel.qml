@@ -13,6 +13,8 @@ Window {
     title: "StackNudge"
     flags: Qt.Tool | Qt.FramelessWindowHint | Qt.WindowStaysOnTopHint
 
+    Binding { target: Theme; property: "accent"; value: panel.controller.accent }
+
     Rectangle {
         anchors.fill: parent
         color: "#1e1e1e"
@@ -57,9 +59,15 @@ Window {
             id: body
             anchors { top: header.bottom; bottom: footer.top; left: parent.left; right: parent.right; margins: 5 }
 
+            FilterChips {
+                id: filters
+                visible: events.visible && panel.controller.filterChips.length > 0
+                width: parent.width
+                controller: panel.controller
+            }
             ListView {
                 id: events
-                anchors.fill: parent
+                anchors { fill: parent; topMargin: panel.controller.filterChips.length > 0 ? filters.height + 2 : 0 }
                 visible: panel.controller.page === "events"
                 clip: true
                 model: panel.controller.store
@@ -76,14 +84,16 @@ Window {
                     snoozed: model.snoozed
                     members: model.members
                     expanded: model.expanded
+                    shown: model.shown
                     onActivated: panel.controller.clickRow(index)
                     onCommentActivated: comment => panel.controller.clickComment(index, comment)
                 }
             }
             PanelText {
-                visible: events.visible && events.count === 0
+                visible: events.visible && panel.controller.store.shownCount === 0
                 anchors.centerIn: parent
-                text: panel.controller.needsSetup ? "No agents connected yet. Press Ctrl+, and open Agents to connect one."
+                text: events.count > 0 ? "The chips above hide everything here"
+                    : panel.controller.needsSetup ? "No agents connected yet. Press Ctrl+, and open Agents to connect one."
                                                   : "No nudges yet"
                 color: "#808080"
                 font.pixelSize: 14

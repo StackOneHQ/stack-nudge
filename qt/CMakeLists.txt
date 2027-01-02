@@ -22,6 +22,7 @@ qt_add_library(nudge_core STATIC
     core/agentquestion.cpp core/agentquestion.h
     core/agentsession.cpp core/agentsession.h
     core/config.cpp core/config.h
+    core/eventfilter.cpp core/eventfilter.h
     core/eventlog.cpp core/eventlog.h
     core/eventstore.cpp core/eventstore.h
     core/githubfeed.cpp core/githubfeed.h
@@ -56,6 +57,7 @@ if(WIN32)
 
     # A library, so that the tests can drive the panel too.
     qt_add_library(nudge_app STATIC
+        app/com.h
         app/githubwatch.cpp app/githubwatch.h
         app/globalhotkey.cpp app/globalhotkey.h
         app/hookinstaller.cpp app/hookinstaller.h
@@ -63,6 +65,7 @@ if(WIN32)
         app/panelcontroller.cpp app/panelcontroller.h
         app/processchain.cpp app/processchain.h
         app/runningapp.cpp app/runningapp.h
+        app/selectedtext.cpp app/selectedtext.h
         app/sessionlauncher.cpp app/sessionlauncher.h
         app/sessionscanner.cpp app/sessionscanner.h
         app/secretstore.cpp app/secretstore.h
@@ -83,12 +86,13 @@ if(WIN32)
     qt_add_resources(nudge_app icons PREFIX / BASE ../assets FILES ../assets/logo.png)
     qt_add_resources(nudge_app phrases PREFIX /phrases BASE ../phrases FILES
         ../phrases/en.sh ../phrases/fr.sh ../phrases/hi.sh ../phrases/it.sh ../phrases/pt.sh)
+    set_source_files_properties(app/qml/Theme.qml PROPERTIES QT_QML_SINGLETON_TYPE TRUE)
     qt_add_qml_module(nudge_app URI StackNudge QML_FILES
         app/qml/Panel.qml app/qml/TabStrip.qml app/qml/KeyHint.qml app/qml/PanelText.qml
         app/qml/EventRow.qml app/qml/HistoryPane.qml app/qml/SessionsPage.qml app/qml/UsagePage.qml
         app/qml/SettingsPage.qml app/qml/ChoiceMenu.qml app/qml/TokenGraph.qml
         app/qml/OutcomesOverview.qml app/qml/TicketsPage.qml app/qml/PullRequestsPage.qml
-        app/qml/PhrasesPage.qml app/qml/Widget.qml)
+        app/qml/PhrasesPage.qml app/qml/Widget.qml app/qml/FilterChips.qml app/qml/Theme.qml)
     target_link_libraries(nudge_app PUBLIC
         nudge_core Qt6::Gui Qt6::Qml Qt6::Quick Qt6::Widgets ole32 oleaut32 uuid sapi winmm ntdll shell32 advapi32)
 

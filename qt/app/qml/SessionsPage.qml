@@ -36,7 +36,7 @@ Item {
             Rectangle {
                 anchors.fill: parent
                 radius: 6
-                color: row.selected ? "#22325a" : hover.hovered ? "#282828" : "transparent"
+                color: row.selected ? Theme.selection : hover.hovered ? "#282828" : "transparent"
             }
             Rectangle {
                 id: dot

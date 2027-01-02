@@ -21,6 +21,9 @@ public:
     QString title() const;
     QString message() const;
 
+    // Which subagent is asking; empty for the session itself.
+    QString subagentLabel() const;
+
     // True for a Stop that only handed control to a background subagent.
     // `transcript` is the contents of the file `transcript_path` names.
     bool backgroundSubagentPending(const QByteArray &transcript) const;
@@ -38,7 +41,6 @@ public:
     static QString windowsPath(const QString &path, const QString &distro);
 
 private:
-    QString subagentLabel() const;
     QString permissionContext() const;
 
     QString m_agent;

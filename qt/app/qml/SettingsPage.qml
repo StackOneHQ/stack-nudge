@@ -25,7 +25,7 @@ Item {
             width: sidebar.width
             height: 26
             radius: 6
-            color: current ? (page.settings.inRows ? "#333333" : "#22325a") : over.hovered ? "#282828" : "transparent"
+            color: current ? (page.settings.inRows ? "#333333" : Theme.selection) : over.hovered ? "#282828" : "transparent"
             PanelText {
                 text: entry.modelData
                 color: entry.current ? "#f0f0f0" : "#b0b0b0"
@@ -57,7 +57,7 @@ Item {
             width: ListView.view.width
             height: 33
             radius: 6
-            color: current ? "#22325a" : over.hovered ? "#282828" : "transparent"
+            color: current ? Theme.selection : over.hovered ? "#282828" : "transparent"
             PanelText {
                 text: row.modelData.label
                 anchors { left: parent.left; leftMargin: 12; verticalCenter: parent.verticalCenter }
@@ -67,7 +67,7 @@ Item {
                 width: 32
                 height: 18
                 radius: 9
-                color: row.modelData.on ? "#3b82e0" : "#4a4a4a"
+                color: row.modelData.on ? Theme.accent : "#4a4a4a"
                 anchors { right: parent.right; rightMargin: 12; verticalCenter: parent.verticalCenter }
                 Rectangle {
                     width: 14

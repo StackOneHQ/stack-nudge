@@ -38,7 +38,7 @@ Item {
                 width: parent.width
                 height: 27
                 radius: 6
-                color: row.ListView.isCurrentItem ? "#22325a" : hover.hovered ? "#282828" : "transparent"
+                color: row.ListView.isCurrentItem ? Theme.selection : hover.hovered ? "#282828" : "transparent"
                 PanelText {
                     text: row.modelData.own ? "\u25C6" : row.modelData.off ? "\u25CB" : "\u2713"
                     color: row.modelData.off ? "#707070" : "#6ba6f0"
