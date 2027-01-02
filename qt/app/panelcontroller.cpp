@@ -2001,7 +2001,7 @@ void PanelController::openSession(const AgentSession &session)
         if (found)
             hide();
         else
-            say(tr("Couldn't find the terminal for %1.").arg(name));
+            say(tr("Couldn't open the terminal for %1.").arg(name));
     });
 }
 

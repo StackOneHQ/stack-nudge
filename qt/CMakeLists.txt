@@ -14,6 +14,8 @@ set(CMAKE_CXX_STANDARD_REQUIRED ON)
 find_package(Qt6 6.7 REQUIRED COMPONENTS Core Gui Network Qml Quick Test Widgets)
 if(UNIX AND NOT APPLE)
     find_package(Qt6 6.7 REQUIRED COMPONENTS DBus)
+    find_library(XCB_LIBRARY xcb REQUIRED)
+    find_path(XCB_INCLUDE xcb/xcb.h REQUIRED)
 endif()
 qt_standard_project_setup(REQUIRES 6.7)
 if(QT_KNOWN_POLICY_QTP0004)
@@ -106,6 +108,7 @@ else()
     else()
         list(APPEND process_sources app/linux/processtable.cpp)
         list(APPEND platform_sources
+            app/linux/desktopwindows.cpp app/linux/desktopwindows.h
             app/linux/foreground.cpp
             app/linux/globalhotkey.cpp
             app/linux/idletime.cpp
@@ -113,7 +116,8 @@ else()
             app/linux/selectedtext.cpp
             app/linux/terminalfocus.cpp
             app/linux/terminalwindow.cpp)
-        set(platform_libraries Qt6::DBus)
+        list(APPEND platform_includes app/linux ${XCB_INCLUDE})
+        set(platform_libraries Qt6::DBus ${XCB_LIBRARY})
     endif()
 endif()
 

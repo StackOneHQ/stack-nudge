@@ -8,7 +8,7 @@ they share no code.
 |-|-|
 | Windows | In use, and everything below is about it unless it says otherwise |
 | macOS | Opens, runs and notifies on a Mac. Voices and opening tabs haven't been tried on one |
-| Linux | Builds, passes its tests and takes events. It can't open an agent's terminal yet |
+| Linux | Works, except for the gaps [below](#on-linux). Tried with real terminals on X11, sway and KDE's Wayland, not yet on somebody's own desktop |
 
 **Works today:** tray icon, notifications and reminders, a global hotkey;
 approving and denying Claude Code and Codex prompts; jumping to an agent's
@@ -133,6 +133,18 @@ up there that runs `stack-nudge`, which shows the panel of the copy that's
 running. Sounds need `pw-play` or `paplay`, voices `spd-say`, and Slack's token
 `secret-tool`. On Wayland it runs through XWayland where there is one, or its
 windows couldn't be placed.
+
+Opening an agent's terminal brings its window forward on X11, and on Wayland in
+sway and KDE. Other Wayland desktops have no way to ask, so there only GNOME
+Terminal is asked to come forward by itself. It opens the right tab in Konsole
+and GNOME Terminal, in WezTerm, and in kitty if its config has
+`allow_remote_control` and `listen_on`. In tmux it turns to the pane too. On sway
+it can't tell which of several GNOME Terminal windows has the tab.
+
+`test_app liveTerminals`, with `STACKNUDGE_LIVE_DESKTOP=1`, tries it with every
+terminal that's installed. It opens and closes their windows, so give it a
+desktop of its own, such as Xvfb with a window manager. On KDE's Wayland set it
+to `kwin`, and watch: alpha, beta and alpha should come forward in turn.
 
 ## Connecting agents
 

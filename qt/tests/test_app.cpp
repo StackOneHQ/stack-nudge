@@ -35,6 +35,10 @@
 #include <sys/wait.h>
 #include <unistd.h>
 #endif
+#ifdef Q_OS_LINUX
+#include "desktopwindows.h"
+#include "terminalfocus.h"
+#endif
 
 class TestApp : public QObject
 {
@@ -531,6 +535,97 @@ private slots:
         ::close(terminal);
         waitpid(client, nullptr, 0);
     }
+
+#ifdef Q_OS_LINUX
+    // With real terminals, on a desktop that has nothing else on it.
+    void liveTerminals_data()
+    {
+        QTest::addColumn<QStringList>("first");
+        QTest::addColumn<QStringList>("second");
+        QTest::addColumn<bool>("saysWhichTab");
+        const QString socket = QString("unix:/tmp/stack-nudge-kitty-%1").arg(getpid());
+        QTest::newRow("xterm") << QStringList{"xterm", "-e"} << QStringList{"xterm", "-e"} << true;
+        QTest::newRow("foot") << QStringList{"foot"} << QStringList{"foot"} << true;
+        QTest::newRow("konsole") << QStringList{"konsole", "--separate", "-e"} << QStringList{"konsole", "--separate", "-e"} << true;
+        QTest::newRow("konsole tabs") << QStringList{"konsole", "-e"} << QStringList{"konsole", "--new-tab", "-e"} << true;
+        QTest::newRow("gnome-terminal") << QStringList{"gnome-terminal", "--window", "--"} << QStringList{"gnome-terminal", "--window", "--"} << false;
+        QTest::newRow("gnome-terminal tabs") << QStringList{"gnome-terminal", "--window", "--"}
+                                             << QStringList{"sh", "-c", "export $(tr '\\0' '\\n' < /proc/$ALPHA/environ | grep ^GNOME_TERMINAL_);"
+                                                                        " exec gnome-terminal --tab -- \"$@\"", "sh"} << false;
+        QTest::newRow("kitty tabs") << QStringList{"kitty", "-o", "allow_remote_control=yes", "--listen-on", socket}
+                                    << QStringList{"kitty", "@", "--to", socket, "launch", "--type=tab"} << false;
+        QTest::newRow("wezterm tabs") << QStringList{"wezterm", "start", "--always-new-process", "--"}
+                                      << QStringList{"sh", "-c", "export WEZTERM_UNIX_SOCKET=$(ls -t $XDG_RUNTIME_DIR/wezterm/gui-sock-* | head -n 1);"
+                                                                     " exec wezterm cli spawn --pane-id 0 -- \"$@\"", "sh"} << false;
+        QTest::newRow("tmux") << QStringList{"xterm", "-e", "tmux", "-f", "/dev/null", "new-session"} << QStringList{"xterm", "-e"} << true;
+    }
+
+    void liveTerminals()
+    {
+        if (!qEnvironmentVariableIsSet("STACKNUDGE_LIVE_DESKTOP"))
+            QSKIP("STACKNUDGE_LIVE_DESKTOP isn't set");
+        QFETCH(QStringList, first);
+        QFETCH(QStringList, second);
+        QFETCH(bool, saysWhichTab);
+        if (QStandardPaths::findExecutable(first[0]).isEmpty())
+            QSKIP("It isn't installed");
+        if (qEnvironmentVariableIsSet("SWAYSOCK") && qstrcmp(QTest::currentDataTag(), "gnome-terminal") == 0)
+            QSKIP("sway can't tell which of its windows it would have raised");
+
+        QTemporaryDir folder;
+        QVERIFY(QFile::copy(QCoreApplication::applicationFilePath(), folder.filePath("claude")));
+        SessionScanner scanner;
+        QHash<QString, AgentSession> found;
+        connect(&scanner, &SessionScanner::scanned, this, [&](const QList<AgentSession> &sessions) {
+            for (const AgentSession &session : sessions) {
+                if (session.path.startsWith(folder.path()))
+                    found[session.projectName()] = session;
+            }
+        });
+        const auto start = [&](const QStringList &terminal, const QString &name) {
+            QDir(folder.path()).mkdir(name);
+            const QString script = QString("cd %1/%2; printf '\\033]0;%2\\007\\033]2;%2\\007'; ../claude --sit").arg(folder.path(), name);
+            QProcess::startDetached(terminal[0], terminal.mid(1) + QStringList{"sh", "-c", script});
+        };
+        const auto stop = qScopeGuard([&found] {
+            for (const AgentSession &session : std::as_const(found))
+                kill(pid_t(session.pid), SIGTERM);
+            QTest::qWait(700);
+        });
+        start(first, "alpha");
+        QTRY_VERIFY_WITH_TIMEOUT((scanner.scan(), found.contains("alpha")), 10'000);
+        QTest::qWait(500);
+        qputenv("ALPHA", QByteArray::number(found["alpha"].pid));
+        start(second, "beta");
+        QTRY_VERIFY_WITH_TIMEOUT((scanner.scan(), found.contains("beta")), 10'000);
+        QTest::qWait(700);
+
+        for (const QString name : {"alpha", "beta", "alpha"}) {
+            const AgentSession session = found[name];
+            bool isFound = false;
+            TerminalFocus::focus(session, this, [&isFound](bool is) { isFound = is; });
+            QVERIFY(isFound);
+            // KDE's on Wayland doesn't say what's in front, so that's for you to see.
+            if (qEnvironmentVariable("STACKNUDGE_LIVE_DESKTOP") == "kwin") {
+                QTest::qWait(1500);
+                continue;
+            }
+            // tmux keeps its panes' titles to itself.
+            const auto front = [] { return DesktopWindows::inFront().value_or(DesktopWindows::Window{}); };
+            if (session.tmux.isEmpty())
+                QTRY_VERIFY2_WITH_TIMEOUT(front().title.contains(name), qPrintable(front().title), 3000);
+            for (const AgentSession &each : std::as_const(found)) {
+                NudgeEvent event;
+                event.terminalPid = each.terminalPid;
+                event.tabPid = each.tabPid;
+                event.tty = each.tty;
+                event.tmux = each.tmux;
+                event.projectPath = each.path;
+                QTRY_COMPARE_WITH_TIMEOUT(TerminalFocus::isFocused(event), saysWhichTab && each.pid == session.pid, 2000);
+            }
+        }
+    }
+#endif
 
     void findsCheckouts()
     {
