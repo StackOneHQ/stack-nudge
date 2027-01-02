@@ -15,6 +15,10 @@
         {
           "type": "generic",
           "path": "notify.sh"
+        },
+        {
+          "type": "generic",
+          "path": "qt/CMakeLists.txt"
         }
       ]
     }

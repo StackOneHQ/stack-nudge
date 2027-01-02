@@ -1,0 +1,73 @@
+; Made into build\stack-nudge.iss by CMake, which fills in the version.
+; build.cmd runs it. Installs for one user, so it never asks for an admin.
+
+#ifndef Id
+  #define Id "{{6E0B1C0E-6C0B-4E0B-9B7C-53A6C1E4D0A7}"
+#endif
+
+[Setup]
+AppId={#Id}
+AppName=StackNudge
+AppVersion=@PROJECT_VERSION@
+AppPublisher=StackOne
+AppPublisherURL=https://github.com/StackOneHQ/stack-nudge
+DefaultDirName={localappdata}\Programs\StackNudge
+PrivilegesRequired=lowest
+ArchitecturesAllowed=x64compatible
+ArchitecturesInstallIn64BitMode=x64compatible
+DisableProgramGroupPage=yes
+DisableDirPage=auto
+CloseApplications=force
+RestartApplications=no
+SetupIconFile=@CMAKE_CURRENT_SOURCE_DIR@/app/stack-nudge.ico
+UninstallDisplayIcon={app}\stack-nudge.exe
+OutputBaseFilename=stack-nudge-@PROJECT_VERSION@-windows-x64-setup
+Compression=lzma2
+SolidCompression=yes
+WizardStyle=modern
+
+[Files]
+; Qt Quick draws with Direct3D, so the software OpenGL isn't needed.
+Source: "{#Dist}\*"; DestDir: "{app}"; Excludes: "*.old.exe,opengl32sw.dll,\qmltooling"; Flags: recursesubdirs ignoreversion
+Source: "@CMAKE_CURRENT_SOURCE_DIR@/licenses/*"; DestDir: "{app}\licenses"; Flags: ignoreversion
+Source: "@CMAKE_CURRENT_SOURCE_DIR@/../LICENSE"; DestDir: "{app}\licenses"; DestName: "LICENSE.txt"; Flags: ignoreversion
+
+[Icons]
+Name: "{autoprograms}\StackNudge"; Filename: "{app}\stack-nudge.exe"
+
+[Run]
+Filename: "{app}\stack-nudge.exe"; Parameters: "--replace"; Description: "Start StackNudge"; Flags: nowait postinstall skipifsilent
+
+[UninstallRun]
+; Takes its hooks out of the agents' settings before the program they name goes.
+Filename: "{app}\stack-nudge.exe"; Parameters: "--uninstall"; RunOnceId: "disconnect"
+
+[Code]
+function PrepareToInstall(var NeedsRestart: Boolean): String;
+var
+  Code: Integer;
+  Installed: String;
+begin
+  Installed := ExpandConstant('{app}\stack-nudge.exe');
+  if FileExists(Installed) then
+    Exec(Installed, '--quit', '', SW_HIDE, ewWaitUntilTerminated, Code);
+  Result := '';
+end;
+
+{ After an update from inside the app. Here rather than in [Run], so that one
+  that fails still brings the old copy back. }
+procedure DeinitializeSetup();
+var
+  Code: Integer;
+  Installed: String;
+begin
+  if ExpandConstant('{param:RELAUNCH|0}') <> '1' then
+    Exit;
+  try
+    Installed := ExpandConstant('{app}\stack-nudge.exe');
+  except
+    Exit;
+  end;
+  if FileExists(Installed) then
+    Exec(Installed, '', '', SW_SHOWNORMAL, ewNoWait, Code);
+end;
