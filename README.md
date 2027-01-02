@@ -135,4 +135,4 @@ By using stack-nudge or its source code, you agree to the following:
 
 MIT — see [LICENSE](LICENSE) for the full text. Copyright © 2026 StackOne Technologies Ltd. and contributors.
 
-The released app also includes the voice engine, which runs as a separate program. Parts of it are under other licences, including espeak-ng and phonemizer under GPL-3.0. [NOTICE](NOTICE) has the full list and where to get their source.
+The released app also includes the voice engine, which runs as a separate program. Parts of it are under other licences, including espeak-ng and phonemizer under GPL-3.0-or-later. [NOTICE](NOTICE) has the full list and where to get their source.
