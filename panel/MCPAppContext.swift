@@ -122,7 +122,10 @@ enum MCPSessions {
 
     static func list(_ sessions: [Session], events: [NudgeEvent],
                      isBlocking: (NudgeEvent) -> Bool = { $0.isStillBlocking }) -> [SessionSnapshot] {
-        SessionSnapshot.list(sessions: sessions, events: events, isBlocking: isBlocking).filter { $0.state != .ended }
+        // `since` is left off: MCP clients aren't told about every activity tick.
+        SessionSnapshot.list(sessions: sessions, events: events, isBlocking: isBlocking)
+            .filter { $0.state != .ended }
+            .map { $0.with(since: nil) }
     }
 
     static func json(_ snapshot: SessionSnapshot) -> [String: Any] {

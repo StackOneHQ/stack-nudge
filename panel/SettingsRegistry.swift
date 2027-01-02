@@ -69,6 +69,8 @@ enum SettingsRegistry {
     static let panelOnly = "Recorded by pressing the shortcut in Settings."
     static let protectsLock = "Part of locking the screen when you're away. Change it in Settings."
 
+    static let protectsExtensionActions = "Decides what extensions may do. Change it in Settings."
+
     static func snapshot(_ nav: PanelNav) -> [SettingSnapshot] {
         specs.map { spec in
             SettingSnapshot(key: spec.key, label: spec.label, category: spec.category,
@@ -204,6 +206,8 @@ enum SettingsRegistry {
         // Extensions
         SettingSpec(key: "STACKNUDGE_AWAY_LOCK", label: "Lock screen when away", category: "extensions",
                     kind: .toggle, read: { .bool($0.awayLock) }, readOnlyReason: protectsLock),
+        SettingSpec(key: "STACKNUDGE_EXTENSION_ACTIONS", label: "Let extensions control StackNudge", category: "extensions",
+                    kind: .toggle, read: { .bool($0.extensionActionsEnabled) }, readOnlyReason: protectsExtensionActions),
         // MCP
         SettingSpec(key: "STACKNUDGE_MCP_WRITES", label: "MCP clients can change settings", category: "mcp",
                     kind: .toggle, read: { .bool($0.mcpWritesEnabled) },

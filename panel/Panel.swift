@@ -1504,6 +1504,7 @@ final class PanelController: NSObject, NSApplicationDelegate, PanelKeyDelegate,
             ExtensionSettingsPage(id: manifest.id, name: manifest.name, keys: manifest.config,
                                   allowed: extensions.granted(manifest.id).map(\.plainWords),
                                   tab: manifest.hasTab ? tabLabel(forExtension: manifest.id) : nil,
+                                  usesActions: extensions.granted(manifest.id).contains { $0 == .sessionFocus || $0 == .panelOpen },
                                   hasGlance: manifest.glance && manifest.hasTab)
         }
         nav.extensionConfigValues = Self.extensionConfigValues(ConfigFile.read(), pages: pages)
@@ -1724,6 +1725,9 @@ final class PanelController: NSObject, NSApplicationDelegate, PanelKeyDelegate,
                                     snapshot: { [weak self] snapshot, login in
                                         self?.nav.pullRequestSnapshot = snapshot
                                         self?.nav.pullRequestLogin = login
+                                        if self?.nav.githubActivityEnabled == true {
+                                            self?.extensions.updateGitHub(on: true, GitHubSnapshot.list(snapshot))
+                                        }
                                     })
         githubFeed = feed
         // Before setEnabled, so the first poll already searches the right way.
@@ -1740,6 +1744,15 @@ final class PanelController: NSObject, NSApplicationDelegate, PanelKeyDelegate,
         nav.$githubActivityEnabled
             .removeDuplicates()
             .sink { feed.setEnabled($0) }
+            .store(in: &cancellables)
+        // Services granted `event:github` hear the setting as it is, with the
+        // PRs already known (none before the first poll).
+        nav.$githubActivityEnabled
+            .removeDuplicates()
+            .sink { [weak self] on in
+                guard let self else { return }
+                self.extensions.updateGitHub(on: on, on ? self.extensions.githubSnapshots : [])
+            }
             .store(in: &cancellables)
         // A fresh sign-in polls at once rather than at the next 3-minute tick.
         nav.$githubSignedIn
@@ -1905,6 +1918,15 @@ final class PanelController: NSObject, NSApplicationDelegate, PanelKeyDelegate,
             .map { SessionSnapshot.list(sessions: $0, events: $1) }
             .removeDuplicates()
             .sink { [weak self] in self?.extensions.updateSessions($0) }
+            .store(in: &cancellables)
+
+        // Services granted `event:usage` hear each quota window's percent
+        // used, and when it crosses the alert threshold.
+        Publishers.CombineLatest4(nav.$quota, nav.$codexQuota, nav.$antigravityQuota, nav.$piQuota)
+            .combineLatest(nav.$quotaAlertThreshold)
+            .map { UsageSnapshot.list(claude: $0.0, codex: $0.1, antigravity: $0.2, pi: $0.3, threshold: $1) }
+            .removeDuplicates()
+            .sink { [weak self] in self?.extensions.updateUsage($0) }
             .store(in: &cancellables)
 
         // Re-apply window layout whenever compact-mode state flips. Covers
@@ -6099,6 +6121,29 @@ final class PanelController: NSObject, NSApplicationDelegate, PanelKeyDelegate,
         }
         extensions.onRetract = { [weak self] id, key in self?.store.retract(key: key, extensionID: id) }
         extensions.onFeedActionsLapsed = { [weak self] id in self?.store.dropActions(extensionID: id) }
+        extensions.actionsEnabled = { [weak self] in self?.nav.extensionActionsEnabled ?? false }
+        extensions.onFocus = { [weak self] id, handle in
+            guard let self else { return }
+            guard let session = ExtensionCommands.session(for: handle, in: self.sessions.sessions) else {
+                return self.extensions.logCommand(id, "focus refused \u{2014} no session \(handle)")
+            }
+            self.focusSession(session)
+        }
+        extensions.onOpenPanel = { [weak self] id, tab in
+            guard let self else { return }
+            guard let target = ExtensionCommands.panelTarget(for: tab) else {
+                return self.extensions.logCommand(id, "open-panel refused \u{2014} no tab \(tab)")
+            }
+            if let why = ExtensionCommands.openPanelRefusal(mode: self.nav.mode,
+                                                            escapeCancels: self.nav.escapeCancels) {
+                return self.extensions.logCommand(id, "open-panel refused \u{2014} \(why)")
+            }
+            if target.category == .integrations {
+                self.nav.openGitHubActivity(settingsShowing: self.nav.mode == .settings)
+            }
+            self.nav.mode = target.mode
+            self.showPanel()
+        }
     }
 
     enum FeedOutcome: Equatable {

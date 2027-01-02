@@ -108,6 +108,12 @@ final class ExtensionHost: ObservableObject {
     // restarting, or broke), so its events lose them. A running process sends
     // its live ones again, replacing the old by key.
     var onFeedActionsLapsed: (String) -> Void = { _ in }
+    // A granted command to act on, with the extension's id: focus a session
+    // by handle, open the panel on a tab.
+    // Both are refused, and logged, while `actionsEnabled` says no.
+    var actionsEnabled: () -> Bool = { false }
+    var onFocus: (String, String) -> Void = { _, _ in }
+    var onOpenPanel: (String, String) -> Void = { _, _ in }
     // The session a `deliver` names, as the app knows it right now. Set by
     // the app from SessionStore; nil for a handle it doesn't know.
     var deliveryTarget: (String) -> DeliveryTarget? = { _ in nil }
@@ -136,6 +142,13 @@ final class ExtensionHost: ObservableObject {
     // sent to every running service that was granted it, and the whole list
     // to one that has just started.
     private(set) var sessionSnapshots: [SessionSnapshot] = []
+    // The quota windows as last reported, for `event:usage`, kept and
+    // replayed the same way.
+    private(set) var usageSnapshots: [UsageSnapshot] = []
+    // Whether GitHub activity is on, and your open PRs as last reported, for
+    // `event:github`, kept and replayed the same way.
+    private(set) var githubOn = false
+    private(set) var githubSnapshots: [GitHubSnapshot] = []
     // What was last published, so an unchanged glance doesn't redraw the widget
     // on every scheduled refresh.
     private var publishedGlances: [ExtensionGlance] = []
@@ -752,6 +765,16 @@ final class ExtensionHost: ObservableObject {
             onFeed(id, service.manifest.name, post)
         case .retract(let key):
             onRetract(id, key)
+        case .focus(let session):
+            if let why = ExtensionCommands.actionsRefusal(.focus, actionsOn: actionsEnabled()) {
+                return log(id, "focus refused \u{2014} \(why)")
+            }
+            onFocus(id, session)
+        case .openPanel(let tab):
+            if let why = ExtensionCommands.actionsRefusal(.openPanel, actionsOn: actionsEnabled()) {
+                return log(id, "open-panel refused \u{2014} \(why)")
+            }
+            onOpenPanel(id, tab)
         case .mcpResult(let callID, let result, let isError):
             completeMCPCall(callID, from: id, result: result, isError: isError)
         case .mcpEvent(let name, let data, let eventID):
@@ -793,6 +816,13 @@ final class ExtensionHost: ObservableObject {
                 for snapshot in sessionSnapshots where snapshot.state != .ended {
                     service.supervisor.send(event: "session", fields: snapshot.fields)
                 }
+                for window in usageSnapshots {
+                    service.supervisor.send(event: "usage", fields: window.fields)
+                }
+                service.supervisor.send(event: "github", fields: Self.githubStatus(githubOn))
+                for pr in githubSnapshots {
+                    service.supervisor.send(event: "github", fields: pr.fields)
+                }
             }
         case .restarting(let delay):
             // A dead holder must not leave the app acting on what it last said.
@@ -823,6 +853,33 @@ final class ExtensionHost: ObservableObject {
         sessionSnapshots = snapshots
         guard !changes.isEmpty else { return }
         for change in changes { broadcast(event: "session", fields: change.fields) }
+    }
+
+    // A quota window changed. Each new or changed one, and each that's gone,
+    // goes to the running services; the supervisor drops it for any not
+    // granted `event:usage`.
+    func updateUsage(_ snapshots: [UsageSnapshot]) {
+        let changes = UsageSnapshot.changes(from: usageSnapshots, to: snapshots)
+        usageSnapshots = snapshots
+        guard !changes.isEmpty else { return }
+        for change in changes { broadcast(event: "usage", fields: change.fields) }
+    }
+
+    // GitHub activity turned on or off, or your open PRs changed. A status
+    // event goes out when `on` changes, then each PR that's new, changed or
+    // gone; off marks every PR gone. The supervisor drops it for any not
+    // granted `event:github`.
+    func updateGitHub(on: Bool, _ prs: [GitHubSnapshot]) {
+        let changes = GitHubSnapshot.changes(from: githubSnapshots, to: on ? prs : [])
+        let statusChanged = on != githubOn
+        githubOn = on
+        githubSnapshots = on ? prs : []
+        if statusChanged { broadcast(event: "github", fields: Self.githubStatus(on)) }
+        for change in changes { broadcast(event: "github", fields: change.fields) }
+    }
+
+    private static func githubStatus(_ on: Bool) -> [String: ServiceProtocol.Value] {
+        ["id": .string("status"), "state": .string(on ? "on" : "off")]
     }
 
     // Whether ⏎ on one of this extension's feed events can reach it now. When
@@ -1050,6 +1107,9 @@ final class ExtensionHost: ObservableObject {
             return termination.message
         }
     }
+
+    // A command the app refused or couldn't carry out, in the extension's log.
+    func logCommand(_ id: String, _ message: String) { log(id, message) }
 
     private func log(_ id: String, _ message: String) {
         for line in extensionLog.lines(for: id, message, at: now()) { writeLog(line) }

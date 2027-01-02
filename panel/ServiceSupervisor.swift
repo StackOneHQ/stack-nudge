@@ -101,6 +101,8 @@ final class ServiceSupervisor {
         case signal(name: String, value: String)
         case feed(ServiceProtocol.FeedPost)
         case retract(key: String)
+        case focus(session: String)
+        case openPanel(tab: String)
         case choices(key: String, options: [ConfigOption])
         case mcpResult(id: Int, result: Data, isError: Bool)
         case mcpEvent(name: String, data: Data, eventID: String?)
@@ -517,6 +519,12 @@ final class ServiceSupervisor {
         case .retract(let key):
             guard granted.contains(.feed) else { return onEvent(.problem("feed wasn't granted")) }
             onEvent(.retract(key: key))
+        case .focus(let session):
+            guard granted.contains(.sessionFocus) else { return onEvent(.problem("session:focus wasn't granted")) }
+            onEvent(.focus(session: session))
+        case .openPanel(let tab):
+            guard granted.contains(.panelOpen) else { return onEvent(.problem("panel:open wasn't granted")) }
+            onEvent(.openPanel(tab: tab))
         case .choices(let key, let options):
             // Needs no capability: it only fills a picker for one of the
             // extension's own keys, which the host checks it declared.

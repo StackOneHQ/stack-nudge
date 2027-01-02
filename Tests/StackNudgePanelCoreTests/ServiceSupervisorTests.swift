@@ -492,6 +492,14 @@ final class ServiceSupervisorTests: XCTestCase {
         XCTAssertEqual(sent.first?["seconds"] as? Int, 42)
     }
 
+    func testSupervisorDropsGitHubWithoutCapability() {
+        let s = supervisor(granted: [.eventUsage])
+        s.start()
+        spawner.last.ready()
+        s.send(event: "github", fields: ["id": .string("status"), "state": .string("on")])
+        XCTAssertTrue(spawner.last.messages.filter { $0["name"] as? String == "github" }.isEmpty)
+    }
+
     // A key press reaches the process only while it's running. One made while
     // it starts was made against the last process's document.
     func testAnActionReachesOnlyARunningExtension() {
@@ -514,6 +522,30 @@ final class ServiceSupervisorTests: XCTestCase {
         spawner.last.say(#"{"type":"retract","key":"draft-1"}"#)
         XCTAssertFalse(events.contains { if case .retract = $0 { return true } else { return false } })
         XCTAssertTrue(events.contains { if case .problem = $0 { return true } else { return false } })
+    }
+
+    private func problems() -> [String] {
+        events.compactMap { if case .problem(let why) = $0 { return why } else { return nil } }
+    }
+
+    func testFocusNeedsSessionFocusGrant() {
+        _ = running(granted: [.feed])
+        spawner.last.say(#"{"type":"focus","session":"claude-4120"}"#)
+        XCTAssertEqual(problems(), ["session:focus wasn't granted"])
+        events.removeAll()
+        _ = running(granted: [.sessionFocus])
+        spawner.last.say(#"{"type":"focus","session":"claude-4120"}"#)
+        XCTAssertTrue(events.contains(.focus(session: "claude-4120")))
+    }
+
+    func testOpenPanelNeedsPanelOpenGrant() {
+        _ = running(granted: [.feed])
+        spawner.last.say(#"{"type":"open-panel","tab":"usage"}"#)
+        XCTAssertEqual(problems(), ["panel:open wasn't granted"])
+        events.removeAll()
+        _ = running(granted: [.panelOpen])
+        spawner.last.say(#"{"type":"open-panel","tab":"usage"}"#)
+        XCTAssertTrue(events.contains(.openPanel(tab: "usage")))
     }
 
     func testAFeedActionReachesOnlyARunningExtension() {

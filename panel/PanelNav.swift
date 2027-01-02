@@ -230,6 +230,7 @@ enum SettingsRow: Hashable {
     case quotaTracking, quotaAlerts, alertThreshold, pollFrequency, contextAlert, showRemaining
     case piApiBudget, piLocalBudget
     case awayLock
+    case extensionActions
     case githubLinks, githubActivity, teamReviews, hideShipped, connectGithub, disconnectGithub
     case historyPerSession
     case editPhrases, checkPermissions, openConfig, releaseNotes, updateChannel, checkUpdates, uninstall, quit
@@ -294,7 +295,7 @@ extension SettingsRow: CaseIterable {
         .voiceEnabled, .voice, .voiceSpeed, .speakHotkey, .downloadVoiceModel,
         .quotaTracking, .quotaAlerts, .alertThreshold, .pollFrequency,
         .contextAlert, .showRemaining, .piApiBudget, .piLocalBudget,
-        .awayLock,
+        .awayLock, .extensionActions,
         .githubLinks, .githubActivity, .teamReviews, .hideShipped, .connectGithub, .disconnectGithub,
         .historyPerSession,
         .editPhrases, .checkPermissions, .openConfig, .releaseNotes,
@@ -1336,6 +1337,8 @@ final class PanelNav: ObservableObject {
     // about it. On by default: installing Away and choosing a phone is already
     // the opt-in.
     @Published var awayLock: Bool = true
+    // Whether extensions may bring a session forward or open the panel.
+    @Published var extensionActionsEnabled: Bool = false
     // What the presence signal currently says, and which extension holds it
     // (nil when none does). Set by PanelController from the signal registry.
     // The holder's Settings page carries the lock row, since locking is the
@@ -1804,6 +1807,7 @@ final class PanelNav: ObservableObject {
             return page.keys.map { .extensionSetting(id, $0.key) }
                 + (page.hasGlance ? [.extensionMenuBar(id)] : [])
                 + (presenceHolderID == id ? [.awayLock] : [])
+                + (page.usesActions ? [.extensionActions] : [])
                 + (update ? [.extensionUpdate(id)] : [])
                 + [.extensionRemove(id)]
         // A card per integration, each opening its own page, as the
@@ -1833,7 +1837,7 @@ final class PanelNav: ObservableObject {
         // sitting directly above a card offering "Install".
         case .extensions:
             return installedExtensions.map { .installedExtension($0.id) }
-                + (lockRowOnTheList ? [.awayLock] : []) + [.browseExtensions, .extensionSources]
+                + (lockRowOnTheList ? [.awayLock] : []) + [.browseExtensions, .extensionSources, .extensionActions]
         case .panel:
             return [.hotkey, .pinPanel, .keepOpenWhenEmpty, .launchAtLogin, .tabTitleNames]
         case .events:
@@ -1942,6 +1946,19 @@ final class PanelNav: ObservableObject {
         settingsCategory = .integrationPage(integration)
         settingsDetailFocused = true
         selectFirstCategoryRow()
+    }
+
+    // Straight to the GitHub activity toggle, for the keypad's "activity is off"
+    // key. From elsewhere it is queued as the resume row, which SettingsView
+    // consumes on appearing.
+    func openGitHubActivity(settingsShowing: Bool) {
+        pickingValue = false
+        if settingsShowing {
+            openIntegrationPage(.github)
+            selectedSettingIndex = index(of: .githubActivity)
+        } else {
+            settingsResumeRow = .githubActivity
+        }
     }
 
     // ⏎ on Set up for… opens the page of clients, each ticked or not as its
@@ -2099,6 +2116,7 @@ final class PanelNav: ObservableObject {
         quotaAlertsEnabled   = ConfigFile.bool(config, "STACKNUDGE_QUOTA_ALERTS",   default: true)
         quotaShowRemaining   = ConfigFile.bool(config, "STACKNUDGE_QUOTA_SHOW_REMAINING", default: false)
         awayLock             = ConfigFile.bool(config, "STACKNUDGE_AWAY_LOCK", default: true)
+        extensionActionsEnabled = ConfigFile.bool(config, "STACKNUDGE_EXTENSION_ACTIONS", default: false)
         menuBarExtensions    = Self.parseMenuBarExtensions(config[Self.menuBarExtensionsKey])
         // Coerce out-of-list values to the nearest valid threshold so a
         // hand-edited config can't desync the cycle row's selection.
@@ -2483,7 +2501,7 @@ final class PanelNav: ObservableObject {
              .soundEnabled, .voiceEnabled,
              .quotaTracking, .quotaAlerts, .showRemaining,
              .githubLinks, .githubActivity, .teamReviews, .hideShipped, .eventHistory,
-             .slackEnabled, .slackDetail, .slackStop, .awayLock, .mcpWrites:
+             .slackEnabled, .slackDetail, .slackStop, .awayLock, .extensionActions, .mcpWrites:
             return false
         case .permissions, .update, .extensionUpdates, .hotkey, .speakHotkey, .downloadVoiceModel:
             return false
@@ -2836,6 +2854,9 @@ final class PanelNav: ObservableObject {
         case .awayLock:
             awayLock.toggle()
             ConfigFile.write(key: "STACKNUDGE_AWAY_LOCK", value: awayLock ? "true" : "false")
+        case .extensionActions:
+            extensionActionsEnabled.toggle()
+            ConfigFile.write(key: "STACKNUDGE_EXTENSION_ACTIONS", value: extensionActionsEnabled ? "true" : "false")
         case .githubLinks:
             toggleGithubLinking()
         case .githubActivity:
@@ -3191,6 +3212,8 @@ struct ExtensionSettingsPage: Equatable {
     var allowed: [String] = []
     // Where it appears besides this page: "Tab ⌘3", "Tab", or nil for none.
     var tab: String? = nil
+    // It can focus a session or open the panel, so the actions setting shows here.
+    var usesActions: Bool = false
     // It has a badge the widget may show, so the menu bar can too.
     var hasGlance = false
 }
@@ -3209,6 +3232,10 @@ extension ExtensionCapability {
         case .feed:           return "Post to the event feed"
         case .mcp:            return "Offer tools and events to AI agents"
         case .eventSettings:  return "Know when a setting changes"
+        case .eventUsage:     return "See usage updates"
+        case .eventGitHub:    return "See your open pull requests"
+        case .sessionFocus:   return "Focus agent sessions"
+        case .panelOpen:      return "Open the panel"
         case .sessionDeliver: return "Write notes you pass on into your agent sessions"
         }
     }
@@ -3226,6 +3253,10 @@ extension ExtensionCapability {
         case .feed:           return "posting to the event feed"
         case .mcp:            return "offering tools and events to AI agents"
         case .eventSettings:  return "knowing when a setting changes"
+        case .eventUsage:     return "seeing usage updates"
+        case .eventGitHub:    return "seeing your open pull requests"
+        case .sessionFocus:   return "focusing agent sessions"
+        case .panelOpen:      return "opening the panel"
         case .sessionDeliver: return "writing notes you pass on into your agent sessions"
         }
     }

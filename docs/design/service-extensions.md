@@ -150,6 +150,8 @@ no capability. Additive: an extension that predates it skips the type.
 {"type": "retract", "key": "draft-1"}
 {"type": "pong", "id": 17}
 {"type": "choices", "key": "STACKNUDGE_EXT_AWAY_PHONE", "options": [{"value": "Pixel", "label": "Pixel · −70 dBm"}]}
+{"type": "focus", "session": "claude-4120"}
+{"type": "open-panel", "tab": "usage"}
 {"type": "deliver", "id": "d-17", "feed": "note-1", "session": "claude-4120", "note": { "title": "Schema change", "body": "…", "from": "Sam" }}
 ```
 
@@ -183,6 +185,14 @@ no capability. Additive: an extension that predates it skips the type.
   Kept only for a key the manifest declared as `dynamic`; at most 64 options,
   each storable in the config file. Additive: no protocol bump, since unknown
   types are already ignored.
+- `focus` brings a session's terminal tab forward, named by the handle
+  `event:session` gives it. Needs `session:focus`, and the "Let extensions control
+  StackNudge" setting (`STACKNUDGE_EXTENSION_ACTIONS`, off by default).
+- `open-panel` shows the panel on a tab: `usage`, `events`, `sessions` or
+  `settings/integrations` (Settings, on the GitHub activity toggle). Any
+  other tab is refused and logged, and so is any request while a field is being
+  edited or a setup, update or uninstall screen is showing. Needs `panel:open` and
+  the same setting.
 - A feed event from an extension granted `session:deliver` may name a
   `session`, by the handle `event:session` gives it (from any other, it's
   dropped). The row then shows that session's name, in the app's words ("into api
@@ -228,15 +238,17 @@ dead extension can never leave the app locked or muted.
 ## Events
 
 What the app tells service extensions, each behind an `event:*` capability.
-`session` is delivered. The others can be declared and granted, but the host
-doesn't send them yet (*not yet delivered*).
+`session`, `usage`, `github` and `settings` are delivered. The others can be declared and
+granted, but the host doesn't send them yet (*not yet delivered*).
 
 | Event | Payload | Why |
 |---|---|---|
 | `idle` | seconds since the last input, every 2 s | so a script needn't call CoreGraphics. The app reads it with one `CGEventSource` call that needs no TCC grant (`IdleTime`, already on main), and a compiled extension can make the same call itself |
 | `panel` | `open` | refresh what's on screen when it matters |
 | `session` | one session's whole state whenever it starts, changes or ends (below) | token counting, insights, the direct exchange's roster |
-| `nudge` | an agent nudge as delivered, without FIFO paths or PIDs | voice, Slack-style relays |
+| `nudge` | an agent nudge as delivered, without FIFO paths or PIDs (*not yet delivered*) | voice, Slack-style relays |
+| `usage` | one quota window whenever its percent used, label or reset changes (below). Delivered | a keypad's usage gauge, a desk light that warns near the limit |
+| `github` | one of your open PRs whenever it is new or changes, and once as `gone` when it closes; plus a `status` event when GitHub activity turns on or off (below). Trusted. Delivered | a keypad's PR slots |
 | `settings` | a setting changed: key, value, and who changed it (an MCP client, or `stack-nudge`) | extensions that follow the user's settings. Delivered |
 
 `session` is sent for each session that's new or changed, and once as `ended`
@@ -245,12 +257,13 @@ so it never needs to have heard an earlier event:
 
 ```json
 {"type": "event", "name": "session", "session": "claude-4120", "pid": 4120, "agent": "claude",
- "state": "waiting", "repo": "api", "title": "api work", "claude_session": "5f0c…"}
+ "state": "waiting", "repo": "api", "title": "api work", "claude_session": "5f0c…", "since": 1767100000}
 ```
 
 `state` is `busy`, `idle`, `waiting` (a permission prompt from it is waiting on
 you), `active` (running, but the agent reports no live state) or `ended`.
-`session` is the handle, stable for the process's life. `repo`, `title` (only a
+`session` is the handle, stable for the process's life. `since` (optional, Unix
+seconds) is when the session last changed. `repo`, `title` (only a
 name someone chose) and `claude_session` are left out when unknown. No paths,
 tab names or prompt text: `pid` and `claude_session` are there so a caller seen
 elsewhere, such as an MCP bridge, can be matched to its session. The shape is
@@ -259,8 +272,41 @@ two can't disagree about what waiting means. It's worked out again whenever Even
 session poll changes, so `waiting` can still show for up to one poll (10 s while
 the panel is hidden) after a hook has given up on its prompt.
 
-`nudge` carries prompt and tool text, the same content as the event log, so it
-gets its own capability and its own line in the install prompt.
+`usage` is sent for each quota window that's new or changed, and once more with
+`state` `gone` when a window stops being reported. A service that has just
+started gets every current window first:
+
+```json
+{"type": "event", "name": "usage", "id": "claude.short", "client": "claude", "window": "short",
+ "label": "5h", "used": 41, "hot": false, "resets_at": 1800000000}
+```
+
+`client` is `claude`, `codex`, `agy` or `pi`, the default login of each (other
+logins aren't sent). `window` is `short` (the widget's inner ring) or `long`
+(outer), and `label` is the widget's own name for it. `used` is a whole percent,
+and `hot` is true once it reaches the quota alert threshold. `resets_at` is unix
+seconds, left out when the client publishes none. Clients with no data are left
+out.
+
+`github` is sent for each of your own open PRs that's new or changed, and once
+more with `state` `gone` when it closes or GitHub activity turns off. It is only
+sent while GitHub activity is on. A service that has just started gets the
+status, then every current PR. Reviews requested of you are never sent:
+
+```json
+{"type": "event", "name": "github", "id": "status", "state": "on"}
+{"type": "event", "name": "github", "id": "https://github.com/acme/app/pull/7", "repo": "acme/app",
+ "number": 7, "title": "Add the companion", "url": "https://github.com/acme/app/pull/7",
+ "draft": false, "review": "CHANGES_REQUESTED", "mergeable": "MERGEABLE", "ci": "FAILURE",
+ "threads": 2, "threads_more": false}
+```
+
+`status` (`on` or `off`) mirrors the GitHub activity setting, so `on` with no PRs
+can mean GitHub isn't signed in yet or hasn't been polled. `review`, `mergeable`
+and `ci` are GitHub's own values (`reviewDecision`, `mergeable`, the latest
+commit's check rollup state) and are left out when GitHub reports none.
+`threads` counts unresolved review threads among the last 30; `threads_more` is
+true when all 30 are unresolved. General PR comments aren't counted.
 
 ## Privilege tiers
 
@@ -270,8 +316,8 @@ decides which it **asks for**.
 | Tier | Who | May hold |
 |---|---|---|
 | **view** | any curated extension | today's view mode only |
-| **service** | curated extensions flagged `service` in the index | service mode, `event:idle`, `event:panel`, `feed` |
-| **trusted** | first-party extensions flagged `trusted` in the index | also `signal:*`, `event:session`, `event:nudge`, `session:deliver`, and hardware capabilities (`bluetooth`, `localnetwork`) |
+| **service** | curated extensions flagged `service` in the index | service mode, `event:idle`, `event:panel`, `event:settings`, `feed`, `session:focus`, `panel:open` |
+| **trusted** | first-party extensions flagged `trusted` in the index | also `signal:*`, `event:session`, `event:nudge`, `event:usage`, `event:github`, `session:deliver`, and hardware capabilities (`bluetooth`, `localnetwork`) |
 
 The tier comes from the **index**, not the manifest, so an extension can't
 promote itself. The host records the tier at install, in a host-owned file under

@@ -923,6 +923,10 @@ struct SettingsView: View {
         // page of whichever extension holds presence.
         case .awayLock:       row(.awayLock, label: "Lock screen when away", kind: .toggle, value: nav.awayLock ? "On" : "Off",
                                   detail: "StackNudge's own setting, applied when this extension says you've gone.")
+        case .extensionActions:
+            row(.extensionActions, label: "Let extensions control StackNudge", kind: .toggle,
+                value: nav.extensionActionsEnabled ? "On" : "Off",
+                detail: "Extensions can bring a session forward or open the panel.")
         case .extensionSetting(let id, let key):
             if let declared = nav.extensionConfigKey(id, key) {
                 if let edit = nav.extensionTextEdit, edit.id == id, edit.key == key {

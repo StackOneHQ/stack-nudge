@@ -114,6 +114,10 @@ enum ServiceProtocol {
         // Takes its feed event with this key out of Events, when whatever it
         // stood for has been dealt with elsewhere.
         case retract(key: String)
+        // A session to bring forward, and a panel tab to open: each is the
+        // extension acting for the user.
+        case focus(session: String)
+        case openPanel(tab: String)
         case pong(id: Int)
         // The values a `dynamic` config key may take right now, for its
         // Settings picker. Whether the key is declared, and dynamic, is the
@@ -274,6 +278,15 @@ enum ServiceProtocol {
             guard let key = object["key"] as? String, FeedPost.isName(key)
             else { return .invalid("retract without a key") }
             return .message(.retract(key: key))
+        case "focus":
+            guard let session = object["session"] as? String, FeedPost.isName(session)
+            else { return .invalid("focus without a session") }
+            return .message(.focus(session: session))
+        case "open-panel":
+            guard let tab = object["tab"] as? String,
+                  FeedPost.isName(tab) || ExtensionCommands.panelTarget(for: tab) != nil
+            else { return .invalid("open-panel without a tab") }
+            return .message(.openPanel(tab: tab))
         case "pong":
             guard let id = integer(object["id"]) else { return .invalid("pong without an id") }
             return .message(.pong(id: id))

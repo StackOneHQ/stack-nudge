@@ -23,7 +23,7 @@ enum GitHubFeed {
         number title url isDraft reviewDecision mergeable \
         repository{nameWithOwner} \
         commits(last:1){nodes{commit{oid statusCheckRollup{state}}}} \
-        reviewThreads(last:30){nodes{id comments(first:1){nodes{author{login __typename} body url}}}} \
+        reviewThreads(last:30){nodes{id isResolved comments(first:1){nodes{author{login __typename} body url}}}} \
         comments(last:20){nodes{id author{login __typename} body url}} \
         reviews(last:20){nodes{id state author{login __typename} body url}}
         """
@@ -80,6 +80,8 @@ enum GitHubFeed {
 
     struct Thread: Decodable, Equatable {
         let id: String
+        // Absent in older cached responses, which read as unresolved.
+        let isResolved: Bool?
         let comments: Nodes<Comment>
     }
 

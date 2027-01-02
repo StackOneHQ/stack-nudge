@@ -16,6 +16,21 @@ final class ExtensionTierTests: XCTestCase {
 
     private let everything = ExtensionCapability.allCases.map(\.rawValue)
 
+    func testKeypadCapabilities() {
+        XCTAssertTrue(ExtensionTier.service.allows(.sessionFocus))
+        XCTAssertTrue(ExtensionTier.service.allows(.panelOpen))
+        XCTAssertFalse(ExtensionTier.service.allows(.eventUsage))
+        for capability in [ExtensionCapability.sessionFocus, .panelOpen, .eventUsage] {
+            XCTAssertTrue(ExtensionTier.trusted.allows(capability))
+        }
+    }
+
+    func testGitHubIsTrustedOnly() {
+        XCTAssertFalse(ExtensionTier.view.allows(.eventGitHub))
+        XCTAssertFalse(ExtensionTier.service.allows(.eventGitHub))
+        XCTAssertTrue(ExtensionTier.trusted.allows(.eventGitHub))
+    }
+
     func testTheTiersAreOrdered() {
         XCTAssertLessThan(ExtensionTier.view, .service)
         XCTAssertLessThan(ExtensionTier.service, .trusted)
@@ -29,7 +44,7 @@ final class ExtensionTierTests: XCTestCase {
         let manifest = service(everything)
         XCTAssertEqual(ExtensionTier.grants(for: manifest, tier: .view), [])
         XCTAssertEqual(ExtensionTier.grants(for: manifest, tier: .service),
-                       [.eventIdle, .eventPanel, .feed, .mcp, .eventSettings])
+                       [.eventIdle, .eventPanel, .feed, .mcp, .eventSettings, .sessionFocus, .panelOpen])
         XCTAssertEqual(ExtensionTier.grants(for: manifest, tier: .trusted),
                        ExtensionCapability.allCases)
     }

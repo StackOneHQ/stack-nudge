@@ -30,6 +30,8 @@ struct SessionSnapshot: Equatable {
     let name: String?
     let claudeSessionID: String?
     let state: State
+    // When the session last did something, if it has said.
+    var since: Date? = nil
 
     static func list(sessions: [Session], events: [NudgeEvent],
                      isBlocking: (NudgeEvent) -> Bool = { $0.isStillBlocking }) -> [SessionSnapshot] {
@@ -43,7 +45,8 @@ struct SessionSnapshot: Equatable {
                                    agent: session.agent, repo: session.projectName,
                                    name: SessionLabel.chosenName(for: session),
                                    claudeSessionID: session.claudeSessionID,
-                                   state: state(of: session, waiting: waiting))
+                                   state: state(of: session, waiting: waiting),
+                                   since: session.lastActivityAt.map { Date(timeIntervalSince1970: $0.timeIntervalSince1970.rounded(.down)) })
         }
     }
 
@@ -69,7 +72,12 @@ struct SessionSnapshot: Equatable {
 
     func with(state: State) -> SessionSnapshot {
         SessionSnapshot(handle: handle, pid: pid, agent: agent, repo: repo, name: name,
-                        claudeSessionID: claudeSessionID, state: state)
+                        claudeSessionID: claudeSessionID, state: state, since: since)
+    }
+
+    func with(since: Date?) -> SessionSnapshot {
+        SessionSnapshot(handle: handle, pid: pid, agent: agent, repo: repo, name: name,
+                        claudeSessionID: claudeSessionID, state: state, since: since)
     }
 
     // The `event:session` line's fields. Every event carries the whole
@@ -83,6 +91,7 @@ struct SessionSnapshot: Equatable {
         if let repo { fields["repo"] = .string(repo) }
         if let name { fields["title"] = .string(name) }
         if let claudeSessionID { fields["claude_session"] = .string(claudeSessionID) }
+        if let since { fields["since"] = .int(Int(since.timeIntervalSince1970)) }
         return fields
     }
 }

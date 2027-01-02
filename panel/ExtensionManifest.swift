@@ -679,6 +679,14 @@ enum ExtensionCapability: String, CaseIterable, Equatable {
     case mcp
     // Hear when a setting changes, from Settings or an MCP client.
     case eventSettings = "event:settings"
+    // Hear usage for each quota window.
+    case eventUsage = "event:usage"
+    // Hear your open PRs, and whether GitHub activity is on.
+    case eventGitHub = "event:github"
+    // Bring a session's terminal forward, or open a panel tab, on the user's
+    // behalf; both need the extension actions setting on.
+    case sessionFocus = "session:focus"
+    case panelOpen = "panel:open"
     // Have the app write a note into an agent session, once the user has
     // pressed ⏎ on a feed event naming it (SessionDelivery).
     case sessionDeliver = "session:deliver"

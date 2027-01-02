@@ -446,6 +446,7 @@ final class ExtensionManifestTests: XCTestCase {
     func testEveryKnownCapabilityIsAccepted() {
         let names = ["bluetooth", "localnetwork", "signal:presence", "event:idle", "event:panel",
                      "event:session", "event:nudge", "feed", "mcp", "event:settings",
+                     "event:usage", "event:github", "session:focus", "panel:open",
                      "session:deliver"]
         let list = names.map { "\"\($0)\"" }.joined(separator: ",")
         guard case .success(let m) = service(#","mode":"service","capabilities":["# + list + "]")

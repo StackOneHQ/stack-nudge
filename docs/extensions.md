@@ -539,13 +539,19 @@ extensions, and remove the copy installed from there first.
 
 A tier is how far the app trusts an extension: `view`, `service` or `trusted`.
 The manifest says what an extension asks for; the tier says what it can have.
-A service extension needs at least `service`, and `trusted` adds signals,
-`session:deliver`, and the hardware capabilities `bluetooth` and `localnetwork`
-(Bonjour and connections to other Macs on the network, under the
-`_stacknudge._tcp` type the app declares). Those two are declarations for
-review and the install prompt, not gates: an extension's process runs on the
-app's macOS permissions whether it declared them or not. The full table is in the design
-note, under "Privilege tiers".
+A service extension needs at least `service`, which also covers `session:focus`
+(bring a session's terminal forward) and `panel:open` (show the panel on the
+`usage`, `events` or `sessions` tab, or Settings → Integrations as
+`settings/integrations`, landing on the GitHub activity toggle). `trusted` adds signals, `event:usage`, `event:github`
+(your open PRs, while GitHub activity is on), `session:deliver`, and the hardware
+capabilities `bluetooth` and `localnetwork` (Bonjour and connections to other Macs
+on the network, under the `_stacknudge._tcp` type the app declares). Those two are
+declarations for review and the install prompt, not gates: an extension's process
+runs on the app's macOS permissions whether it declared them or not.
+`session:focus` and `panel:open` also need **Settings → Extensions →
+Let extensions control StackNudge** (`STACKNUDGE_EXTENSION_ACTIONS`, off by
+default); while it is off both commands are refused and logged. The full table
+is in the design note, under "Privilege tiers".
 
 The tier is the reviewers' call, not the extension's, so it lives outside the
 package, in the catalogue's `extensions/tiers.json`:
@@ -646,6 +652,8 @@ list. Top to bottom it shows:
   extension holds `presence`. Should the holder have no page (it failed to
   load, say), the row sits on the Extensions list instead, so the toggle
   exists whenever something can lock the screen;
+- **Let extensions control StackNudge**, on the page of an extension that declares
+  `session:focus` or `panel:open`, as well as on the Extensions list;
 - read-only lines saying what it was **allowed** (its granted capabilities, in
   plain words: "Bluetooth", "Lock the Mac when you're away") and, when it also
   has a tab, "Also a tab · ⌘3";

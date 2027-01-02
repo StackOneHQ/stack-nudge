@@ -65,6 +65,28 @@ final class ServiceProtocolTests: XCTestCase {
         XCTAssertEqual(document.header?.title, "Away")
     }
 
+    func testAnswerIsNoLongerAMessage() {
+        XCTAssertEqual(decode(#"{"type":"answer","prompt":"A1B2","decision":"allow"}"#),
+                       .ignored(type: "answer"))
+    }
+
+    func testDecodesFocus() {
+        XCTAssertEqual(decode(#"{"type":"focus","session":"claude-4120"}"#),
+                       .message(.focus(session: "claude-4120")))
+        guard case .invalid = decode(#"{"type":"focus","session":""}"#)
+        else { return XCTFail("an empty session should be invalid") }
+    }
+
+    func testDecodesOpenPanel() {
+        XCTAssertEqual(decode(#"{"type":"open-panel","tab":"usage"}"#), .message(.openPanel(tab: "usage")))
+        XCTAssertEqual(decode(#"{"type":"open-panel","tab":"settings/integrations"}"#),
+                       .message(.openPanel(tab: "settings/integrations")))
+        guard case .invalid = decode(#"{"type":"open-panel","tab":"not a name!"}"#)
+        else { return XCTFail("a tab that isn't a short name should be invalid") }
+        guard case .invalid = decode(#"{"type":"open-panel"}"#)
+        else { return XCTFail("open-panel without a tab should be invalid") }
+    }
+
     // A feed event with an action, a severity and a link, as the exchange's
     // reply drafts would post one.
     func testAFeedEventWithAnActionDecodes() {

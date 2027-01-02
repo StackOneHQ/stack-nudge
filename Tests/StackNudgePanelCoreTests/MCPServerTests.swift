@@ -353,7 +353,7 @@ final class SettingsRegistryTests: XCTestCase {
     // can do; they stay Settings-only.
     func testWhatProtectsPromptsIsNeverWritable() {
         for key in ["STACKNUDGE_BANNER", "STACKNUDGE_MUTE_WHEN_FOCUSED", "STACKNUDGE_REMIND_MIN",
-                    "STACKNUDGE_AWAY_LOCK", "STACKNUDGE_PANEL_HOTKEY"] {
+                    "STACKNUDGE_AWAY_LOCK", "STACKNUDGE_EXTENSION_ACTIONS", "STACKNUDGE_PANEL_HOTKEY"] {
             XCTAssertNotNil(SettingsRegistry.spec(key)?.readOnlyReason, key)
         }
     }
@@ -393,6 +393,13 @@ final class MCPSessionsTests: XCTestCase {
         XCTAssertEqual(entries.first?["claudeSessionId"] as? String, "s-9")
         XCTAssertEqual(entries.first?["repo"] as? String, "r")
         XCTAssertNil(entries.first?["path"], "no paths, as event:session")
+    }
+
+    func testActivityTimeDoesNotMakeTheMCPListDiffer() {
+        var a = session(9, claude: "s-9"), b = a
+        a.lastActivityAt = Date(timeIntervalSince1970: 1_800_000_000)
+        b.lastActivityAt = Date(timeIntervalSince1970: 1_800_000_090)
+        XCTAssertEqual(MCPSessions.list([a], events: []), MCPSessions.list([b], events: []))
     }
 
     func testAnEndedSessionIsLeftOut() {

@@ -115,6 +115,28 @@ final class IntegrationPageTests: XCTestCase {
         XCTAssertEqual(started, 2, "not while GitHub is being asked for a code")
     }
 
+    func testOpenIntegrationsLandsOnGitHubActivity() {
+        let nav = onIntegrations()
+        nav.pickingValue = true
+        nav.openGitHubActivity(settingsShowing: true)
+        XCTAssertEqual(nav.settingsCategory, .integrationPage(.github))
+        XCTAssertTrue(nav.settingsDetailFocused)
+        XCTAssertFalse(nav.pickingValue)
+        XCTAssertEqual(nav.selectedRow, .githubActivity)
+        nav.settingsBack()
+        XCTAssertEqual(nav.settingsCategory, .integrations)
+        XCTAssertEqual(nav.selectedRow, .integration(.github))
+    }
+
+    func testOpenIntegrationsFromElsewhereResumesOnGitHubActivity() {
+        let nav = PanelNav()
+        nav.openGitHubActivity(settingsShowing: false)
+        nav.resumeSettingsSelection()
+        XCTAssertEqual(nav.settingsCategory, .integrationPage(.github))
+        XCTAssertTrue(nav.settingsDetailFocused)
+        XCTAssertEqual(nav.selectedRow, .githubActivity)
+    }
+
     func testEnterOnConnectReachesTheSignIn() {
         let nav = PanelNav()
         var started = 0

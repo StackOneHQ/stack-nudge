@@ -552,6 +552,100 @@ final class ExtensionHostServiceTests: XCTestCase {
         XCTAssertTrue(sessionEvents(radar).isEmpty)
     }
 
+    func testUsageReplayedOnStart() {
+        tiers = ["exchange": .trusted, "radar": .trusted]
+        let host = host()
+        let window = UsageSnapshot(client: "claude", window: "short", label: "5h", used: 41, resetsAt: nil, hot: false)
+        host.updateUsage([window])
+        host.load(.init(installed: [manifest("exchange", capabilities: ["event:usage"]), manifest("radar")]))
+        let exchange = spawner.spawned("exchange")[0]
+        let radar = spawner.spawned("radar")[0]
+        exchange.ready()
+        radar.ready()
+        func usage(_ p: FakeProcess) -> [[String: Any]] {
+            p.messages.filter { $0["type"] as? String == "event" && $0["name"] as? String == "usage" }
+        }
+        XCTAssertEqual(usage(exchange).compactMap { $0["id"] as? String }, ["claude.short"])
+        host.updateUsage([])
+        XCTAssertEqual(usage(exchange).compactMap { $0["state"] as? String }, ["gone"])
+        XCTAssertTrue(usage(radar).isEmpty)
+    }
+
+    private func githubSnapshot(_ number: Int, ci: String? = "PENDING") -> GitHubSnapshot {
+        GitHubSnapshot(url: "https://github.com/acme/app/pull/\(number)", repo: "acme/app", number: number,
+                       title: "Add the companion", draft: false, review: nil, mergeable: "MERGEABLE", ci: ci,
+                       threads: 0, threadsMore: false)
+    }
+
+    private func githubEvents(_ p: FakeProcess) -> [[String: Any]] {
+        p.messages.filter { $0["type"] as? String == "event" && $0["name"] as? String == "github" }
+    }
+
+    func testReplaysGitHubOnStart() {
+        tiers = ["exchange": .trusted, "radar": .trusted]
+        let host = host()
+        host.updateGitHub(on: true, [githubSnapshot(1)])
+        host.load(.init(installed: [manifest("exchange", capabilities: ["event:github"]), manifest("radar")]))
+        let exchange = spawner.spawned("exchange")[0]
+        let radar = spawner.spawned("radar")[0]
+        exchange.ready()
+        radar.ready()
+        XCTAssertEqual(githubEvents(exchange).compactMap { $0["id"] as? String },
+                       ["status", "https://github.com/acme/app/pull/1"])
+        XCTAssertEqual(githubEvents(exchange).first?["state"] as? String, "on")
+        XCTAssertTrue(githubEvents(radar).isEmpty)
+    }
+
+    func testStatusOnBeforeFirstPoll() {
+        tiers = ["exchange": .trusted]
+        let host = host()
+        host.updateGitHub(on: true, [])
+        host.load(.init(installed: [manifest("exchange", capabilities: ["event:github"])]))
+        spawner.last.ready()
+        let sent = githubEvents(spawner.last)
+        XCTAssertEqual(sent.compactMap { $0["id"] as? String }, ["status"])
+        XCTAssertEqual(sent.first?["state"] as? String, "on")
+    }
+
+    func testServiceStartingWithEmptyOnList() {
+        tiers = ["exchange": .trusted]
+        let host = host()
+        host.load(.init(installed: [manifest("exchange", capabilities: ["event:github"])]))
+        spawner.last.ready()
+        host.updateGitHub(on: true, [])
+        let sent = githubEvents(spawner.last)
+        XCTAssertEqual(sent.compactMap { $0["state"] as? String }, ["off", "on"])
+        XCTAssertEqual(sent.compactMap { $0["id"] as? String }, ["status", "status"])
+    }
+
+    func testTurningActivityOffSendsOffAndGone() {
+        tiers = ["exchange": .trusted]
+        let host = host()
+        host.load(.init(installed: [manifest("exchange", capabilities: ["event:github"])]))
+        spawner.last.ready()
+        host.updateGitHub(on: true, [githubSnapshot(1), githubSnapshot(2)])
+        host.updateGitHub(on: false, [])
+        let sent = githubEvents(spawner.last)
+        XCTAssertEqual(sent.suffix(3).compactMap { $0["state"] as? String }, ["off", "gone", "gone"])
+        XCTAssertEqual(sent.suffix(3).first?["id"] as? String, "status")
+        XCTAssertTrue(host.githubSnapshots.isEmpty)
+    }
+
+    func testStatusSentOnlyOnChange() {
+        tiers = ["exchange": .trusted]
+        let host = host()
+        host.load(.init(installed: [manifest("exchange", capabilities: ["event:github"])]))
+        spawner.last.ready()
+        let before = githubEvents(spawner.last).count
+        host.updateGitHub(on: false, [])
+        XCTAssertEqual(githubEvents(spawner.last).count, before)
+        host.updateGitHub(on: true, [])
+        host.updateGitHub(on: true, [])
+        let statuses = githubEvents(spawner.last).dropFirst(before).filter { $0["id"] as? String == "status" }
+        XCTAssertEqual(statuses.count, 1)
+        XCTAssertEqual(statuses.first?["state"] as? String, "on")
+    }
+
     // A restarted process starts with the whole list again, and a session
     // that has already ended isn't in it.
     func testARestartedServiceHearsTheWholeListWithoutEndedSessions() {
@@ -577,6 +671,55 @@ final class ExtensionHostServiceTests: XCTestCase {
         spawner.last.ready()
         host.updateSessions([snapshot(1, .idle)])
         XCTAssertTrue(sessionEvents(spawner.last).isEmpty)
+    }
+
+    // MARK: - Actions setting
+
+    private func commandHost(actionsOn: Bool) -> (ExtensionHost, () -> [String]) {
+        tiers = ["keypad": .service]
+        let host = host()
+        var ran: [String] = []
+        host.actionsEnabled = { actionsOn }
+        host.onFocus = { ran.append("focus \($1)") }
+        host.onOpenPanel = { ran.append("open \($1)") }
+        host.load(.init(installed: [manifest("keypad", capabilities: ["session:focus", "panel:open"])]))
+        spawner.last.ready()
+        spawner.last.say(#"{"type":"focus","session":"claude-1"}"#)
+        spawner.last.say(#"{"type":"open-panel","tab":"usage"}"#)
+        return (host, { ran })
+    }
+
+    func testFocusAndOpenPanelAreRefusedAndLoggedWithTheSettingOff() {
+        let (_, ran) = commandHost(actionsOn: false)
+        XCTAssertEqual(ran(), [])
+        XCTAssertTrue(logged.contains { $0.contains("focus refused") && $0.contains("extension actions are off") }, "\(logged)")
+        XCTAssertTrue(logged.contains { $0.contains("open-panel refused") && $0.contains("extension actions are off") }, "\(logged)")
+    }
+
+    func testFocusAndOpenPanelRunWithTheSettingOn() {
+        let (_, ran) = commandHost(actionsOn: true)
+        XCTAssertEqual(ran(), ["focus claude-1", "open usage"])
+        XCTAssertFalse(logged.contains { $0.contains("refused") }, "\(logged)")
+    }
+
+    func testTheActionsSettingIsReadLiveBetweenCommands() {
+        tiers = ["keypad": .service]
+        var on = false
+        var ran: [String] = []
+        let host = host()
+        host.actionsEnabled = { on }
+        host.onOpenPanel = { ran.append("open \($1)") }
+        host.load(.init(installed: [manifest("keypad", capabilities: ["panel:open"])]))
+        spawner.last.ready()
+        let open = #"{"type":"open-panel","tab":"usage"}"#
+        spawner.last.say(open)
+        XCTAssertEqual(ran, [])
+        on = true
+        spawner.last.say(open)
+        XCTAssertEqual(ran, ["open usage"])
+        on = false
+        spawner.last.say(open)
+        XCTAssertEqual(ran, ["open usage"])
     }
 
     // MARK: - Feed

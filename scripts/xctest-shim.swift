@@ -67,6 +67,24 @@ class XCTestCase {
     func addTeardownBlock(_ block: @escaping () throws -> Void) {
         xctTeardowns.append(block)
     }
+    func expectation(description: String) -> XCTestExpectation {
+        XCTestExpectation(description: description)
+    }
+    func wait(for expectations: [XCTestExpectation], timeout: TimeInterval,
+              file: StaticString = #filePath, line: UInt = #line) {
+        let deadline = DispatchTime.now() + timeout
+        for e in expectations where e.semaphore.wait(timeout: deadline) == .timedOut {
+            record(false, "expectation \"\(e.description)\" not fulfilled in \(timeout)s", "", file, line)
+        }
+    }
+}
+
+// A one-shot signal a test waits on, fulfilled from any thread.
+final class XCTestExpectation: @unchecked Sendable {
+    let description: String
+    let semaphore = DispatchSemaphore(value: 0)
+    init(description: String) { self.description = description }
+    func fulfill() { semaphore.signal() }
 }
 
 // MARK: - Assertions
