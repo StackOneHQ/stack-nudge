@@ -1,5 +1,7 @@
 #include "settingsmodel.h"
 
+#include "kokorovoices.h"
+
 #include <algorithm>
 
 namespace {
@@ -32,6 +34,7 @@ const QList<Spec> &specs()
         {"Voice", "STACKNUDGE_VOICE", "Say it aloud, instead of a sound", Spec::Toggle, 0},
         {"Voice", "STACKNUDGE_VOICE_NAME", "Voice", Spec::Named},
         {"Voice", "STACKNUDGE_VOICE_SPEED", "Speed", Spec::Named, 0, {}, "", "1.1"},
+        {"Voice", "voice-engine", "Stackvox voices", Spec::Action},
         {"Voice", "speak-hotkey", "Read the selection aloud", Spec::Action},
         {"Voice", "phrases", "Edit phrases", Spec::Action},
         {"Agents", "agents", "", Spec::Info},
@@ -117,6 +120,8 @@ static QString shownAs(const Spec &spec, const QString &value)
         {"blue", "Blue"}, {"cyan", "Cyan"}, {"violet", "Violet"}, {"mint", "Mint"}, {"rose", "Rose"}, {"system", "Windows' own"},
         {"off", "Off"}, {"pill", "Pill"}, {"sessions", "Usage and sessions"}, {"usage", "Usage"},
         {"tl", "Top left"}, {"tr", "Top right"}, {"bl", "Bottom left"}, {"br", "Bottom right"}};
+    if (KokoroVoices::contains(value))
+        return KokoroVoices::label(value);
     return *spec.unit == '%' ? QString::number(qRound(value.toDouble() * 100)) + u'%' : names.value(value, value);
 }
 
@@ -153,6 +158,8 @@ QList<SettingsModel::Row> SettingsModel::currentRows() const
         if (name != QLatin1String(spec.category))
             continue;
         const QString id = QLatin1String(spec.id);
+        if (m_hidden.contains(id))
+            continue;
         Row row{id, QLatin1String(spec.label), Row::Kind::Action, {}, false};
         if (spec.kind == Spec::Toggle) {
             row.kind = Row::Kind::Toggle;
@@ -196,6 +203,15 @@ bool SettingsModel::selectedIsChoice() const
 void SettingsModel::setRow(const QString &id, const QString &value, bool on)
 {
     m_external.insert(id, {id, {}, Row::Kind::Action, value, on});
+    emit changed();
+}
+
+void SettingsModel::setHidden(const QString &id, bool hidden)
+{
+    if (hidden)
+        m_hidden.insert(id);
+    else
+        m_hidden.remove(id);
     emit changed();
 }
 

@@ -18,6 +18,7 @@
 #include "tokenhistory.h"
 #include "updater.h"
 #include "usageprobe.h"
+#include "voiceengine.h"
 
 #include <QColor>
 #include <QObject>
@@ -244,6 +245,12 @@ private:
     void chime(bool permission);
     void speak(const QString &name, bool permission);
     bool speaks() const;
+    bool hasVoice() const;
+    // Anything but a phrase may have file names and the like in it.
+    void sayAloud(const QString &text, bool isPhrase);
+    void stopSpeaking();
+    void updateVoices();
+    void fetchVoices();
     void previewSound(const QString &key);
     void remind();
     void checkQuotas();
@@ -278,6 +285,7 @@ private:
     bool m_checkingByHand = false;
     QString m_announcedUpdate;
     Speaker m_speaker;
+    VoiceEngine m_voices{stackNudgeDir() + "/voice-engine"};
     PhraseBook m_phrases;
     int m_phraseIndex = 0;
     GlobalHotkey m_hotkey{1};

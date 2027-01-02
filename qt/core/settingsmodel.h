@@ -3,6 +3,7 @@
 #include "config.h"
 
 #include <QObject>
+#include <QSet>
 #include <QStringList>
 #include <QVariant>
 
@@ -44,6 +45,8 @@ public:
     // Rows whose state lives outside the config.
     void setRow(const QString &id, const QString &value, bool on = false);
     QString value(const QString &id) const { return m_external.value(id).value; }
+    // For one that does nothing on this computer.
+    void setHidden(const QString &id, bool hidden);
     void setAgentRows(const QList<Row> &rows);
 
     void openCategory(const QString &name);
@@ -60,6 +63,7 @@ public:
     int choice(const QString &key) const;
     // A choice by name. What there is to choose from depends on the computer.
     QString text(const QString &key) const;
+    QStringList options(const QString &key) const { return m_options.value(key); }
     void setOptions(const QString &key, const QStringList &options);
 
 signals:
@@ -70,6 +74,7 @@ signals:
 private:
     Config &m_config;
     QHash<QString, Row> m_external;
+    QSet<QString> m_hidden;
     QList<Row> m_agents;
     QHash<QString, QStringList> m_options;
     int m_category = 0;

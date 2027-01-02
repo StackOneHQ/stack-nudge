@@ -6,6 +6,10 @@
 
 #include <QApplication>
 #include <QCryptographicHash>
+#include <QJsonDocument>
+#include <QJsonObject>
+#include <QLocalServer>
+#include <QLocalSocket>
 #include <QElapsedTimer>
 #include <QQmlApplicationEngine>
 #include <QRegularExpression>
@@ -14,6 +18,8 @@
 #include <QTcpSocket>
 #include <QTemporaryDir>
 #include <QTest>
+
+#include <thread>
 
 class TestApp : public QObject
 {
@@ -313,6 +319,161 @@ private slots:
         press(Qt::Key_1, Qt::ControlModifier);
         QCOMPARE(m_panel->filterIndex(), -1);
         QCOMPARE(warnings.count(), 0);
+    }
+
+    // A folder with a stand-in for the engine, and whether it has its voices.
+    static void installEngine(const QString &folder, const QByteArray &replies, bool model)
+    {
+        QDir().mkpath(folder + "/models");
+        QFile::copy(QCoreApplication::applicationFilePath(), folder + "/stackvox-prototype.exe");
+        writeTo(folder + "/replies", replies);
+        for (const char *file : {"/models/kokoro-v1.0.onnx", "/models/voices-v1.0.bin"}) {
+            if (model)
+                writeTo(folder + file, "x");
+        }
+    }
+    static void writeTo(const QString &path, const QByteArray &text)
+    {
+        QFile file(path);
+        QVERIFY(file.open(QIODevice::WriteOnly));
+        file.write(text);
+    }
+    static QList<QJsonObject> requestsTo(const QString &folder)
+    {
+        QFile file(folder + "/requests");
+        QList<QJsonObject> requests;
+        if (file.open(QIODevice::ReadOnly)) {
+            for (const QByteArray &line : file.readAll().trimmed().split('\n')) {
+                const QJsonObject request = QJsonDocument::fromJson(line).object();
+                if (request["command"] != "status")
+                    requests.append(request);
+            }
+        }
+        return requests;
+    }
+
+    void engineSpeaksInTurn()
+    {
+        QTemporaryDir folder;
+        installEngine(folder.path(), R"({"status":{"protocol":1,"model":"ready"}})", true);
+        VoiceEngine engine(folder.path());
+        QSignalSpy refused(&engine, &VoiceEngine::refused);
+        QVERIFY(engine.isInstalled() && engine.hasModel());
+        engine.stop();                          // nothing to stop, so it isn't started
+        engine.speak({"one", "ff_siwis", 1.0, false});
+        engine.speak({"two", "af_aoede", 1.2, true});
+        engine.stop();
+        engine.speak({"three", "af_aoede", 1.0, false});
+        QTRY_COMPARE(engine.state(), VoiceEngine::State::Ready);
+        QTRY_COMPARE(requestsTo(folder.path()).size(), 3);
+        const QList<QJsonObject> requests = requestsTo(folder.path());
+        QCOMPARE(requests[0]["text"].toString(), QString("one"));
+        QCOMPARE(requests[1]["command"].toString(), QString("cancel"));
+        QCOMPARE(requests[2]["text"].toString(), QString("three"));
+        QCOMPARE(refused.count(), 0);
+    }
+
+    void engineNeverGoesQuiet_data()
+    {
+        QTest::addColumn<QByteArray>("replies");
+        QTest::newRow("no voices yet") << QByteArray(R"({"speak":"err: the voice model is missing","status":{"protocol":1,"model":"missing"}})");
+        QTest::newRow("accepted, then it can't load") << QByteArray(R"({"status":{"protocol":1,"model":"failed","error":"bad file","failures":2}})");
+        QTest::newRow("accepted, then there's nowhere to play it") << QByteArray(R"({"status":{"protocol":1,"model":"ready","failures":2}})");
+        QTest::newRow("another protocol") << QByteArray(R"({"status":{"protocol":2,"model":"ready"}})");
+        QTest::newRow("exits at once") << QByteArray("exit");
+    }
+    void engineNeverGoesQuiet()
+    {
+        QFETCH(QByteArray, replies);
+        QTemporaryDir folder;
+        installEngine(folder.path(), replies, true);
+        VoiceEngine engine(folder.path());
+        QSignalSpy refused(&engine, &VoiceEngine::refused);
+        engine.speak({"one", "af_aoede", 1.0, false});
+        engine.speak({"two", "af_aoede", 1.0, false});
+        QTRY_COMPARE(refused.count(), 2);
+        QCOMPARE(refused[0][0].value<VoiceEngine::Line>().text, QString("one"));
+        QTest::qWait(700);
+        QCOMPARE(refused.count(), 2);
+    }
+
+    void engineWaitsItsTurn()
+    {
+        QTemporaryDir folder;
+        installEngine(folder.path(), R"({"speak":"busy","status":{"protocol":1,"model":"ready"}})", true);
+        VoiceEngine engine(folder.path());
+        QSignalSpy refused(&engine, &VoiceEngine::refused);
+        engine.speak({"one", "af_aoede", 1.0, false});
+        QTRY_VERIFY(!requestsTo(folder.path()).isEmpty());
+        writeTo(folder.filePath("replies"), R"({"status":{"protocol":1,"model":"ready"}})");
+        const qsizetype asked = requestsTo(folder.path()).size();
+        QTRY_VERIFY(requestsTo(folder.path()).size() > asked);
+        QTest::qWait(700);
+        QVERIFY(requestsTo(folder.path()).size() <= asked + 2);
+        QCOMPARE(refused.count(), 0);
+    }
+
+    // The real one, out loud.
+    void liveVoices()
+    {
+        if (!qEnvironmentVariableIsSet("STACKNUDGE_LIVE_TEST"))
+            QSKIP("Set STACKNUDGE_LIVE_TEST to hear the real engine");
+        QElapsedTimer clock;
+        clock.start();
+        {
+            VoiceEngine engine(QDir::homePath() + "/.stack-nudge/voice-engine");
+            if (!engine.isInstalled() || !engine.hasModel())
+                QSKIP("It isn't installed");
+            QSignalSpy refused(&engine, &VoiceEngine::refused);
+            engine.speak({"Hello", "nobody", 1.0, false});
+            QTRY_COMPARE_WITH_TIMEOUT(refused.count(), 1, 20'000);
+            qInfo("refused an unknown voice after %lld ms", clock.restart());
+            engine.speak({"This one is cut off as soon as it has started, so you shouldn't hear the end of it.", "am_adam", 1.1, false});
+            QTRY_COMPARE_WITH_TIMEOUT(engine.state(), VoiceEngine::State::Ready, 20'000);
+            qInfo("ready after %lld ms", clock.restart());
+            QTest::qWait(1500);
+            engine.stop();
+            engine.speak({"Stack nudge is done.", "af_aoede", 1.1, false});
+            engine.speak({"stack-nudge est pr\u00EAt.", "ff_siwis", 1.1, false});
+            QTest::qWait(6000);
+            QCOMPARE(refused.count(), 1);
+            clock.restart();
+            engine.speak({" \n ", "af_aoede", 1.1, false});
+            QTRY_COMPARE_WITH_TIMEOUT(refused.count(), 2, 20'000);
+            qInfo("heard of a failure after %lld ms", clock.restart());
+        }
+        qInfo("closed in %lld ms", clock.restart());
+    }
+
+    void engineInSettings()
+    {
+        const auto row = [this](const char *label) {
+            for (const SettingsModel::Row &each : m_panel->settings()->currentRows()) {
+                if (each.label == label)
+                    return each.value;
+            }
+            return QString("no row");
+        };
+        m_panel->settings()->openCategory("Voice");
+        QCOMPARE(row("Stackvox voices"), QString("no row"));
+        cleanup();
+
+        const QString folder = m_home.filePath("voice-engine");
+        installEngine(folder, R"({"status":{"protocol":1,"model":"downloading","received_bytes":50,"total_bytes":200}})", false);
+        init();
+        m_panel->settings()->openCategory("Voice");
+        QCOMPARE(row("Stackvox voices"), QString("Download, 354 MB"));
+        QVERIFY(!m_panel->settings()->options("STACKNUDGE_VOICE_NAME").contains("af_aoede"));
+        m_panel->settings()->selectRow(3);
+        m_panel->settings()->activate();
+        QTRY_VERIFY(row("Stackvox voices").startsWith("25%"));
+        installEngine(folder, R"({"status":{"protocol":1,"model":"ready"}})", true);
+        QTRY_COMPARE(row("Stackvox voices"), QString("Installed"));
+        QVERIFY(m_panel->settings()->options("STACKNUDGE_VOICE_NAME").contains("af_aoede"));
+        QCOMPARE(requestsTo(folder).size(), 1);
+        cleanup();
+        QVERIFY(QDir(folder).removeRecursively());  // so it has exited
+        init();
     }
 
     void accentFollowsSettings()
@@ -618,5 +779,54 @@ private slots:
     }
 };
 
-QTEST_MAIN(TestApp)
+// Stands in for stackvox when a copy of this is run as it: answers from
+// "replies", a line of JSON for each command and "speak", and notes each request.
+static int pretendToBeStackvox(int argc, char **argv)
+{
+    QCoreApplication app(argc, argv);
+    QFile replies("replies");
+    if (!replies.open(QIODevice::ReadOnly) || replies.peek(4) == "exit") {
+        fputs("no library\n", stderr);
+        return 1;
+    }
+    QLocalServer server;
+    server.listen(app.arguments().value(2));
+    QObject::connect(&server, &QLocalServer::newConnection, &server, [&server] {
+        QLocalSocket *socket = server.nextPendingConnection();
+        QObject::connect(socket, &QLocalSocket::readyRead, socket, [socket] {
+            if (!socket->canReadLine())
+                return;
+            const QByteArray line = socket->readLine();
+            QFile log("requests");
+            if (log.open(QIODevice::Append))
+                log.write(line);
+            log.close();
+            const QString command = QJsonDocument::fromJson(line)["command"].toString("speak");
+            QFile file("replies");
+            if (!file.open(QIODevice::ReadOnly))
+                return;
+            const QJsonValue reply = QJsonDocument::fromJson(file.readAll())[command];
+            socket->write(reply.isObject() ? QJsonDocument(reply.toObject()).toJson(QJsonDocument::Compact) : reply.toString("ok").toUtf8());
+            socket->write("\n");
+            socket->flush();
+            socket->disconnectFromServer();
+        });
+    });
+    // As it does: gone when whoever started it is.
+    std::thread([] {
+        while (fgetc(stdin) != EOF) {}
+        std::_Exit(0);
+    }).detach();
+    return app.exec();
+}
+
+int main(int argc, char **argv)
+{
+    if (argc > 1 && qstrcmp(argv[1], "--pipe") == 0)
+        return pretendToBeStackvox(argc, argv);
+    QApplication app(argc, argv);
+    TestApp test;
+    return QTest::qExec(&test, argc, argv);
+}
+
 #include "test_app.moc"

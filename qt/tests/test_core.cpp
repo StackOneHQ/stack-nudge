@@ -8,6 +8,7 @@
 #include "hookpayload.h"
 #include "hooksetup.h"
 #include "keyactions.h"
+#include "kokorovoices.h"
 #include "outcomes.h"
 #include "panelplacement.h"
 #include "phrases.h"
@@ -978,6 +979,23 @@ private slots:
         again.load("en", script);
         again.remove(2);
         QCOMPARE(again.choose(false), QString());
+    }
+
+    void kokoroVoices()
+    {
+        QCOMPARE(KokoroVoices::label("ff_siwis"), QString("Siwis, French"));
+        QCOMPARE(KokoroVoices::phraseLanguage("pm_alex"), QString("pt"));
+        QVERIFY(!KokoroVoices::contains("Hazel"));
+        QCOMPARE(KokoroVoices::phraseLanguage("Hazel"), QString("en"));
+        for (const QString &name : KokoroVoices::names())
+            QVERIFY2(KokoroVoices::label(name) != name, qPrintable(name));
+
+        Config config = Config::parse("");
+        SettingsModel settings(config);
+        settings.openCategory("Voice");
+        const qsizetype rows = settings.currentRows().size();
+        settings.setHidden("voice-engine", true);
+        QCOMPARE(settings.currentRows().size(), rows - 1);
     }
 
     void namedChoices()

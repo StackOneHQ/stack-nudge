@@ -124,6 +124,15 @@ QString Speaker::languageOf(const QString &name) const
     return "en";
 }
 
+QString Speaker::voiceFor(const QString &language) const
+{
+    for (const Voice &voice : m_voices) {
+        if (voice.language == language)
+            return voice.name;
+    }
+    return m_voices.isEmpty() ? QString() : m_voices.first().name;
+}
+
 void Speaker::speak(const QString &text, const QString &name, double speed)
 {
     if (text.isEmpty())

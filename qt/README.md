@@ -198,8 +198,15 @@ Sounds and voices are Windows' own, so nothing is downloaded. Settings, Time &
 language, Speech in Windows adds voices. Turning on **Settings → Voice** says a
 phrase with the project's name in place of the sound; **Edit phrases** there
 opens the page above. They come from `phrases/`, in the language of the voice,
-and your changes are in `phrases.user.json`, in the macOS app's format. That
-app's own voices, from stackvox, don't run on Windows.
+and your changes are in `phrases.user.json`, in the macOS app's format.
+
+The macOS app's voices come from stackvox, whose Windows version is a prototype
+that isn't part of StackNudge or its installer: it uses espeak-ng, which is
+GPL-3.0, so it stays a program of its own. With it in
+`%USERPROFILE%\.stack-nudge\voice-engine`, **Settings → Voice → Stackvox voices**
+downloads its voices (354 MB), and they join Windows' own under **Voice**. It
+starts when there's something to say, and exits with StackNudge. Anything it
+can't say is said by a Windows voice.
 
 `Ctrl+Alt+S` reads aloud what's selected in the app you're in, and again stops it;
 **Settings → Voice** changes the shortcut. Where an app won't say what's selected,

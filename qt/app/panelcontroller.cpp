@@ -1,5 +1,6 @@
 #include "panelcontroller.h"
 
+#include "kokorovoices.h"
 #include "panelplacement.h"
 #include "startup.h"
 #include "selectedtext.h"
@@ -115,7 +116,7 @@ PanelController::PanelController(QObject *parent)
 
     for (const char *key : {"STACKNUDGE_SOUND_STOP", "STACKNUDGE_SOUND_PERMISSION"})
         m_settings.setOptions(key, Speaker::sounds());
-    m_settings.setOptions("STACKNUDGE_VOICE_NAME", m_speaker.voices());
+    updateVoices();
     m_settings.setOptions("STACKNUDGE_VOICE_SPEED", {"0.6", "0.7", "0.8", "0.9", "1.0", "1.1", "1.2", "1.3", "1.4", "1.5", "1.6"});
     m_settings.setOptions("STACKNUDGE_THEME", {"blue", "cyan", "violet", "mint", "rose", "system"});
     m_settings.setOptions("STACKNUDGE_FLOATING_WIDGET", {"off", "pill"});
@@ -129,6 +130,15 @@ PanelController::PanelController(QObject *parent)
     connect(&m_sessions, &SessionStore::namesChanged, this, &PanelController::widgetChanged);
     loadPhrases();
     connectUpdater();
+    connect(&m_voices, &VoiceEngine::changed, this, [this] {
+        updateVoices();
+        if (!m_voices.problem().isEmpty())
+            say(tr("Stackvox: %1").arg(m_voices.problem()));
+    });
+    // So nothing goes unsaid, a Windows voice says it.
+    connect(&m_voices, &VoiceEngine::refused, this, [this](const VoiceEngine::Line &line) {
+        m_speaker.speak(line.text, m_speaker.voiceFor(KokoroVoices::phraseLanguage(line.voice)), line.speed);
+    });
     connect(&m_slack, &SlackNotifier::said, this, &PanelController::say);
     connect(this, &PanelController::phrasesChanged, this, &PanelController::hintsChanged);
     connect(this, &PanelController::phraseIndexChanged, this, &PanelController::hintsChanged);
@@ -1017,7 +1027,8 @@ void PanelController::performOnOutcomes(Action action)
 // Each language has its own, so they follow the voice.
 void PanelController::loadPhrases()
 {
-    const QString language = m_speaker.languageOf(m_settings.text("STACKNUDGE_VOICE_NAME"));
+    const QString voice = m_settings.text("STACKNUDGE_VOICE_NAME");
+    const QString language = KokoroVoices::contains(voice) ? KokoroVoices::phraseLanguage(voice) : m_speaker.languageOf(voice);
     QFile file(":/phrases/" + language + ".sh");
     m_phrases.load(language, file.open(QIODevice::ReadOnly) ? QString::fromUtf8(file.readAll()) : QString());
     m_phraseIndex = 0;
@@ -1515,14 +1526,13 @@ void PanelController::setSpeakHotkey()
 // Again, or with nothing selected, it stops.
 void PanelController::speakSelection()
 {
-    if (m_speaker.voices().isEmpty()) {
+    if (!hasVoice()) {
         say(tr("No voices installed."));
         return;
     }
     SelectedText::read(this, [this](const QString &text) {
-        m_speaker.stop();
-        if (!text.isEmpty())
-            m_speaker.speak(text, m_settings.text("STACKNUDGE_VOICE_NAME"), m_settings.text("STACKNUDGE_VOICE_SPEED").toDouble());
+        stopSpeaking();
+        sayAloud(text, false);
     });
 }
 
@@ -1588,6 +1598,8 @@ void PanelController::triggerSetting(const QString &id)
     } else if (id == "website") {
         QDesktopServices::openUrl(QUrl("https://github.com/StackOneHQ/stack-nudge"));
         hide();
+    } else if (id == "voice-engine") {
+        fetchVoices();
     } else if (id == "slack-paste") {
         m_slack.paste(QGuiApplication::clipboard()->text());
     } else if (id == "slack-find") {
@@ -1956,7 +1968,7 @@ void PanelController::toggleMute()
 void PanelController::muteFor(int minutes)
 {
     m_mute.start(std::chrono::minutes(minutes));
-    m_speaker.stop();
+    stopSpeaking();
     emit muteChanged();
     updateTray();
 }
@@ -2035,7 +2047,58 @@ void PanelController::alert(const QString &title, const QString &message)
 // A voice takes the sound's place.
 bool PanelController::speaks() const
 {
-    return m_settings.flag("STACKNUDGE_VOICE") && !m_speaker.voices().isEmpty();
+    return m_settings.flag("STACKNUDGE_VOICE") && hasVoice();
+}
+
+bool PanelController::hasVoice() const
+{
+    return !m_settings.text("STACKNUDGE_VOICE_NAME").isEmpty();
+}
+
+void PanelController::sayAloud(const QString &text, bool isPhrase)
+{
+    const QString voice = m_settings.text("STACKNUDGE_VOICE_NAME");
+    const double speed = m_settings.text("STACKNUDGE_VOICE_SPEED").toDouble();
+    if (KokoroVoices::contains(voice))
+        m_voices.speak({text, voice, speed, !isPhrase});
+    else
+        m_speaker.speak(text, voice, speed);
+}
+
+void PanelController::stopSpeaking()
+{
+    m_speaker.stop();
+    m_voices.stop();
+}
+
+void PanelController::updateVoices()
+{
+    QStringList names = m_speaker.voices();
+    if (m_voices.isInstalled() && m_voices.hasModel())
+        names += KokoroVoices::names();
+    if (names != m_settings.options("STACKNUDGE_VOICE_NAME")) {
+        m_settings.setOptions("STACKNUDGE_VOICE_NAME", names);
+        loadPhrases();
+    }
+    using enum VoiceEngine::State;
+    QString text = m_voices.hasModel() ? tr("Installed") : tr("Download, 354 MB");
+    if (m_voices.state() == Downloading)
+        text = tr("%1%, \u23CE cancels").arg(m_voices.percent());
+    else if (m_voices.state() == Failed)
+        text = tr("Not working, \u23CE tries again");
+    m_settings.setHidden("voice-engine", !m_voices.isInstalled());
+    m_settings.setRow("voice-engine", text);
+}
+
+void PanelController::fetchVoices()
+{
+    using enum VoiceEngine::State;
+    if (m_voices.state() == Downloading)
+        m_voices.cancelDownload();
+    else if (!m_voices.hasModel() || m_voices.state() == Failed)
+        m_voices.download();
+    else
+        say(tr("Choose one under Voice, above."));
 }
 
 void PanelController::chime(bool permission)
@@ -2048,8 +2111,7 @@ void PanelController::speak(const QString &name, bool permission)
 {
     const QString called = name.isEmpty() ? tr("your agent") : PhraseBook::spokenName(name);
     const QString phrase = m_phrases.choose(permission);
-    m_speaker.speak(phrase.isEmpty() ? called : PhraseBook::fill(phrase, called), m_settings.text("STACKNUDGE_VOICE_NAME"),
-                    m_settings.text("STACKNUDGE_VOICE_SPEED").toDouble());
+    sayAloud(phrase.isEmpty() ? called : PhraseBook::fill(phrase, called), true);
 }
 
 // What was just chosen, so there's no guessing from its name.
@@ -2058,7 +2120,7 @@ void PanelController::previewSound(const QString &key)
     if (key == "STACKNUDGE_SOUND_STOP" || key == "STACKNUDGE_SOUND_PERMISSION") {
         Speaker::play(m_settings.text(key));
     } else if (key.startsWith("STACKNUDGE_VOICE")) {
-        m_speaker.stop();
+        stopSpeaking();
         if (key != "STACKNUDGE_VOICE" || speaks())
             speak("stack-nudge", false);
     }

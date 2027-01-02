@@ -20,6 +20,8 @@ public:
     QStringList voices() const;
     // The phrases' code for what a voice speaks, "en" when there are none for it.
     QString languageOf(const QString &voice) const;
+    // One that speaks it, or failing that any.
+    QString voiceFor(const QString &language) const;
     // Said after anything already being said. `speed` is 1 for normal.
     void speak(const QString &text, const QString &voice, double speed);
     void stop();
