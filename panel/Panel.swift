@@ -3795,10 +3795,8 @@ final class PanelController: NSObject, NSApplicationDelegate, PanelKeyDelegate,
             Speaker.playSound(named: sound)
         }
         if config.voiceEnabled, let phrase = voicePhrase(for: event), !phrase.isEmpty {
-            // Only phrases from the pools are in the voice's language, and only
-            // they come with a template. The rest are English.
-            let language = event.voiceTemplate == nil ? nil : VoicePhrase.language(ofVoice: config.voiceName)
-            Speaker.speak(phrase, voice: config.voiceName, speed: config.voiceSpeed, language: language)
+            Speaker.speak(phrase, voice: config.voiceName, speed: config.voiceSpeed,
+                          language: VoicePhrase.espeakLanguage(ofPool: event.voiceLanguage))
         }
 
         guard config.bannerEnabled else { return }

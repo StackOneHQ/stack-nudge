@@ -113,6 +113,9 @@ struct NudgeEvent: Identifiable, Equatable {
     // cwd basename the hook substituted into voiceMessage. nil from an older
     // installed notify.sh, in which case voiceMessage is all we have.
     let voiceTemplate: String?
+    // The phrase pool that template came from: en, fr, hi, it or pt. nil when
+    // the phrase isn't from a pool, or from an older installed notify.sh.
+    let voiceLanguage: String?
     // Name of a /System/Library/Sounds/*.aiff chime to play. Picked by
     // notify.sh based on event kind (Glass for stop, Ping for permission)
     // and overridable via STACKNUDGE_SOUND_STOP / STACKNUDGE_SOUND_PERMISSION.
@@ -172,6 +175,7 @@ struct NudgeEvent: Identifiable, Equatable {
          hookPID: Int? = nil,
          voiceMessage: String? = nil,
          voiceTemplate: String? = nil,
+         voiceLanguage: String? = nil,
          soundName: String? = nil,
          bypassMute: Bool = false,
          claudeSessionID: String? = nil,
@@ -213,6 +217,7 @@ struct NudgeEvent: Identifiable, Equatable {
         self.hookPID = hookPID
         self.voiceMessage = voiceMessage
         self.voiceTemplate = voiceTemplate
+        self.voiceLanguage = voiceLanguage
         self.soundName = soundName
         self.bypassMute = bypassMute
         self.claudeSessionID = claudeSessionID
@@ -290,6 +295,7 @@ struct NudgeEvent: Identifiable, Equatable {
             hookPID: hookPID,
             voiceMessage: voiceMessage,
             voiceTemplate: voiceTemplate,
+            voiceLanguage: voiceLanguage,
             soundName: soundName,
             bypassMute: bypassMute,
             claudeSessionID: claudeSessionID,
