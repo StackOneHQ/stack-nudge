@@ -3795,7 +3795,8 @@ final class PanelController: NSObject, NSApplicationDelegate, PanelKeyDelegate,
             Speaker.playSound(named: sound)
         }
         if config.voiceEnabled, let phrase = voicePhrase(for: event), !phrase.isEmpty {
-            Speaker.speak(phrase, voice: config.voiceName, speed: config.voiceSpeed)
+            Speaker.speak(phrase, voice: config.voiceName, speed: config.voiceSpeed,
+                          language: VoicePhrase.espeakLanguage(ofPool: event.voiceLanguage))
         }
 
         guard config.bannerEnabled else { return }
