@@ -120,6 +120,9 @@ final class ExtensionCatalog: ObservableObject {
     private let background: (@escaping () -> Void) -> Void
     private let toMain: (@escaping () -> Void) -> Void
     private let didChange: () -> Void
+    // An extension is gone from disk, for state kept about it elsewhere. Only
+    // on success: a failed remove leaves it installed and its settings with it.
+    var didRemove: (String) -> Void = { _ in }
     private let didLoadCatalogue: () -> Void
     private let probeRequirement: (String) -> ExtensionInstaller.RequirementCheck
     private let recordedTiers: () -> [String: ExtensionTier]
@@ -404,6 +407,7 @@ final class ExtensionCatalog: ObservableObject {
             let sources = self.recordedSources()
             self.toMain { [weak self] in
                 self?.installedFrom = sources
+                if case .success = result { self?.didRemove(id) }
                 self?.finish(id, result)
             }
         }

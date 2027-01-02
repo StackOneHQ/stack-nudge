@@ -153,7 +153,7 @@ Reachable from the tab strip, `Cmd+,`, or the last `Cmd`-number. A sidebar of ca
 |----------|------|
 | **Notifications** | Banner notifications, Mute when focused, Mute / Resume notifications, Mute duration, Remind unanswered, Flag stalled after, Sound enabled, and the Agent done / Permission sounds (preview as you cycle) |
 | **Voice** | Voice notifications, the read-aloud shortcut, then Voice and Speed (preview as you cycle) once the voice model is downloaded, or **Download voice model** until it is |
-| **Appearance** | Floating widget (`Pill`, `Companion` or `Off`), then the pill's own rows: Snap to corners, Widget corner, Widget opacity, Widget type, Mascot, Accent color |
+| **Appearance** | Floating widget (`Pill`, `Companion` or `Off`), then the pill's own rows: Snap to corners, Widget corner, Widget opacity, Widget type, Mascot, Accent color; and Menu bar icon (`Green` or `Match menu bar`) |
 | **Companion** | Size, Count badge, Preview pose, Reset position; **Turn on companion** while it's off. See [Companion](#companion) |
 | **Usage** | Quota tracking, Quota alerts, Alert threshold, Poll frequency, Context alert, Show remaining, and the two pi budgets |
 | **Integrations** | A card each for Slack and GitHub, with where it stands on the right; `→` or `⏎` opens its page. Slack's: paste setup, detected user, test message, on/off, idle threshold, message text, finished turns. GitHub's: PR links, GitHub activity, Team review requests, Hide shipped, Connect GitHub (or Disconnect once signed in). Each page's first line says what it's doing or what's wrong |
@@ -287,10 +287,11 @@ The Companion category holds only the character's own settings. While Floating w
 
 ## Menu bar (macOS)
 
-When the panel daemon is running, the StackNudge mark appears in your menu bar, with a count of permission prompts still waiting on you (`2⏳`). The same items you can reach from the in-panel Settings tab are mirrored here for one-click access without summoning the panel:
+When the panel daemon is running, the StackNudge mark appears in your menu bar, with a count of permission prompts still waiting on you (`2⏳`). An extension that has a tab and a widget badge can show that badge there too: turn on **Show in menu bar** on its page in **Settings → Extensions**, and while the badge is urgent it appears beside the mark in orange or red (`2 DUE · 14m`). With more than one extension switched on it's named (`Pylon 2 DUE · 14m`), with `+1` when another is waiting behind it. A long one drops the name, then the countdown. Keep it to the ones you need: macOS hides a menu bar item that doesn't fit, which happens sooner on a Mac with a notch. It's off by default, saved as a comma-separated list of extension ids in `STACKNUDGE_MENU_BAR_EXTENSIONS`, and stays visible while notifications are muted. The same items you can reach from the in-panel Settings tab are mirrored here for one-click access without summoning the panel:
 
 | Item | What it does |
 |------|--------------|
+| `Pylon: 2 DUE, 14m` | One line per urgent badge from an extension with **Show in menu bar** on. Opens that extension's tab. |
 | `Hotkey · …` | Shows your current hotkey (info only) |
 | `Show banners` | Toggles macOS banner notifications. Enabling fires a confirmation banner. |
 | `Voice notifications` | Toggles spoken notifications. Enabling speaks *"Voice notifications enabled"*. |
@@ -302,5 +303,7 @@ When the panel daemon is running, the StackNudge mark appears in your menu bar, 
 | `Check permissions…` | Opens the Permissions page in the panel (see [Permissions](setup.md#permissions-macos)) |
 | `Open config file…` | Opens `~/.stack-nudge/config` in your default editor |
 | `Quit StackNudge panel` (⌘Q) | Exits the daemon |
+
+The mark is brand green. To have macOS draw it white or black like the icons around it, set **Settings → Appearance → Menu bar icon** to `Match menu bar` (`STACKNUDGE_MENU_BAR_ICON=monochrome`; the default is `color`).
 
 Menu changes take effect immediately for the next nudge — no daemon restart needed.

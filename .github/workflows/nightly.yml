@@ -168,6 +168,16 @@ jobs:
       - name: Build ${{ matrix.arch }}
         run: bash build.sh ${{ matrix.arch }}
 
+      # Before notarizing, so a source that can't be fetched fails early.
+      - name: Collect the voice engine's sources
+        run: |
+          set -euo pipefail
+          SOURCES="stack-nudge-${BASE}-nightly.${BUILD}-voice-engine-sources-${{ matrix.arch }}.tar.gz"
+          echo "SOURCES=$SOURCES" >> "$GITHUB_ENV"
+          scripts/collect-voice-engine-sources.sh \
+            build/StackNudge.app/Contents/Resources/VOICE_ENGINE_VERSIONS.txt \
+            "$SOURCES"
+
       - name: Notarize ${{ matrix.arch }}
         env:
           MACOS_NOTARY_API_KEY:       ${{ secrets.MACOS_NOTARY_API_KEY }}
@@ -207,10 +217,10 @@ jobs:
         run: |
           set -euo pipefail
           repo="$GITHUB_REPOSITORY"
-          gh release upload nightly --repo "$repo" --clobber "$ARTIFACT" "$ARTIFACT.sha256"
+          gh release upload nightly --repo "$repo" --clobber "$ARTIFACT" "$ARTIFACT.sha256" "$SOURCES"
           gh release view nightly --repo "$repo" --json assets --jq '.assets[].name' \
-            | { grep -E -- "-macos-${{ matrix.arch }}\.tar\.gz(\.sha256)?$" || true; } \
-            | { grep -v -F -x -e "$ARTIFACT" -e "$ARTIFACT.sha256" || true; } \
+            | { grep -E -- "-(macos|voice-engine-sources)-${{ matrix.arch }}\.tar\.gz(\.sha256)?$" || true; } \
+            | { grep -v -F -x -e "$ARTIFACT" -e "$ARTIFACT.sha256" -e "$SOURCES" || true; } \
             | while read -r old; do gh release delete-asset nightly "$old" --repo "$repo" --yes; done
 
       - name: Cleanup keychain

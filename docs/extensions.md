@@ -50,7 +50,7 @@ does not buy.
 | `refresh.onOpen` | no | Default `true`. Fetch when the tab is opened. |
 | `refresh.intervalSeconds` | no | Default off. Floored at 5 — every tick is a process spawn. |
 | `refresh.whileFocusedOnly` | no | Default `true`. Only poll while your tab is the one on screen. Set `false` to keep polling while the tab is hidden; such an extension is also first run on the first tick after launch, without waiting for its tab to be opened. |
-| `glance` | no | Default `false`. Let the widget show your header badge while it is urgent. See [The widget](#the-widget). |
+| `glance` | no | Default `false`. Let the widget, and the menu bar if the user turns it on, show your header badge while it is urgent. See [The widget](#the-widget). |
 | `handshakeSeconds` | no | Service mode only. How long the host waits for `ready` after `hello`. Default 10, raised to at least 10 and capped at 120. Ask for more only if `run` does slow work first, such as compiling. |
 | `debug` | no | Entries for the app's Debug menu, a list of `{"id", "label"}`. See [Debug menu entries](#debug-menu-entries). |
 | `surfaces` | no | Default `["tab"]`. `["settings"]` means no tab, only its page under Settings → Extensions. See [Where it appears](#where-it-appears). |
@@ -260,6 +260,13 @@ A glance only stays current while you are polled, so it pairs with
 refresh, whether your script is failing or nothing is polling it, the chip dims
 and drops `trailing`: a countdown that has stopped is wrong. Hosts that predate
 the field ignore it.
+
+If you also have a tab, the same flag gives your Settings page a **Show in menu
+bar** switch, off by default. With it on, the same badge shows beside the menu bar
+icon under the same rules, so there is nothing to declare or send for it. Keep
+`badge.text` short: past 24 characters in all, including the `+1` shown when
+another badge is waiting, the menu bar drops your name, then `trailing`, then
+clips the text.
 
 ### `rows`
 
@@ -532,8 +539,12 @@ extensions, and remove the copy installed from there first.
 
 A tier is how far the app trusts an extension: `view`, `service` or `trusted`.
 The manifest says what an extension asks for; the tier says what it can have.
-A service extension needs at least `service`, and `trusted` adds signals and
-hardware capabilities such as `bluetooth`. The full table is in the design
+A service extension needs at least `service`, and `trusted` adds signals,
+`session:deliver`, and the hardware capabilities `bluetooth` and `localnetwork`
+(Bonjour and connections to other Macs on the network, under the
+`_stacknudge._tcp` type the app declares). Those two are declarations for
+review and the install prompt, not gates: an extension's process runs on the
+app's macOS permissions whether it declared them or not. The full table is in the design
 note, under "Privilege tiers".
 
 The tier is the reviewers' call, not the extension's, so it lives outside the
@@ -704,6 +715,92 @@ link.
 `event:settings` (also `service` tier) delivers
 `{"type": "event", "name": "settings", "key": "...", "value": "...", "by": "..."}`
 whenever a setting changes, from Settings or an MCP client.
+
+## Passing notes into agent sessions
+
+A `trusted` extension with `session:deliver` can have the app write a note into
+a running Claude Code session, which starts a turn with it. It needs `feed` for
+the row the user presses and `event:session` for the sessions' handles as
+well. The user always
+asks for it: the extension posts a feed event that names the session, by the
+handle `event:session` gave it, with an action.
+
+```json
+{"type": "feed", "event": {"title": "Note from Sam", "message": "Schema change", "key": "note-1",
+  "session": "claude-4120", "action": {"id": "deliver", "label": "Pass on"}}}
+```
+
+The row says which session in the app's own words. `⏎` on it sends the action
+as usual, and allows one delivery into that session for two minutes. The
+extension then asks for it:
+
+```json
+{"type": "deliver", "id": "d-17", "feed": "note-1", "session": "claude-4120",
+ "note": {"title": "Schema change", "body": "We renamed the column.", "from": "Sam",
+          "account": "sam@example.com", "mac": "Sam's MacBook", "project": "api",
+          "fromSession": "claude-88", "scanWarning": "…",
+          "reply": {"tool": "reply", "to": "rec-91", "key": "f3a9…"}}}
+```
+
+and gets one answer, `{"type": "delivered", "id": "d-17"}` or
+`{"type": "refused", "id": "d-17", "reason": "That session has ended."}`.
+
+`title` and `from` are required; `title` is up to 256 characters, `body` up to
+16 KB, the rest up to 256 characters each. The app writes the frame around
+them: who it's from, that it's a teammate's note and not the user's
+instructions, the title and project on lines of their own, and the body
+between two lines marked with a random fence. Everything but the body is
+collapsed to one line. `reply` adds a line telling the session to call
+`<id>.<tool>` with `to` and `key`; the tool has to be one of the extension's
+own (which takes `mcp` as well), and the key 16 to 64 letters and digits. Mint
+a fresh key for each delivery and accept a reply only with it: the `caller` on
+an `mcp.call` says which session claims to be calling, and only the key
+proves it.
+
+It's refused when the user didn't press `⏎` on that event for that session in
+the last two minutes, the session has ended, isn't Claude Code or can't take
+notes, the note doesn't fit, or the session has had 6 notes in the last
+minute. Each note that reaches the session leaves a line in Events.
+
+### Links
+
+A link lets notes into one session for a while without a press each, for a
+back-and-forth between two agents. The user opens it the same way, on a feed
+event that names the session, with the action id `link`:
+
+```json
+{"type": "feed", "event": {"title": "Link with Sam's api session", "key": "link-1",
+  "session": "claude-4120", "action": {"id": "link", "label": "Link"}}}
+```
+
+`⏎` on it opens the link, keyed by the event's key, into that session, and
+sends the action as usual. Then a `deliver` can name the link instead of a
+feed event, as many times as it likes:
+
+```json
+{"type": "deliver", "id": "d-18", "link": "link-1", "session": "claude-4120", "note": {…}}
+```
+
+Everything else is checked as for a press, the six a minute included. The
+frame also tells the session it's linked and until when, and the line in
+Events says the note came through a link. What a note is doesn't change: it's
+still information, not instructions.
+
+A link ends at the first of:
+
+- `⏎` on an event of the extension's with the action id `unlink` and the
+  link's key. The app ends the link before it sends the action, so it doesn't
+  wait on the extension.
+- `{"type": "unlink", "link": "link-1"}` from the extension, when the other
+  side ended it.
+- 4 hours after it opened, or 30 minutes with no note through it. The
+  extension keeps its own idle time for notes going the other way, since the
+  app only sees the ones coming in.
+- the session ending, or another session taking its pid
+- the extension stopping or restarting
+
+A `deliver` through a link that has ended is refused with "That link isn't
+open." Pressing `link` on the same key again opens it afresh.
 
 ## Debug menu entries
 

@@ -62,6 +62,7 @@ test-notify:
 	@python3 ./scripts/test-notify-subagents.py
 	@python3 ./scripts/test-notify-permission-blocking.py
 	@python3 ./scripts/test-notify-headless.py
+	@python3 ./scripts/test-notify-voice-language.py
 	@python3 ./scripts/test-hook-wiring.py
 
 # Compile-check the XCTest sources without Xcode. Catches the breakage `make

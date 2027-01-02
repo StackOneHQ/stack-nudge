@@ -897,6 +897,7 @@ struct SettingsView: View {
         case .widgetContent: row(.widgetContent, label: "Widget type", kind: .cycle, value: nav.compactContent.label, enabled: nav.compactMode)
         case .mascot:        row(.mascot, label: "Mascot", kind: .cycle, value: nav.mascot.label, enabled: nav.compactMode)
         case .theme:         row(.theme, label: "Accent color", kind: .cycle, value: nav.theme.label, enabled: nav.compactMode)
+        case .menuBarIcon:   row(.menuBarIcon, label: "Menu bar icon", kind: .cycle, value: nav.menuBarIcon.label)
 
         // Companion
         case .companionTurnOn: row(.companionTurnOn, label: "Turn on companion", kind: .action, value: "")
@@ -935,6 +936,10 @@ struct SettingsView: View {
                         detail: nav.extensionRowDetail(id, key))
                 }
             }
+        case .extensionMenuBar(let id):
+            row(.extensionMenuBar(id), label: "Show in menu bar", kind: .toggle,
+                value: nav.menuBarExtensions.contains(id) ? "On" : "Off",
+                detail: "StackNudge's own setting: puts this extension's badge beside the menu bar icon while it's urgent.")
         case .extensionUpdate(let id):
             // The read-only lines sit above the actions, which come last.
             extensionPageTrailer(id)

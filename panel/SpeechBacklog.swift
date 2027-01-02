@@ -11,6 +11,8 @@ struct SpeechBacklog {
         let text: String
         let voice: String
         let speed: String
+        // espeak's code for the text's language; nil leaves it to stackvox.
+        let language: String?
         let normalize: Bool
         let queuedAt: Date
     }

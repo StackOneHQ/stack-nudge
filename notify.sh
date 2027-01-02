@@ -6,7 +6,7 @@
 # updates swap the .app bundle alone. The stamp below is how the app spots a copy
 # older than itself and replaces it (Bootstrap.refreshNotifyScriptIfNeeded);
 # release-please rewrites it in step with panel/Info.plist. Don't hand-edit it.
-# stack-nudge-version: 2.14.1 # x-release-please-version
+# stack-nudge-version: 2.16.0 # x-release-please-version
 #
 # Usage: notify.sh <agent> <event>
 #   agent: claude-code | cursor | gemini | codex | <any name>
@@ -209,19 +209,23 @@ repo_name_expanded() {
 # repo name. Phrase files live next to notify.sh in phrases/<lang>.sh
 # so they're co-located with the script wherever it's installed.
 #
-# Results come back in two globals rather than on stdout: the app needs the
+# Results come back in globals rather than on stdout: the app needs the
 # chosen template with its %s intact so it can substitute the session's name
 # (which lives in the app's own store, invisible from here), and it has to be
 # the *same* pick as the substituted phrase, which a second function couldn't
 # guarantee because the pool is sampled at random. VOICE_PHRASE stays the
 # fallback for un-renamed sessions and for an app older than this field.
+# VOICE_LANGUAGE is the pool the template came from, which the voice's name
+# alone can't tell the app: a missing phrase file falls back to English.
 VOICE_PHRASE=""
 VOICE_TEMPLATE=""
+VOICE_LANGUAGE=""
 voice_phrase_for() {
   local event="$1"
   local lang repo
   VOICE_PHRASE=""
   VOICE_TEMPLATE=""
+  VOICE_LANGUAGE=""
 
   if [[ -x "$STACKVOX" ]]; then
     lang=$(voice_to_lang "$VOICE_NAME")
@@ -235,7 +239,10 @@ voice_phrase_for() {
   script_dir="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
   local phrases_dir="$script_dir/phrases"
   local lang_file="$phrases_dir/$lang.sh"
-  [[ -f "$lang_file" ]] || lang_file="$phrases_dir/en.sh"
+  if [[ ! -f "$lang_file" ]]; then
+    lang="en"
+    lang_file="$phrases_dir/en.sh"
+  fi
   if [[ ! -f "$lang_file" ]]; then
     VOICE_PHRASE="$repo"
     return
@@ -325,6 +332,7 @@ voice_phrase_for() {
 
   local template="${templates[$((RANDOM % ${#templates[@]}))]}"
   VOICE_TEMPLATE="$template"
+  VOICE_LANGUAGE="$lang"
   # Substitute the repo name into the %s placeholder ourselves rather than
   # letting the phrase be a printf format string — a phrase (especially a
   # user-supplied one from phrases.user.json) with stray % tokens would
@@ -685,9 +693,10 @@ walk_session_chain() {
 # we have ~15 fields.
 # Args: title message bundle_id window_title has_action(true|false)
 #       fifo_path voice_message sound_name bypass_mute(true|false)
-# The matching voice template rides along from the VOICE_TEMPLATE global that
-# voice_phrase_for sets, alongside the other globals read here ($AGENT, $PWD,
-# the session chain) rather than being threaded through as a tenth positional.
+# The matching voice template and its language ride along from the VOICE_TEMPLATE
+# and VOICE_LANGUAGE globals that voice_phrase_for sets, alongside the other
+# globals read here ($AGENT, $PWD, the session chain) rather than being threaded
+# through as more positionals.
 post_to_panel() {
   ensure_app_running
   [[ ! -S "$PANEL_SOCK" ]] && return
@@ -727,6 +736,7 @@ post_to_panel() {
   NUDGE_FIFO="${6:-}" \
   NUDGE_VOICE_MESSAGE="${7:-}" \
   NUDGE_VOICE_TEMPLATE="${VOICE_TEMPLATE:-}" \
+  NUDGE_VOICE_LANGUAGE="${VOICE_LANGUAGE:-}" \
   NUDGE_SOUND="${8:-}" \
   NUDGE_BYPASS_MUTE="${9:-false}" \
   NUDGE_SOCK="$PANEL_SOCK" \
@@ -803,6 +813,7 @@ optional = {
     "last_message":      last_message(),
     "voice_message": env.get("NUDGE_VOICE_MESSAGE"),
     "voice_template": env.get("NUDGE_VOICE_TEMPLATE"),
+    "voice_language": env.get("NUDGE_VOICE_LANGUAGE"),
     "sound_name":    env.get("NUDGE_SOUND"),
 }
 for key, value in optional.items():
